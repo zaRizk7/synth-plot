@@ -9,7 +9,13 @@ from __future__ import annotations
 import msgspec
 import numpy as np
 
-from ..model import EXPRESSION_PARAMETERS, JSON, Points, SplitSpace
+from ..model import (
+    EXPRESSION_DERIVATIVE_STEP,
+    EXPRESSION_PARAMETERS,
+    JSON,
+    Points,
+    SplitSpace,
+)
 from .keys import SampleKey
 
 
@@ -68,7 +74,8 @@ class Expression(msgspec.Struct, frozen=True):
         if self.name == "quadratic":
             amplitude, center = self.parameters
             return 8 * amplitude * (x - center)
-        return (self.evaluate(x + 1e-5) - self.evaluate(x - 1e-5)) / 2e-5
+        step = EXPRESSION_DERIVATIVE_STEP
+        return (self.evaluate(x + step) - self.evaluate(x - step)) / (2 * step)
 
     def analysis(self) -> dict[str, JSON]:
         """Estimate roots and extrema on the normalized interval [0, 1].

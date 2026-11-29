@@ -7,7 +7,8 @@ contain images, series instances, coordinate mappings, and optional targets.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from math import isfinite
+from math import isfinite, log
+from sys import float_info
 from typing import Annotated, Any, Literal, cast
 
 import msgspec
@@ -21,6 +22,7 @@ Array = NDArray[Any]
 Points = NDArray[np.float64]
 type JSON = None | bool | int | float | str | list[JSON] | dict[str, JSON]
 
+EXPRESSION_DERIVATIVE_STEP = 1e-5
 EXPRESSION_PARAMETERS = {
     "linear": ("slope_factor",),
     "quadratic": ("amplitude", "center"),
@@ -706,8 +708,15 @@ class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=T
                 if not (isfinite(low) and isfinite(high - low) and low <= high):
                     raise ValueError(f"{family}.{name} requires ordered finite bounds")
         rate = self.parameters["exponential"]["rate"]
-        if rate[0] <= 0 <= rate[1]:
-            raise ValueError("exponential.rate bounds cannot include zero")
+        if rate[0] <= 0 <= rate[1] or any(bound / 2 == 0 for bound in rate):
+            raise ValueError("exponential.rate bounds must keep rate / 2 nonzero")
+        # Leave room for the outer evaluation and the division in the derivative.
+        step = EXPRESSION_DERIVATIVE_STEP
+        limit = log(float_info.max * step) / (0.5 + step)
+        if any(abs(bound) >= limit for bound in rate):
+            raise ValueError(
+                "exponential.rate bounds exceed the finite evaluation range"
+            )
         if self.parameters["peak"]["width_factor"][0] <= 0:
             raise ValueError("peak.width_factor must be positive")
         pole = self.parameters["reciprocal"]["pole"]

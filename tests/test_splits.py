@@ -697,3 +697,25 @@ def test_export_preserves_split_with_default_sampling_bounds(tmp_path: Path) -> 
     restored = load_config(output)
     assert restored.space_for("train") == config.space_for("train")
     assert restored.generator().spec(0) == config.generator().spec(0)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (['profile.targets=["distanec"]'], "distanec"),
+        (
+            ["space.distributions.parameters.exponential.rate=[1500.0,1500.0]"],
+            "exponential.rate",
+        ),
+        (
+            ["space.distributions.parameters.exponential.rate=[5e-324,5e-324]"],
+            "exponential.rate",
+        ),
+    ],
+)
+def test_config_validate_rejects_unsupported_settings(
+    settings: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [arg for setting in settings for arg in ("--set", setting)]
+    assert main(["config", "validate", *args]) == 2
+    assert message in capsys.readouterr().err

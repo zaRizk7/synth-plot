@@ -12,6 +12,7 @@ import msgspec
 
 from .dataset import Generator
 from .defaults import GENERATION_DEFAULTS, GENERATION_FILE
+from .fields import select_fields
 from .model import (
     AxisScale,
     Choice,
@@ -340,10 +341,12 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         resolved[name] = decode_space(
             merge_tables(common, options, f"splits.{name}"), f"splits.{name}"
         )
+    profile = decode_record(Profile, document.get("profile", {}), "profile")
+    select_fields(profile)
     return Config(
         decode_space(common, "space"),
         resolved,
-        decode_record(Profile, document.get("profile", {}), "profile"),
+        profile,
         seed,
         quotas,
     )

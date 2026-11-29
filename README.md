@@ -159,8 +159,9 @@ Use `space.distributions.parameters.<family>.<parameter>` to set the uniform
 bounds for an expression parameter. Supply two finite numbers in increasing
 order, or use equal bounds to fix a value. For example, use
 `--set 'space.distributions.parameters.linear.slope_factor=[1.25,1.25]'`.
-Use a positive peak width. Exponential rate bounds must exclude zero, and
-reciprocal pole bounds must lie outside the normalized domain `[0, 1]`.
+Use a positive peak width. Exponential rate bounds must keep evaluation
+finite and exclude zero. Reciprocal pole bounds must lie outside the
+normalized domain `[0, 1]`.
 Use a chaotic rate in `(0, 4]` and an initial state in `(0, 1)`.
 These settings affect future draws. Stored specs contain their sampled
 parameters for replay.
