@@ -21,6 +21,21 @@ from .serialization import pretty_json, write_json
 from .spec import SampleSpec, make_sample
 from .storage import audit_splits, write_dataset, write_sample_files
 
+app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
+config_app = typer.Typer(help="Inspect and write effective configuration.")
+app.add_typer(config_app, name="config")
+manifest_app = typer.Typer(help="Build and verify evaluation manifests.")
+app.add_typer(manifest_app, name="manifest")
+
+ConfigPaths = Annotated[
+    list[Path] | None, typer.Option("--config", help="Apply a TOML or JSON overlay.")
+]
+Settings = Annotated[
+    list[str] | None, typer.Option("--set", help="Override a setting with key=value.")
+]
+Seed = Annotated[str, typer.Option(help="Root seed.")]
+Count = Annotated[int, typer.Option(help="Number of samples.")]
+
 
 def benchmark_generator(generator: Generator, count: int) -> dict[str, float | int]:
     """Measure elapsed generation time and traced allocation for a warmed generator.
@@ -56,22 +71,6 @@ def benchmark_generator(generator: Generator, count: int) -> dict[str, float | i
         "samples_per_second": count / sum(timings),
         "traced_peak_bytes": peak,
     }
-
-
-app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
-config_app = typer.Typer(help="Inspect and write effective configuration.")
-app.add_typer(config_app, name="config")
-manifest_app = typer.Typer(help="Build and verify evaluation manifests.")
-app.add_typer(manifest_app, name="manifest")
-
-ConfigPaths = Annotated[
-    list[Path] | None, typer.Option("--config", help="Apply a TOML or JSON overlay.")
-]
-Settings = Annotated[
-    list[str] | None, typer.Option("--set", help="Override a setting with key=value.")
-]
-Seed = Annotated[str, typer.Option(help="Root seed.")]
-Count = Annotated[int, typer.Option(help="Number of samples.")]
 
 
 @app.command()

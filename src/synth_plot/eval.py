@@ -35,6 +35,10 @@ if TYPE_CHECKING:
     from .dataset import Generator
 
 
+type _Conditions = dict[str, tuple[Step, ...]]
+type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
+
+
 def mask_matches(
     truth: Array, prediction: Array, *, minimum_iou: float = 0.5, optimal: bool = False
 ) -> list[tuple[int, int, float]]:
@@ -325,10 +329,6 @@ class _ConditionStats(msgspec.Struct):
         self.consistency.extend(other.consistency)
         self.flips += other.flips
         self.destroyed += other.destroyed
-
-
-type _Conditions = dict[str, tuple[Step, ...]]
-type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
 
 
 def _report_conditions(

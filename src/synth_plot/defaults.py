@@ -29,10 +29,6 @@ def resource(relative_path: str) -> Path:
     return package.parents[1] / relative_path
 
 
-GENERATION_FILE = resource("configs/default/generation.toml")
-GENERATION_DEFAULTS = tomllib.loads(GENERATION_FILE.read_text(encoding="utf-8"))
-
-
 def generation_default[T](section: str, key: str, value_type: type[T]) -> T:
     """Read one default using the same type as its configuration field.
 
@@ -45,3 +41,7 @@ def generation_default[T](section: str, key: str, value_type: type[T]) -> T:
         The packaged value converted to the requested type.
     """
     return msgspec.convert(GENERATION_DEFAULTS[section][key], type=value_type)
+
+
+GENERATION_FILE = resource("configs/default/generation.toml")
+GENERATION_DEFAULTS = tomllib.loads(GENERATION_FILE.read_text(encoding="utf-8"))

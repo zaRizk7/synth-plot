@@ -18,6 +18,8 @@ from .geometry import capture_anatomy, coordinates_from_axes
 from .layers import RenderResult as RenderResult
 from .layers import capture_layers
 
+_RENDER_LOCK = RLock()
+
 
 def _series_order(
     curve_count: int,
@@ -180,9 +182,6 @@ def _render(
         return result
     finally:
         figure.clear()
-
-
-_RENDER_LOCK = RLock()
 
 
 def render(

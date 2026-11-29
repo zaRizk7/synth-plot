@@ -21,21 +21,6 @@ Array = NDArray[Any]
 Points = NDArray[np.float64]
 type JSON = None | bool | int | float | str | list[JSON] | dict[str, JSON]
 
-FAMILIES = (
-    "linear",
-    "quadratic",
-    "exponential",
-    "sigmoid",
-    "spectral",
-    "step",
-    "peak",
-    "stochastic",
-    "chaotic",
-    "damped",
-    "sawtooth",
-    "reciprocal",
-    "growth",
-)
 EXPRESSION_PARAMETERS = {
     "linear": ("slope_factor",),
     "quadratic": ("amplitude", "center"),
@@ -60,6 +45,7 @@ EXPRESSION_PARAMETERS = {
     "reciprocal": ("pole",),
     "growth": ("rate", "midpoint"),
 }
+FAMILIES = tuple(EXPRESSION_PARAMETERS)
 OPERATORS = ("sum", "product", "compose")
 SAMPLING = ("regular", "irregular", "clustered", "adaptive", "jittered", "log")
 STYLES = (
@@ -81,6 +67,30 @@ _AXIS_DEFAULTS: dict[str, Any] = {
     "linthresh": 0.2,
     "power": 1.5,
 }
+
+
+Tier = Literal["observable", "derived", "ambiguous", "privileged"]
+
+
+LegendLocation = Literal[
+    "best",
+    "upper right",
+    "upper left",
+    "lower left",
+    "lower right",
+    "right",
+    "center left",
+    "center right",
+    "lower center",
+    "upper center",
+    "center",
+]
+
+
+SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
+
+
+Presentation = Literal["standard", "sparkline", "vertical_time"]
 
 
 class _AxisScaleMeta(msgspec.StructMeta):
@@ -283,9 +293,6 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
         return values
 
 
-Tier = Literal["observable", "derived", "ambiguous", "privileged"]
-
-
 class Profile(msgspec.Struct, frozen=True):
     """Select targets and set the resolution of geometric fields.
 
@@ -395,21 +402,6 @@ class Holdout(msgspec.Struct, frozen=True):
     complexity: tuple[int, int] | None = None
     parameters: tuple[tuple[str, int, float, float], ...] = ()
     compositions: tuple[str, ...] = ()
-
-
-LegendLocation = Literal[
-    "best",
-    "upper right",
-    "upper left",
-    "lower left",
-    "lower right",
-    "right",
-    "center left",
-    "center right",
-    "lower center",
-    "upper center",
-    "center",
-]
 
 
 class Drawing(msgspec.Struct, frozen=True):
@@ -652,12 +644,6 @@ class Observation(msgspec.Struct, frozen=True):
             raise ValueError("uncertainty_asymmetry must be positive and finite")
 
 
-SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
-
-
-Presentation = Literal["standard", "sparkline", "vertical_time"]
-
-
 class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     """Uniform bounds and distribution settings for expression and curve sampling.
 
@@ -776,9 +762,6 @@ class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=T
 def _sampling_defaults() -> SamplingDistributions:
     """Return a fresh distribution record from the packaged defaults."""
     return generation_default("space", "distributions", SamplingDistributions)
-
-
-_DEFAULT_DISTRIBUTIONS = _sampling_defaults()
 
 
 class SplitSpace(msgspec.Struct, frozen=True):
@@ -1023,9 +1006,6 @@ class SplitSpace(msgspec.Struct, frozen=True):
                 raise ValueError("Invalid provenance buckets")
 
 
-DEFAULT_SPACE = SplitSpace()
-
-
 def space_settings(
     space: SplitSpace, *, include_font_paths: bool = True
 ) -> dict[str, Any]:
@@ -1215,3 +1195,7 @@ class Sample(msgspec.Struct):
             image: Top-left image-coordinate (x, y) pairs.
         """
         return self.coordinates.to_data(image)
+
+
+_DEFAULT_DISTRIBUTIONS = _sampling_defaults()
+DEFAULT_SPACE = SplitSpace()

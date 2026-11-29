@@ -76,12 +76,6 @@ class Theme(msgspec.Struct, frozen=True):
     grid_style: str
 
 
-THEMES = msgspec.convert(
-    tomllib.loads(resource("configs/default/themes.toml").read_text(encoding="utf-8")),
-    type=dict[str, Theme],
-)
-
-
 # Msgspec uses the class docstring as a published schema description.
 # Resolved curve settings and observations stored for replay.
 #
@@ -812,3 +806,9 @@ def _describe_reservation(
     }
     trace.update(dict(content.draw_trace))
     metadata["draw_trace"] = trace
+
+
+THEMES = msgspec.convert(
+    tomllib.loads(resource("configs/default/themes.toml").read_text(encoding="utf-8")),
+    type=dict[str, Theme],
+)
