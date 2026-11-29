@@ -153,6 +153,111 @@ class Holdout:
 
 
 @dataclass(frozen=True)
+class Drawing:
+    """Settings for chart layout and paint. Widths and sizes use points."""
+
+    dpi: float
+    left_margin: tuple[float, float]
+    bottom_margin: tuple[float, float]
+    right_edge: float
+    top_edge: float
+    fonts: tuple[str, ...]
+    font_size: tuple[float, float]
+    labels: tuple[tuple[str, str, str, str, str], ...]
+    grid_rate: float
+    grid_width: float
+    palette: tuple[str, ...]
+    line_styles: tuple[str, ...]
+    markers: tuple[str, ...]
+    marker_size: tuple[float, float]
+    line_width: tuple[float, float]
+    line_alpha: tuple[float, ...]
+    band_alpha: float
+    errorbar_alpha: float
+    errorbar_width: float
+    errorbar_stride: int
+    errorbar_cap_size: float
+    log_uncertainty_limit: float
+    clip_left: tuple[float, float]
+    clip_right: tuple[float, float]
+    legend_rate: float
+    legend_locations: tuple[
+        Literal[
+            "best",
+            "upper right",
+            "upper left",
+            "lower left",
+            "lower right",
+            "right",
+            "center left",
+            "center right",
+            "lower center",
+            "upper center",
+            "center",
+        ],
+        ...,
+    ]
+    legend_alpha: float
+    occluder_x: tuple[float, float]
+    occluder_y: tuple[float, float]
+    occluder_width: tuple[float, float]
+    occluder_height: tuple[float, float]
+    occluder_alpha: float
+    annotation_rate: float
+    annotation_position: tuple[float, float]
+    annotation_text: str
+
+    def __post_init__(self) -> None:
+        for key in ("font_size", "marker_size", "line_width"):
+            low, high = getattr(self, key)
+            if not 0 < low <= high < float("inf"):
+                raise ValueError(f"{key} must have positive ordered bounds")
+        for key in (
+            "left_margin",
+            "bottom_margin",
+            "clip_left",
+            "clip_right",
+            "occluder_x",
+            "occluder_y",
+            "occluder_width",
+            "occluder_height",
+        ):
+            low, high = getattr(self, key)
+            if not 0 <= low <= high <= 1:
+                raise ValueError(f"{key} must have ordered bounds between zero and one")
+        for key in (
+            "grid_rate",
+            "legend_rate",
+            "annotation_rate",
+            "band_alpha",
+            "errorbar_alpha",
+            "legend_alpha",
+            "occluder_alpha",
+            "log_uncertainty_limit",
+        ):
+            if not 0 <= getattr(self, key) <= 1:
+                raise ValueError(f"{key} must be between zero and one")
+        for key in ("dpi", "grid_width", "errorbar_width", "errorbar_cap_size"):
+            if not 0 < getattr(self, key) < float("inf"):
+                raise ValueError(f"{key} must be positive and finite")
+        for key in ("fonts", "labels", "line_styles", "markers", "legend_locations"):
+            if not getattr(self, key):
+                raise ValueError(f"{key} must have at least one value")
+        if not self.line_alpha or any(not 0 <= alpha <= 1 for alpha in self.line_alpha):
+            raise ValueError("line_alpha must contain values between zero and one")
+        if self.errorbar_stride < 1:
+            raise ValueError("errorbar_stride must be positive")
+        if not self.left_margin[1] < self.right_edge <= 1:
+            raise ValueError("right_edge must be greater than the left margin")
+        if not self.bottom_margin[1] < self.top_edge <= 1:
+            raise ValueError("top_edge must be greater than the bottom margin")
+        if self.clip_left[1] >= self.clip_right[0]:
+            raise ValueError("clip_left must be less than clip_right")
+        if any(not 0 <= value <= 1 for value in self.annotation_position):
+            raise ValueError("annotation_position must be between zero and one")
+
+
+@dataclass(frozen=True)
 class SplitSpace:
     instances: tuple[int, int] = generation_default(
         "space", "instances", tuple[int, int]
@@ -200,7 +305,23 @@ class SplitSpace:
     )
     sample_step: float = generation_default("space", "sample_step", float)
 
+    observation_domain: tuple[float, float] = generation_default(
+        "space", "observation_domain", tuple[float, float]
+    )
+    drawing: Drawing = generation_default("space", "drawing", Drawing)
+
     def __post_init__(self) -> None:
+        low, high = self.observation_domain
+        if not (-np.inf < low < high < np.inf) or not np.isfinite(high - low):
+            raise ValueError("observation_domain must have increasing finite bounds")
+        if any(scale.kind == "log" for scale in self.x_scales) and low <= 0:
+            raise ValueError("observation_domain must be positive for log x scales")
+        if any(scale.kind == "exponential" for scale in self.x_scales) and (
+            low < -700 or high > 700
+        ):
+            raise ValueError(
+                "observation_domain must be within ±700 for exponential x scales"
+            )
         for pair in (self.instances, self.observations, self.depth, *self.sizes):
             if len(pair) != 2 or any(type(value) is not int for value in pair):
                 raise ValueError(

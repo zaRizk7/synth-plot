@@ -25,6 +25,48 @@ noise = [0.0, 1.8]
 jpeg_quality = [70, 98]
 antialias = [true, true, false]
 sample_step = 0.85
+observation_domain = [0.1, 1.0]
+
+[space.drawing]
+dpi = 100.0
+left_margin = [0.13, 0.20]
+bottom_margin = [0.15, 0.22]
+right_edge = 0.95
+top_edge = 0.85
+fonts = ["", "", "DejaVu Serif", "DejaVu Sans Mono"]
+font_size = [7.0, 10.0]
+labels = [
+    ["Response profile", "Position", "m", "Displacement", "mm"],
+    ["Signal over time", "Time", "s", "Voltage", "V"],
+    ["Trial results", "Input", "1", "Response", "1"],
+]
+grid_rate = 0.85
+grid_width = 0.65
+palette = []
+line_styles = ["-", "-", "-", "--", "-.", ":"]
+markers = ["None", "None", "None", ".", "o", "s", "^", "x"]
+marker_size = [2.0, 4.0]
+line_width = [0.8, 2.7]
+line_alpha = [1.0, 1.0, 1.0, 0.82, 0.62]
+band_alpha = 0.19
+errorbar_alpha = 0.55
+errorbar_width = 0.7
+errorbar_stride = 3
+errorbar_cap_size = 1.5
+log_uncertainty_limit = 0.4
+clip_left = [0.12, 0.26]
+clip_right = [0.76, 0.94]
+legend_rate = 0.71
+legend_locations = ["upper right", "upper left", "lower right"]
+legend_alpha = 0.92
+occluder_x = [0.24, 0.66]
+occluder_y = [0.18, 0.62]
+occluder_width = [0.12, 0.26]
+occluder_height = [0.08, 0.20]
+occluder_alpha = 0.98
+annotation_rate = 0.33
+annotation_position = [0.42, 0.72]
+annotation_text = "Reference"
 
 [profile]
 points = true
@@ -35,3 +77,102 @@ fields = true
 landmarks = true
 # Maximum distance from a path, in pixels, for geometric fields.
 field_radius = 6.0
+
+[themes.matplotlib]
+background = "white"
+panel = "white"
+ink = "#252525"
+grid = "#dddddd"
+palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
+font = "DejaVu Sans"
+frame = true
+grid_axis = "both"
+grid_style = "-"
+
+[themes.seaborn]
+background = "white"
+panel = "#eaeaf2"
+ink = "#282831"
+grid = "white"
+palette = ["#4c72b0", "#dd8452", "#55a868", "#c44e52"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"
+
+[themes.ggplot2]
+background = "white"
+panel = "#ebebeb"
+ink = "#323232"
+grid = "white"
+palette = ["#f8766d", "#7cae00", "#00bfc4", "#c77cff"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"
+
+[themes.base-r]
+background = "white"
+panel = "white"
+ink = "black"
+grid = "#dedede"
+palette = ["#171717", "#e31a1c", "#2c7e3e", "#214ddd"]
+font = "DejaVu Serif"
+frame = true
+grid_axis = "none"
+grid_style = "-"
+
+[themes.matlab]
+background = "white"
+panel = "white"
+ink = "#262626"
+grid = "#dedede"
+palette = ["#0072bd", "#d95319", "#edb120", "#7e2f8e"]
+font = "DejaVu Sans"
+frame = true
+grid_axis = "both"
+grid_style = ":"
+
+[themes.plotly]
+background = "white"
+panel = "#e5ecf6"
+ink = "#2a3f5f"
+grid = "white"
+palette = ["#636efa", "#ef553b", "#00cc96", "#ab63fa"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"
+
+[themes.altair]
+background = "white"
+panel = "white"
+ink = "#333333"
+grid = "#eeeeee"
+palette = ["#4c78a8", "#f58518", "#54a24b", "#e45756"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "y"
+grid_style = "-"
+
+[themes.bokeh]
+background = "white"
+panel = "white"
+ink = "#444444"
+grid = "#e5e5e5"
+palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "--"
+
+[themes.dark]
+background = "#181b23"
+panel = "#20242d"
+ink = "#f5f5f5"
+grid = "#484d5a"
+palette = ["#61b7f5", "#ff8765", "#79d990", "#ef96d1"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"

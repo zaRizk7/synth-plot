@@ -247,3 +247,98 @@ def test_cli_uses_toml_overlays_in_order(tmp_path: Path) -> None:
     assert sample.image.shape == (128, 192, 3)
     assert sample.metadata["style"] == "altair"
     assert "distance" not in sample.maps
+
+
+def test_drawing_and_observation_overrides_reach_sample(tmp_path: Path) -> None:
+    import numpy as np
+
+    from synth_plot.config import load_config
+
+    path = tmp_path / "drawing.toml"
+    path.write_text(
+        """
+[space]
+instances = [1, 1]
+styles = ["matplotlib"]
+observation_domain = [2.0, 4.0]
+sampling = ["regular"]
+jpeg_quality = [15, 15]
+[space.drawing]
+dpi = 72.0
+palette = ["#ff0000"]
+legend_rate = 0.0
+line_width = [2.0, 2.0]
+[profile]
+field_radius = 2.0
+""",
+        encoding="utf-8",
+    )
+    source = load_config(path).generator(seed="drawing")
+    sample = source[0]
+    assert sample.metadata["dpi"] == 72
+    assert "config_hash" in sample.metadata
+    assert sample.metadata["config_hash"] == source[1].metadata["config_hash"]
+    assert (
+        sample.metadata["config_hash"]
+        != Generator("drawing")[0].metadata["config_hash"]
+    )
+    instance = sample.instances[0]
+    np.testing.assert_allclose(instance.observations_data[[0, -1], 0], [2, 4])
+    stroke = instance.attributes["stroke"]
+    assert isinstance(stroke, dict)
+    assert stroke["color"] == "#ff0000"
+    assert stroke["width_pt"] == 2.0
+    anatomy = sample.metadata["anatomy"]
+    assert isinstance(anatomy, dict)
+    assert "legend" not in anatomy
+    distance = sample.maps["distance"]
+    assert np.any(np.isfinite(distance))
+    assert np.max(distance[np.isfinite(distance)]) <= 2
+    path.write_text(
+        path.read_text().replace("jpeg_quality = [15, 15]", "jpeg_quality = [98, 98]"),
+        encoding="utf-8",
+    )
+    other = load_config(path).generator(seed="drawing")[0]
+    assert not np.array_equal(sample.image, other.image)
+    np.testing.assert_array_equal(instance.path_image, other.instances[0].path_image)
+
+
+def test_config_overlay_rejects_unknown_keys(tmp_path: Path) -> None:
+    from synth_plot.config import load_config
+
+    path = tmp_path / "unknown.toml"
+    path.write_text("[space.drawing]\nwidth_typo = 3\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"space\.drawing\.width_typo"):
+        load_config(path)
+
+
+def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(
+        ["uv", "build", "--wheel", "--no-sources", "--out-dir", str(tmp_path)],
+        cwd=root,
+        check=True,
+    )
+    (wheel,) = tmp_path.glob("*.whl")
+    target = tmp_path / "installed"
+    subprocess.run(
+        ["uv", "pip", "install", "--target", str(target), "--no-deps", str(wheel)],
+        check=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "from pathlib import Path; import synth_plot; "
+            "assert Path(synth_plot.__file__).is_relative_to(sys.argv[1]); "
+            "from synth_plot.config import load_config; "
+            "assert load_config().generator(seed='wheel')[0].image.ndim == 3",
+            str(target),
+        ],
+        cwd=tmp_path,
+        check=True,
+    )

@@ -9,6 +9,7 @@ from threading import RLock
 from typing import Literal
 
 import matplotlib as mpl
+import msgspec
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
@@ -23,6 +24,7 @@ from matplotlib.transforms import Transform
 from numpy.random import Generator as Random
 from PIL import Image, ImageFilter
 
+from .defaults import GENERATION_DEFAULTS
 from .fields import (
     densify_path,
     geometric_fields,
@@ -41,85 +43,13 @@ class Theme:
     ink: str
     grid: str
     palette: tuple[str, ...]
-    font: str = "DejaVu Sans"
-    frame: bool = False
-    grid_axis: Literal["both", "x", "y", "none"] = "both"
-    grid_style: str = "-"
+    font: str
+    frame: bool
+    grid_axis: Literal["both", "x", "y", "none"]
+    grid_style: str
 
 
-THEMES = {
-    "matplotlib": Theme(
-        "white",
-        "white",
-        "#252525",
-        "#dddddd",
-        ("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"),
-        frame=True,
-    ),
-    "seaborn": Theme(
-        "white",
-        "#eaeaf2",
-        "#282831",
-        "white",
-        ("#4c72b0", "#dd8452", "#55a868", "#c44e52"),
-    ),
-    "ggplot2": Theme(
-        "white",
-        "#ebebeb",
-        "#323232",
-        "white",
-        ("#f8766d", "#7cae00", "#00bfc4", "#c77cff"),
-    ),
-    "base-r": Theme(
-        "white",
-        "white",
-        "black",
-        "#dedede",
-        ("#171717", "#e31a1c", "#2c7e3e", "#214ddd"),
-        "DejaVu Serif",
-        True,
-        "none",
-    ),
-    "matlab": Theme(
-        "white",
-        "white",
-        "#262626",
-        "#dedede",
-        ("#0072bd", "#d95319", "#edb120", "#7e2f8e"),
-        frame=True,
-        grid_style=":",
-    ),
-    "plotly": Theme(
-        "white",
-        "#e5ecf6",
-        "#2a3f5f",
-        "white",
-        ("#636efa", "#ef553b", "#00cc96", "#ab63fa"),
-    ),
-    "altair": Theme(
-        "white",
-        "white",
-        "#333333",
-        "#eeeeee",
-        ("#4c78a8", "#f58518", "#54a24b", "#e45756"),
-        grid_axis="y",
-    ),
-    "bokeh": Theme(
-        "white",
-        "white",
-        "#444444",
-        "#e5e5e5",
-        ("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"),
-        grid_style="--",
-    ),
-    "dark": Theme(
-        "#181b23",
-        "#20242d",
-        "#f5f5f5",
-        "#484d5a",
-        ("#61b7f5", "#ff8765", "#79d990", "#ef96d1"),
-    ),
-}
+THEMES = msgspec.convert(GENERATION_DEFAULTS["themes"], type=dict[str, Theme])
 
 
 def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:
@@ -243,9 +173,9 @@ def _attributes(
         x = curve.x
         derivatives = (curve.evaluate(x + 1e-5) - curve.evaluate(x - 1e-5)) / 2e-5
         branches: list[Points] = []
-        curve.expression.evaluate((x - 0.1 + 1e-5) / 0.9, branches)
+        curve.expression.evaluate(curve.normalize(x, 1e-5), branches)
         other: list[Points] = []
-        curve.expression.evaluate((x - 0.1 - 1e-5) / 0.9, other)
+        curve.expression.evaluate(curve.normalize(x, -1e-5), other)
         valid = np.ones(x.shape, dtype=bool)
         for left, right in zip(branches, other, strict=True):
             valid &= left == right
@@ -336,7 +266,8 @@ def _render(
 ) -> tuple[np.ndarray, list[Instance], dict[str, Array], dict[str, JSON], Coordinates]:
     width, height = scene.size
     theme = THEMES[scene.style]
-    dpi = 100.0
+    drawing = space.drawing
+    dpi = drawing.dpi
     figure = Figure(
         figsize=((width + 0.01) / dpi, (height + 0.01) / dpi),
         dpi=dpi,
@@ -344,9 +275,13 @@ def _render(
         layout=None,
     )
     canvas = FigureCanvasAgg(figure)
-    left, bottom = rng.uniform(0.13, 0.20), rng.uniform(0.15, 0.22)
+    left, bottom = (
+        rng.uniform(*drawing.left_margin),
+        rng.uniform(*drawing.bottom_margin),
+    )
     ax = figure.add_axes(
-        (left, bottom, 0.95 - left, 0.85 - bottom), facecolor=theme.panel
+        (left, bottom, drawing.right_edge - left, drawing.top_edge - bottom),
+        facecolor=theme.panel,
     )
     for name, scale in (("x", scene.x_scale), ("y", scene.y_scale)):
         setter = getattr(ax, f"set_{name}scale")
@@ -356,13 +291,11 @@ def _render(
             setter("symlog", linthresh=scale.linthresh)
         else:
             setter("function", functions=(scale.forward, scale.inverse))
-    font = str(rng.choice((theme.font, theme.font, "DejaVu Serif", "DejaVu Sans Mono")))
-    font_size = min(float(rng.uniform(7, 10)), min(width, height) / 16)
-    title, x_quantity, x_unit, y_quantity, y_unit = (
-        ("Response profile", "Position", "m", "Displacement", "mm"),
-        ("Signal over time", "Time", "s", "Voltage", "V"),
-        ("Trial results", "Input", "1", "Response", "1"),
-    )[int(rng.integers(3))]
+    font = str(rng.choice(drawing.fonts)) or theme.font
+    font_size = min(float(rng.uniform(*drawing.font_size)), min(width, height) / 16)
+    title, x_quantity, x_unit, y_quantity, y_unit = drawing.labels[
+        int(rng.integers(len(drawing.labels)))
+    ]
     x_label = x_quantity if x_unit == "1" else f"{x_quantity} ({x_unit})"
     y_label = y_quantity if y_unit == "1" else f"{y_quantity} ({y_unit})"
     for label in (ax.set_title(title), ax.set_xlabel(x_label), ax.set_ylabel(y_label)):
@@ -372,10 +305,10 @@ def _render(
         spine.set_color(theme.ink)
     if not theme.frame:
         ax.spines[["top", "right"]].set_visible(False)
-    if theme.grid_axis != "none" and rng.random() < 0.85:
+    if theme.grid_axis != "none" and rng.random() < drawing.grid_rate:
         ax.grid(
             axis=theme.grid_axis,
-            linewidth=0.65,
+            linewidth=drawing.grid_width,
             color=theme.grid,
             linestyle=theme.grid_style,
         )
@@ -383,15 +316,14 @@ def _render(
     lines: list[Line2D] = []
     original: list[Points] = []
     vertices: list[Points] = []
+    palette = drawing.palette or theme.palette
     for i, curve in enumerate(scene.curves):
         data, path = _line_data(curve)
         original.append(data)
         vertices.append(path)
-        color = theme.palette[
-            (i + rng.integers(len(theme.palette))) % len(theme.palette)
-        ]
-        style = str(rng.choice(("-", "-", "-", "--", "-.", ":")))
-        marker = str(rng.choice(("None", "None", "None", ".", "o", "s", "^", "x")))
+        color = palette[(i + rng.integers(len(palette))) % len(palette)]
+        style = str(rng.choice(drawing.line_styles))
+        marker = str(rng.choice(drawing.markers))
         if not np.any(
             np.all(np.isfinite(path[:-1]), axis=1)
             & np.all(np.isfinite(path[1:]), axis=1)
@@ -400,13 +332,13 @@ def _render(
         if curve.band or curve.errorbar:
             error = curve.uncertainty
             if scene.y_scale.kind == "log":
-                error = np.minimum(error, 0.4 * path[:, 1])
+                error = np.minimum(error, drawing.log_uncertainty_limit * path[:, 1])
             if curve.band:
                 ax.fill_between(
                     path[:, 0],
                     path[:, 1] - error,
                     path[:, 1] + error,
-                    alpha=0.19,
+                    alpha=drawing.band_alpha,
                     color=color,
                     linewidth=0,
                     zorder=1,
@@ -415,16 +347,18 @@ def _render(
                 # Error bars appear only on observed points.
                 error_array = np.full(len(data), curve.uncertainty)
                 if scene.y_scale.kind == "log":
-                    error_array = np.minimum(error_array, 0.4 * data[:, 1])
+                    error_array = np.minimum(
+                        error_array, drawing.log_uncertainty_limit * data[:, 1]
+                    )
                 ax.errorbar(
                     *data[curve.observed].T,
                     yerr=error_array[curve.observed],
                     fmt="none",
                     color=color,
-                    alpha=0.55,
-                    linewidth=0.7,
-                    errorevery=3,
-                    capsize=1.5,
+                    alpha=drawing.errorbar_alpha,
+                    linewidth=drawing.errorbar_width,
+                    errorevery=drawing.errorbar_stride,
+                    capsize=drawing.errorbar_cap_size,
                     zorder=2,
                 )
         (line,) = ax.plot(
@@ -432,9 +366,9 @@ def _render(
             color=color,
             linestyle=style,
             marker=marker,
-            markersize=float(rng.uniform(2, 4)),
-            linewidth=float(rng.uniform(0.8, 2.7)),
-            alpha=float(rng.choice((1.0, 1.0, 1.0, 0.82, 0.62))),
+            markersize=float(rng.uniform(*drawing.marker_size)),
+            linewidth=float(rng.uniform(*drawing.line_width)),
+            alpha=float(rng.choice(drawing.line_alpha)),
             antialiased=bool(rng.choice(space.antialias)),
             snap=False,
             label=f"Series {i + 1}",
@@ -455,38 +389,42 @@ def _render(
             )
             getattr(ax, f"set_{name}lim")(*bounds)
     if rng.random() < space.clip_rate:
-        ax.set_xlim(float(rng.uniform(0.12, 0.26)), float(rng.uniform(0.76, 0.94)))
+        ax.set_xlim(
+            float(rng.uniform(*drawing.clip_left)),
+            float(rng.uniform(*drawing.clip_right)),
+        )
     legend = None
     occluders: list[Artist] = []
-    if rng.random() < 0.71:
+    if rng.random() < drawing.legend_rate:
         legend = ax.legend(
-            loc=("upper right", "upper left", "lower right")[int(rng.integers(3))],
+            loc=drawing.legend_locations[
+                int(rng.integers(len(drawing.legend_locations)))
+            ],
             fontsize=max(4, font_size - 2),
             facecolor=theme.panel,
             labelcolor=theme.ink,
-            framealpha=0.92,
+            framealpha=drawing.legend_alpha,
             prop={"family": font, "size": font_size - 2},
         )
         legend.set_zorder(100_000)
         occluders.append(legend)
     if rng.random() < space.occlusion_rate:
         rect = Rectangle(
-            (rng.uniform(0.24, 0.66), rng.uniform(0.18, 0.62)),
-            rng.uniform(0.12, 0.26),
-            rng.uniform(0.08, 0.20),
+            (rng.uniform(*drawing.occluder_x), rng.uniform(*drawing.occluder_y)),
+            rng.uniform(*drawing.occluder_width),
+            rng.uniform(*drawing.occluder_height),
             color=theme.background,
-            alpha=0.98,
+            alpha=drawing.occluder_alpha,
             zorder=100_001,
             transform=ax.transAxes,
         )
         ax.add_patch(rect)
         occluders.append(rect)
     annotation = None
-    if rng.random() < 0.33:
+    if rng.random() < drawing.annotation_rate:
         annotation = ax.text(
-            0.42,
-            0.72,
-            "Reference",
+            *drawing.annotation_position,
+            drawing.annotation_text,
             transform=ax.transAxes,
             fontsize=max(4, font_size - 2),
             fontfamily=font,
@@ -499,6 +437,7 @@ def _render(
     coordinates = _coordinates(scene, ax, height)
     metadata: dict[str, JSON] = {
         "style": scene.style,
+        "dpi": dpi,
         "size": [width, height],
         "complexity": scene.complexity,
     }

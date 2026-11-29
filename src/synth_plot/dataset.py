@@ -51,6 +51,7 @@ class Generator:
             {
                 "schema": SCHEMA,
                 "index": index,
+                "config_hash": digest(asdict(self.space)),
                 "split": self.split,
                 "sample_id": digest(
                     [SCHEMA, self.seed, self.split, asdict(self.space), index]

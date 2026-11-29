@@ -132,9 +132,16 @@ class Curve:
     uncertainty: float
     errorbar: bool
     band: bool
+    domain: tuple[float, float]
+
+    def normalize(self, x: Points, delta: float = 0.0) -> Points:
+        low, high = self.domain
+        return (x - low + delta) / (high - low)
 
     def evaluate(self, x: Points) -> Points:
-        return self.offset + self.amplitude * self.expression.evaluate((x - 0.1) / 0.9)
+        return self.offset + self.amplitude * self.expression.evaluate(
+            self.normalize(x)
+        )
 
     def provenance(self) -> str:
         return digest(self.expression.metadata())
@@ -313,6 +320,7 @@ def _sample_curve(
         )
     )
     u = _observations(rng, length, mode, expression)
+    low, high = space.observation_domain
     amplitude, offset = (
         float(rng.uniform(0.35, 1.35)),
         float(rng.normal(0, 0.42)),
@@ -323,12 +331,12 @@ def _sample_curve(
             source.amplitude,
             source.offset,
         )
-        u, mode = (source.x - 0.1) / 0.9, source.sampling
-        length = len(u)
+        mode = source.sampling
         x = source.x.copy()
+        length = len(x)
     else:
-        x = 0.1 + 0.9 * u
-    u = (x - 0.1) / 0.9
+        x = low + (high - low) * u
+    u = (x - low) / (high - low)
     branches: list[Points] = []
     response = expression.evaluate(u, branches)
     if y_scale.kind == "exponential":
@@ -361,6 +369,7 @@ def _sample_curve(
         float(rng.uniform(0.015, 0.09)),
         rng.random() < space.errorbar_rate,
         rng.random() < space.band_rate,
+        space.observation_domain,
     )
 
 

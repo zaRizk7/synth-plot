@@ -8,7 +8,8 @@ from pathlib import Path
 import msgspec
 
 from .dataset import Generator
-from .model import AxisScale, Choice, Holdout, Profile, SplitSpace
+from .defaults import GENERATION_DEFAULTS
+from .model import AxisScale, Choice, Drawing, Holdout, Profile, SplitSpace
 
 type Table = dict[str, object]
 
@@ -86,6 +87,15 @@ def decode_space(table: Table, path: str) -> SplitSpace:
             decode_record(record, item, f"{path}.{key}[{index}]")
             for index, item in enumerate(items)
         ]
+    if "drawing" in values:
+        drawing = values["drawing"]
+        if not isinstance(drawing, dict):
+            raise ValueError(f"{path}.drawing must be a table")
+        values["drawing"] = decode_record(
+            Drawing,
+            GENERATION_DEFAULTS["space"]["drawing"] | drawing,
+            f"{path}.drawing",
+        )
     return decode_record(SplitSpace, values, path)
 
 
@@ -115,7 +125,9 @@ def load_config(*overlays: str | Path) -> Config:
     for name, options in splits.items():
         if not isinstance(options, dict):
             raise ValueError(f"splits.{name} must be a table")
-        resolved[name] = decode_space(common | options, f"splits.{name}")
+        resolved[name] = decode_space(
+            merge_tables(common, options, f"splits.{name}"), f"splits.{name}"
+        )
     return Config(
         decode_space(common, "space"),
         resolved,
