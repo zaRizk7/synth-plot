@@ -3,7 +3,7 @@
 import json
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 import msgspec
@@ -13,6 +13,7 @@ from .defaults import GENERATION_DEFAULTS
 from .model import (
     AxisScale,
     Choice,
+    Draw,
     Drawing,
     Holdout,
     Observation,
@@ -32,6 +33,7 @@ class Config:
     splits: dict[str, SplitSpace]
     profile: Profile
     seed: str
+    quotas: dict[str, int] = field(default_factory=dict)
 
     def space_for(self, split: str) -> SplitSpace:
         """Return the generation settings for one split."""
@@ -39,13 +41,23 @@ class Config:
             raise ValueError(f"Configuration does not define split {split!r}")
         return self.splits.get(split, self.space)
 
-    def generator(self, *, seed: str | None = None, split: str = "train") -> Generator:
+    def generator(
+        self,
+        *,
+        seed: str | None = None,
+        split: str = "train",
+        subset: str | None = None,
+    ) -> Generator:
         """Build a generator for a split in the resolved configuration."""
+        space = self.space_for(split)
+        if subset is not None:
+            from .split import get_subset, subset_space
+
+            reservation = get_subset(split, subset)
+            subset = reservation.name
+            space = subset_space(space, reservation)
         return Generator(
-            self.seed if seed is None else seed,
-            split,
-            self.space_for(split),
-            self.profile,
+            self.seed if seed is None else seed, split, space, self.profile, subset
         )
 
 
@@ -91,10 +103,28 @@ def decode_record[T](record: type[T], value: object, path: str) -> T:
 def decode_space(table: Table, path: str) -> SplitSpace:
     """Validate split options, including nested scale and holdout records."""
     values = table.copy()
+    joint = values.pop("joint", None)
+    if joint is not None:
+        if not isinstance(joint, list):
+            raise ValueError(f"{path}.joint must be an array of tables")
+        choices = values.get("choices", [])
+        if not isinstance(choices, list):
+            raise ValueError(f"{path}.choices must be an array")
+        adapted = []
+        for index, item in enumerate(joint):
+            if not isinstance(item, dict):
+                raise ValueError(f"{path}.joint[{index}] must be a table")
+            option = item.copy()
+            for name in ("values", "when"):
+                if isinstance(option.get(name), dict):
+                    option[name] = list(option[name].items())
+            adapted.append(option)
+        values["choices"] = choices + adapted
     for key, record in (
         ("x_scales", AxisScale),
         ("y_scales", AxisScale),
         ("choices", Choice),
+        ("draws", Draw),
         ("require", Holdout),
         ("exclude", Holdout),
         ("quality", QualityTier),
@@ -150,11 +180,21 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         for name in reversed(keys[:-1]):
             option = {name: option}
         document = merge_tables(document, option, "--set")
-    if extra := document.keys() - {"space", "splits", "profile", "seed"}:
+    if extra := document.keys() - {"space", "splits", "profile", "seed", "quotas"}:
         raise ValueError(f"Unknown configuration key {sorted(extra)[0]}")
     seed = document.get("seed", GENERATION_DEFAULTS["seed"])
     if not isinstance(seed, str):
         raise ValueError("seed must be a string")
+    quotas = document.get("quotas", {})
+    if not isinstance(quotas, dict) or any(
+        type(value) is not int or value < 0 for value in quotas.values()
+    ):
+        raise ValueError("quotas must map subset names to nonnegative integers")
+    if quotas:
+        from .split import get_subset
+
+        for name in quotas:
+            get_subset(name.split("/", 1)[0], name)
     common = document.get("space", {})
     if not isinstance(common, dict):
         raise ValueError("space must be a table")
@@ -173,6 +213,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         resolved,
         decode_record(Profile, document.get("profile", {}), "profile"),
         seed,
+        quotas,
     )
 
 

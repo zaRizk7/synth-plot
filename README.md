@@ -174,6 +174,12 @@ Run `synth-plot sample --split train --index 7 --out output` to write
 `spec.json` and a `sample.zip` bundle with the image and selected targets.
 Run `synth-plot schema` to print the current specification schema.
 
+Build a frozen evaluation manifest with `synth-plot manifest build OUTPUT.json`.
+Use `--subset validation/id` or `--subset test/ood` to select namespaces.
+Use `--limit 2` to check a two-chart prefix per namespace.
+Use `manifest verify PATH` to check the records and their Merkle root.
+Use `manifest select SOURCE OUTPUT --subset test/id` to write a child manifest.
+
 ### Observation and quality settings
 
 The default quality mix uses 30% low, 50% medium, and 20% high quality.

@@ -1,0 +1,173 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from synth_plot.config import load_config
+
+
+def test_release_subsets_have_isolated_prefixes() -> None:
+    from synth_plot.split import release_subsets
+
+    subsets = release_subsets()
+    assert sum(item.count for item in subsets) == 20_000
+    for split, expected in (("train", 14_000), ("validation", 2_000), ("test", 4_000)):
+        assert sum(item.count for item in subsets if item.split == split) == expected
+    config = load_config(settings=("space.sizes=[[192,128]]",))
+    test = config.generator(split="test", subset="test/ood/structure/near")
+    validation = config.generator(split="validation", subset="validation/ood/structure")
+    assert test.spec(0).sample_id != validation.spec(0).sample_id
+    assert test.spec(0).sample_id == test.spec(0).sample_id
+    assert test[0].metadata["selection_allowed"] is False
+    assert test[0].metadata["ood_axes"] == ["structure"]
+
+
+def test_manifest_verifies_payload_and_selection(tmp_path: Path) -> None:
+    from synth_plot.cli import main
+    from synth_plot.split import verify_manifest
+
+    path = tmp_path / "release.json"
+    assert (
+        main(
+            [
+                "manifest",
+                "build",
+                str(path),
+                "--subset",
+                "validation/id",
+                "--limit",
+                "2",
+                "--set",
+                "space.sizes=[[192,128]]",
+                "--set",
+                "profile.fields=false",
+            ]
+        )
+        == 0
+    )
+    manifest = verify_manifest(path)
+    assert [sample.index for sample in manifest.samples] == [0, 1]
+    assert manifest.selectors == ("validation/id",)
+    assert manifest.samples[0].spec_digest != manifest.samples[1].spec_digest
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["samples"][0]["image_digest"] = "bad"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="Manifest digest"):
+        verify_manifest(path)
+
+
+def test_audit_detects_undeclared_appearance_dependency() -> None:
+    from synth_plot.split import association
+
+    content = ["linear"] * 10 + ["quadratic"] * 10
+    appearance = ["red"] * 10 + ["blue"] * 10
+    assert association(content, appearance) == pytest.approx(1.0)
+    assert association(content, ["red", "blue"] * 10) == pytest.approx(0.0)
+
+
+def test_configured_draws_share_named_dependencies(tmp_path: Path) -> None:
+    config = tmp_path / "draws.toml"
+    config.write_text(
+        """
+[space]
+instances = [1, 4]
+sizes = [[192, 128]]
+
+[[space.draws]]
+name = "instances"
+kind = "truncated_normal"
+arguments = [3, 0.2, 2, 4]
+
+[[space.draws]]
+name = "sampling"
+kind = "grammar"
+options = ["regular"]
+[space.draws.when]
+instances = "3"
+
+[[space.joint]]
+values = {family = "linear", depth = "0"}
+""",
+        encoding="utf-8",
+    )
+    sample = load_config(config).generator(seed="draws")[0]
+    assert len(sample.instances) == 3
+    trace = sample.metadata["draw_trace"]
+    assert isinstance(trace, dict)
+    assert trace["instances"] == "3"
+    assert trace["sampling"] == "regular"
+    assert trace["family"] == "linear"
+
+
+def test_configured_draw_cycle_fails_before_render(tmp_path: Path) -> None:
+    config = tmp_path / "cycle.toml"
+    config.write_text(
+        """
+[[space.draws]]
+name = "instances"
+kind = "uniform"
+arguments = ["$observations", 4]
+[[space.draws]]
+name = "observations"
+kind = "normal"
+arguments = ["$instances", 1]
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="draw dependency cycle"):
+        load_config(config).generator()
+
+
+def test_subset_manifest_prefix_is_quota_independent(tmp_path: Path) -> None:
+    from synth_plot.split import audit_manifest, build_manifest, select_manifest
+
+    settings = ("space.sizes=[[192,128]]", "profile.fields=false")
+    baseline = load_config(settings=settings)
+    sized = tmp_path / "quotas.toml"
+    sized.write_text('[quotas]\n"validation/id" = 1\n"test/id" = 0\n', encoding="utf-8")
+    changed = load_config(sized, settings=settings)
+    original = build_manifest(
+        baseline,
+        tmp_path / "first.json",
+        selectors=("validation/id", "test/id"),
+        limit=2,
+    )
+    resized = build_manifest(
+        changed,
+        tmp_path / "second.json",
+        selectors=("validation/id", "test/id"),
+        limit=2,
+    )
+    assert resized.samples == original.samples[:1]
+    child = select_manifest(
+        tmp_path / "first.json", tmp_path / "child.json", ("test/id",)
+    )
+    assert child.parent_hash == original.merkle_root
+    assert len(child.samples) == 2
+    assert all(row.split == "test" for row in child.samples)
+    result = audit_manifest(original)
+    baselines = result["shortcut_baselines"]
+    assert isinstance(baselines, dict) and "darkest_iou" in baselines
+    assert result["joint_cells"]
+    with pytest.raises(FileExistsError):
+        select_manifest(tmp_path / "first.json", tmp_path / "child.json", ("test/id",))
+
+
+@pytest.mark.parametrize(
+    ("kind", "arguments"),
+    [
+        ("uniform", (2.0, 2.0)),
+        ("log_uniform", (2.0, 2.0)),
+        ("normal", (2.0, 0.0)),
+        ("beta", (2.0, 3.0, 2.0, 2.0)),
+        ("mixture", (2.0, 3.0, 1.0)),
+    ],
+)
+def test_numeric_draws_assemble_instance_count(
+    kind: str, arguments: tuple[float, ...]
+) -> None:
+    settings = (
+        f'space.draws=[{{name="instances",kind="{kind}",arguments={list(arguments)}}}]',
+    )
+    source = load_config(settings=settings).generator(seed="numeric")
+    assert len(source.spec(0).content.curves) == 2

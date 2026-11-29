@@ -1,0 +1,34 @@
+salt = "synth-plot-v1-evaluation"
+buckets = 100
+
+[quotas]
+"train/id" = 14000
+"validation/id" = 800
+"test/id" = 1000
+validation_axis = 200
+test_axis_severity = 225
+"test/ood/mixed" = 300
+
+[variant.content]
+near = {families = ["damped", "growth"]}
+far = {families = ["sawtooth", "reciprocal"]}
+
+[variant.appearance]
+near = {styles = ["plotly"]}
+far = {styles = ["dark"]}
+
+[variant.structure]
+near = {reverse_x = true}
+far = {reverse_x = true, reverse_y = true, instances = [6, 8]}
+
+[variant.composition]
+near = {operators = ["compose"], depth = [1, 2]}
+far = {operators = ["compose"], depth = [2, 3]}
+
+[variant.complexity]
+near = {depth = [1, 3]}
+far = {depth = [1, 4]}
+
+[variant.parameter]
+near = {require = [{parameters = [["linear", 0, 1.33, 1.46]]}]}
+far = {require = [{parameters = [["linear", 0, 1.5, 1.6]]}]}

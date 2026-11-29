@@ -45,6 +45,8 @@ def benchmark_generator(generator: Generator, count: int) -> dict[str, float | i
 app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
 config_app = typer.Typer(help="Inspect and write effective configuration.")
 app.add_typer(config_app, name="config")
+manifest_app = typer.Typer(help="Build and verify evaluation manifests.")
+app.add_typer(manifest_app, name="manifest")
 
 ConfigPaths = Annotated[
     list[Path] | None, typer.Option("--config", help="Apply a TOML or JSON overlay.")
@@ -128,6 +130,42 @@ def benchmark(
         max_traced_bytes is not None and result["traced_peak_bytes"] > max_traced_bytes
     ):
         raise typer.Exit(1)
+
+
+@manifest_app.command(name="build")
+def manifest_build(
+    output: Path,
+    subset: Annotated[list[str] | None, typer.Option()] = None,
+    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Write a new manifest for selected evaluation subsets."""
+    from .split import build_manifest
+
+    resolved = load_config(*(config or ()), settings=settings or ())
+    result = build_manifest(resolved, output, selectors=subset or (), limit=limit)
+    typer.echo(result.merkle_root)
+
+
+@manifest_app.command(name="verify")
+def manifest_verify(path: Path) -> None:
+    """Verify manifest records and the Merkle root."""
+    from .split import verify_manifest
+
+    typer.echo(verify_manifest(path).merkle_root)
+
+
+@manifest_app.command(name="select")
+def manifest_select(
+    source: Path,
+    output: Path,
+    subset: Annotated[list[str], typer.Option()],
+) -> None:
+    """Write a subset of an existing manifest."""
+    from .split import select_manifest
+
+    typer.echo(select_manifest(source, output, subset).merkle_root)
 
 
 @config_app.command()

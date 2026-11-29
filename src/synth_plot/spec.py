@@ -11,16 +11,21 @@ import msgspec
 import numpy as np
 
 from .defaults import GENERATION_DEFAULTS
-from .model import AxisScale, LegendLocation, Profile, Sample, SplitSpace
+from .model import JSON, AxisScale, LegendLocation, Profile, Sample, SplitSpace
 from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_scene
 
 if TYPE_CHECKING:
     from .config import Config
 
-SPEC_SCHEMA_VERSION = "0.3"
+SPEC_SCHEMA_VERSION = "0.4"
 SEMANTICS_VERSION = "0.3"
 ARCHIVE_SCHEMA = 1
-_SUPPORTED_VERSIONS = {"0.1": "0.1", "0.2": "0.2", SPEC_SCHEMA_VERSION: SEMANTICS_VERSION}
+_SUPPORTED_VERSIONS = {
+    "0.1": "0.1",
+    "0.2": "0.2",
+    "0.3": "0.3",
+    SPEC_SCHEMA_VERSION: SEMANTICS_VERSION,
+}
 
 
 class Theme(msgspec.Struct, frozen=True):
@@ -84,6 +89,7 @@ class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     quality: Literal["low", "medium", "high"] | None = None
     scene_case: str = "random"
     rejections: tuple[tuple[str, int], ...] = ()
+    draw_trace: tuple[tuple[str, str], ...] = ()
 
 
 class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -146,14 +152,17 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     effects: Effects
     sample_step: float
     chart_type: Literal["line"] = "line"
-    schema_version: Literal["0.1", "0.2", "0.3"] = SPEC_SCHEMA_VERSION
+    schema_version: Literal["0.1", "0.2", "0.3", "0.4"] = SPEC_SCHEMA_VERSION
     semantics_version: str = SEMANTICS_VERSION
 
     def encode(self) -> bytes:
         """Return deterministic MessagePack with finite floating-point values."""
+        if self.schema_version == SPEC_SCHEMA_VERSION:
+            return canonical_bytes(self)
+        legacy = msgspec.to_builtins(self)
+        content = legacy["content"]
+        del content["draw_trace"]
         if self.schema_version in ("0.1", "0.2"):
-            legacy = msgspec.to_builtins(self)
-            content = legacy["content"]
             for field in ("quality", "scene_case", "rejections"):
                 del content[field]
             del content["x_scale"]["power"]
@@ -164,8 +173,7 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             if self.schema_version == "0.1":
                 del content["reverse_x"]
                 del content["reverse_y"]
-            return canonical_bytes(legacy)
-        return canonical_bytes(self)
+        return canonical_bytes(legacy)
 
     @property
     def sample_id(self) -> str:
@@ -225,6 +233,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         scene.quality.name if scene.quality is not None else None,
         space.scene_case,
         scene.rejections,
+        scene.draw_trace,
     )
     drawing = space.drawing
     quality = scene.quality
@@ -339,13 +348,18 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         if jpeg_range is None
         else int(key.rng("effects", "jpeg").integers(jpeg_range[0], jpeg_range[1] + 1)),
     )
+    settings = asdict(space)
+    if not space.provenance_salt:
+        settings.pop("provenance_salt")
+    if not space.draws:
+        settings.pop("draws")
     return SampleSpec(
         key.split,
         key.index,
         key.subset,
         digest(
             [
-                asdict(space),
+                settings,
                 msgspec.to_builtins({name: THEMES[name] for name in space.styles}),
             ]
         ),
@@ -360,11 +374,7 @@ def resolve_sample(
     config: Config, *, split: str, index: int, subset: str | None = None
 ) -> SampleSpec:
     """Resolve a sample from the effective configuration and its root seed."""
-    from .sampling import validate_rules
-
-    space = config.space_for(split)
-    validate_rules(space)
-    return resolve(SampleKey(config.seed, split, index, subset), space)
+    return config.generator(split=split, subset=subset).spec(index)
 
 
 def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
@@ -440,4 +450,22 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
         metadata["scene_case"] = content.scene_case
         metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
         metadata["rejections"] = dict(content.rejections)
+        if content.draw_trace:
+            metadata["draw_trace"] = dict(content.draw_trace)
+        if spec.subset is not None and "/" in spec.subset:
+            from .split import get_subset
+
+            reservation = get_subset(spec.split, spec.subset)
+            metadata.update(reservation.metadata())
+            metadata["ood_distance"] = float(len(reservation.axes)) * (
+                2 if reservation.severity == "far" else 1
+            )
+            annotations: list[JSON] = list(sorted(requested))
+            trace: dict[str, JSON] = {
+                "content": [curve.expression.name for curve in content.curves],
+                "appearance": spec.appearance.style,
+                "annotation": annotations,
+            }
+            trace.update(dict(content.draw_trace))
+            metadata["draw_trace"] = trace
     return Sample(rendered.image, instances, maps, metadata, rendered.coordinates)

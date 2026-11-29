@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 
 import numpy as np
 from numpy.random import Generator as Random
 
+from .draws import draw_value, ordered_draws
 from .model import JSON, AxisScale, Holdout, Points, QualityTier, SplitSpace
 
 # Ordered parameter names and uniform bounds for the expression schema.
@@ -43,6 +44,7 @@ class SampleKey:
     split: str
     index: int
     subset: str | None = None
+    attempt: int = 0
 
     def __post_init__(self) -> None:
         if (
@@ -53,6 +55,8 @@ class SampleKey:
             raise IndexError(self.index)
 
     def entropy(self, *path: str | int) -> str:
+        if self.attempt:
+            path = ("reservation", self.attempt, *path)
         payload = json.dumps((self.seed, self.split, self.subset, self.index, path))
         return hashlib.blake2b(
             payload.encode(), digest_size=16, person=b"synth-plot-node"
@@ -271,6 +275,7 @@ class Scene:
     geometry: str
     quality: QualityTier | None = None
     rejections: tuple[tuple[str, int], ...] = ()
+    draw_trace: tuple[tuple[str, str], ...] = ()
 
 
 class SampleRejection(ValueError):
@@ -390,9 +395,14 @@ def validate_rules(space: SplitSpace) -> None:
                 and low <= high
             ):
                 raise ValueError(f"Invalid parameter holdout for {family}[{index}]")
-    if not space.choices:
+    if not space.choices and not space.draws:
         return
     options = _choice_options(space)
+    for node in ordered_draws(space.draws):
+        if node.name not in options or any(
+            value not in options[node.name] for value in node.options
+        ):
+            raise ValueError(f"Invalid configured draw {node.name}")
     for choice in space.choices:
         if not np.isfinite(choice.probability) or choice.probability <= 0:
             raise ValueError("Choice weights must be positive and finite")
@@ -413,6 +423,18 @@ def _selectors(
     }
     for name, options in scales.items():
         values[name] = options[int(key.rng(*path, name).integers(len(options)))].kind
+    if space.draws:
+        allowed = _choice_options(space)
+        for node in ordered_draws(space.draws):
+            if all(values.get(name) == value for name, value in node.when.items()):
+                value = draw_value(
+                    node, values, key.rng(*path, "configured", node.name)
+                )
+                if value not in allowed[node.name]:
+                    raise ValueError(
+                        f"Configured draw {node.name} produced unsupported value {value!r}"
+                    )
+                values[node.name] = value
     used: dict[str, int] = {}
     for when, group in groupby(space.choices, key=lambda choice: choice.when):
         if all(values.get(key) == value for key, value in when):
@@ -578,7 +600,28 @@ def _sample_curve(
     )
 
 
+def _prune(space: SplitSpace) -> SplitSpace:
+    if space.choices or space.draws:
+        return space
+    changes: dict[str, tuple[str, ...]] = {}
+    for field in ("styles", "families", "operators", "sampling"):
+        removed: set[str] = set()
+        for rule in space.exclude:
+            values = getattr(rule, field)
+            if values and rule == Holdout(**{field: values}):
+                removed.update(values)
+        if removed:
+            options = tuple(
+                value for value in getattr(space, field) if value not in removed
+            )
+            if not options:
+                raise ValueError(f"Holdout excludes every {field} choice")
+            changes[field] = options
+    return replace(space, **changes) if changes else space
+
+
 def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
+    space = _prune(space)
     rejected: dict[str, int] = {}
     quality = None
     quality_size: tuple[int, int] | None = None
@@ -683,7 +726,10 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
                 if space.provenance is None:
                     break
                 lower, upper, buckets = space.provenance
-                if lower <= int(curve.provenance(), 16) % buckets < upper:
+                identity = curve.provenance()
+                if space.provenance_salt:
+                    identity = digest([space.provenance_salt, identity])
+                if lower <= int(identity, 16) % buckets < upper:
                     break
                 rejected["provenance"] = rejected.get("provenance", 0) + 1
             else:
@@ -698,6 +744,8 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
         if all(_match(rule, scene) for rule in space.require):
             scene.quality = quality if size == quality_size else None
             scene.rejections = tuple(sorted(rejected.items()))
+            if space.draws or space.choices:
+                scene.draw_trace = tuple(sorted(selectors.items()))
             return scene
         rejected["required rule"] = rejected.get("required rule", 0) + 1
     raise ValueError(

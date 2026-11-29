@@ -223,8 +223,8 @@ def _anatomy(
             for name, artist in labels.items()
             if artist.get_text()
         },
-        "x_limits": list(ax.get_xlim()),
-        "y_limits": list(ax.get_ylim()),
+        "x_limits": [float(value) for value in ax.get_xlim()],
+        "y_limits": [float(value) for value in ax.get_ylim()],
         "pixel_scale": list(coordinates.scale),
         "pixel_offset": list(coordinates.offset),
     }

@@ -1,0 +1,99 @@
+"""Resolve configured draws and their dependencies."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from graphlib import CycleError, TopologicalSorter
+
+from numpy.random import Generator as Random
+
+from .model import Draw
+
+_BASE_NODES = ("style", "x_scale", "y_scale")
+_ARGUMENT_COUNTS = {
+    "uniform": 2,
+    "log_uniform": 2,
+    "normal": 2,
+    "truncated_normal": 4,
+    "beta": 4,
+    "mixture": 3,
+    "grammar": 0,
+}
+
+
+def ordered_draws(draws: tuple[Draw, ...]) -> tuple[Draw, ...]:
+    """Validate names, references, and the order required by configured draws."""
+    nodes = {item.name: item for item in draws}
+    if len(nodes) != len(draws):
+        raise ValueError("Configured draw names must be unique")
+    graph: dict[str, tuple[str, ...]] = {}
+    for node in draws:
+        required = {
+            value.removeprefix("$")
+            for value in node.arguments
+            if isinstance(value, str)
+        }
+        required.update(node.when)
+        if unknown := required - nodes.keys() - set(_BASE_NODES):
+            raise ValueError(
+                f"Unknown draw references for {node.name}: {sorted(unknown)}"
+            )
+        expected = _ARGUMENT_COUNTS[node.kind]
+        if len(node.arguments) != expected or (
+            node.kind == "grammar" and not node.options
+        ):
+            raise ValueError(f"Invalid arguments for draw {node.name}")
+        if any(
+            isinstance(value, str) and not value.startswith("$")
+            for value in node.arguments
+        ):
+            raise ValueError(f"Invalid draw reference for {node.name}")
+        graph[node.name] = tuple(sorted(required & nodes.keys()))
+    try:
+        order = tuple(TopologicalSorter(graph).static_order())
+    except CycleError as exc:
+        raise ValueError("Configured draw dependency cycle") from exc
+    return tuple(nodes[name] for name in order)
+
+
+def draw_value(node: Draw, values: Mapping[str, str], rng: Random) -> str:
+    """Evaluate one finite categorical or numeric draw."""
+    if node.kind == "grammar":
+        return str(rng.choice(node.options))
+    try:
+        args = [
+            float(values[arg[1:]]) if isinstance(arg, str) else arg
+            for arg in node.arguments
+        ]
+    except (KeyError, ValueError) as exc:
+        raise ValueError(
+            f"Draw {node.name} requires an active numeric reference"
+        ) from exc
+    if not all(math.isfinite(item) for item in args):
+        raise ValueError(f"Draw {node.name} requires finite parameters")
+    if node.kind == "uniform":
+        value = float(rng.uniform(args[0], args[1]))
+    elif node.kind == "log_uniform":
+        value = math.exp(float(rng.uniform(math.log(args[0]), math.log(args[1]))))
+    elif node.kind == "normal":
+        value = float(rng.normal(args[0], args[1]))
+    elif node.kind == "truncated_normal":
+        center, deviation, low, high = args
+        for sample in rng.normal(center, deviation, 64):
+            if low <= sample <= high:
+                value = float(sample)
+                break
+        else:
+            raise ValueError(f"Draw {node.name} found no value inside its bounds")
+    elif node.kind == "beta":
+        a, b, low, high = args
+        value = low + (high - low) * float(rng.beta(a, b))
+    else:
+        first, second, probability = args
+        if not 0 <= probability <= 1:
+            raise ValueError(
+                f"Draw {node.name} requires a probability from zero to one"
+            )
+        value = first if rng.random() < probability else second
+    return str(round(value))

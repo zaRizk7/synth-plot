@@ -180,6 +180,23 @@ class Choice:
 
 
 @dataclass(frozen=True)
+class Draw:
+    name: str
+    kind: Literal[
+        "uniform",
+        "log_uniform",
+        "normal",
+        "truncated_normal",
+        "beta",
+        "mixture",
+        "grammar",
+    ]
+    arguments: tuple[float | str, ...] = ()
+    options: tuple[str, ...] = ()
+    when: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Holdout:
     """Exclude or require scenes that match every specified criterion."""
 
@@ -378,11 +395,13 @@ class SplitSpace:
         "space", "y_scales", tuple[AxisScale, ...]
     )
     choices: tuple[Choice, ...] = ()
+    draws: tuple[Draw, ...] = ()
     exclude: tuple[Holdout, ...] = ()
     require: tuple[Holdout, ...] = ()
     attempts: int = generation_default("space", "attempts", int)
     # Assign each expression to a disjoint bucket range.
     provenance: tuple[int, int, int] | None = None
+    provenance_salt: str = ""
     missing_rate: float = generation_default("space", "missing_rate", float)
     overlap_rate: float = generation_default("space", "overlap_rate", float)
     occlusion_rate: float = generation_default("space", "occlusion_rate", float)

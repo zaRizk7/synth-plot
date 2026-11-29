@@ -24,6 +24,7 @@ class Generator:
     split: str = "train"
     space: SplitSpace = SplitSpace()
     profile: Profile = Profile()
+    subset: str | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -35,11 +36,28 @@ class Generator:
         validate_rules(self.space)
 
     def scene(self, index: int) -> Scene:
-        return sample_scene(SampleKey(self.seed, self.split, index), self.space)
+        return sample_scene(
+            SampleKey(self.seed, self.split, index, self.subset), self.space
+        )
 
     def spec(self, index: int, *, subset: str | None = None) -> SampleSpec:
         """Resolve one sample without drawing it."""
-        return resolve(SampleKey(self.seed, self.split, index, subset), self.space)
+        active = self.subset if subset is None else subset
+        key = SampleKey(self.seed, self.split, index, active)
+        if self.subset is not None and "/complexity" in self.subset:
+            from .complexity import difficulty
+
+            level = 4 if self.split == "validation" else 5
+            for attempt in range(self.space.attempts):
+                spec = resolve(
+                    SampleKey(self.seed, self.split, index, active, attempt), self.space
+                )
+                if difficulty(spec)["level"] == level:
+                    return spec
+            raise ValueError(
+                f"Could not reserve complexity level {level} for {active}[{index}]"
+            )
+        return resolve(key, self.space)
 
     def __getitem__(self, index: int) -> Sample:
         return make_sample(self.spec(index), profile=self.profile)
