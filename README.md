@@ -267,6 +267,20 @@ finite differences in data units. A detected discontinuity gives a null
 derivative. The scientific labels and units describe synthetic scenarios. The sampler
 limits the response range on exponential axes to preserve numerical accuracy.
 
+## Inspect charts and evaluate robustness
+
+Run `synth-plot inspect ARCHIVE --out report.html` for a gallery with
+path and axis overlays. Add `--style`, `--split`, `--difficulty`, or
+`--reason` to filter the charts.
+
+Install `synth-plot[science]` for structural similarity (SSIM) and
+Hungarian instance matching. Run `synth-plot evaluate --out metrics.json`
+to measure a 500-sample prefix of `test/id`. Use `--full` for a
+1,000-sample prefix and `--count 2` for a small check. Add
+`--interactions` to measure both orders of each severity-three pair.
+Add `--scenarios` to measure capture scenarios and component attribution.
+Use `view_pair` to apply ordered corruptions to an existing sample.
+
 ## Use PyTorch
 
 Run `uv sync --locked --extra torch` to install the optional adapter. The
@@ -303,3 +317,12 @@ uv run --locked synth-plot benchmark --seed acceptance --count 12 --set 'space.q
 The benchmark reports median time, samples per second, and peak memory traced
 during one sample. Traced memory excludes some native allocations and process
 overhead.
+
+## Local corruption calibration
+
+Create the report directory and write the calibration report to an explicit path.
+
+```sh
+mkdir -p reports/calibration
+uv run --locked --extra science python tools/calibrate_corruptions.py reports/calibration/corruption-calibration.json
+```

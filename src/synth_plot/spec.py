@@ -17,13 +17,14 @@ from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_
 if TYPE_CHECKING:
     from .config import Config
 
-SPEC_SCHEMA_VERSION = "0.4"
+SPEC_SCHEMA_VERSION: Literal["0.5"] = "0.5"
 SEMANTICS_VERSION = "0.3"
 ARCHIVE_SCHEMA = 1
 _SUPPORTED_VERSIONS = {
     "0.1": "0.1",
     "0.2": "0.2",
     "0.3": "0.3",
+    "0.4": "0.3",
     SPEC_SCHEMA_VERSION: SEMANTICS_VERSION,
 }
 
@@ -131,6 +132,8 @@ class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     occluder_alpha: float
     annotation_position: tuple[float, float]
     annotation: str | None
+    draw_order: tuple[int, ...] | None = None
+    legend_order: tuple[int, ...] | None = None
 
 
 class Effects(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -152,7 +155,7 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     effects: Effects
     sample_step: float
     chart_type: Literal["line"] = "line"
-    schema_version: Literal["0.1", "0.2", "0.3", "0.4"] = SPEC_SCHEMA_VERSION
+    schema_version: Literal["0.1", "0.2", "0.3", "0.4", "0.5"] = SPEC_SCHEMA_VERSION
     semantics_version: str = SEMANTICS_VERSION
 
     def encode(self) -> bytes:
@@ -161,7 +164,10 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             return canonical_bytes(self)
         legacy = msgspec.to_builtins(self)
         content = legacy["content"]
-        del content["draw_trace"]
+        del legacy["appearance"]["draw_order"]
+        del legacy["appearance"]["legend_order"]
+        if self.schema_version != "0.4":
+            del content["draw_trace"]
         if self.schema_version in ("0.1", "0.2"):
             for field in ("quality", "scene_case", "rejections"):
                 del content[field]

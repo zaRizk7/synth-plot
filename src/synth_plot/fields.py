@@ -16,7 +16,10 @@ if TYPE_CHECKING:
 
 
 def segmentation(
-    coverage: np.ndarray, visible: np.ndarray | None, requested: set[str]
+    coverage: np.ndarray,
+    visible: np.ndarray | None,
+    requested: set[str],
+    order: tuple[int, ...] | None = None,
 ) -> dict[str, Array]:
     maps: dict[str, Array] = {}
     if "coverage" in requested:
@@ -39,8 +42,8 @@ def segmentation(
     if requested.intersection(("binary", "semantic", "instance", "panoptic")):
         instance = np.zeros(coverage.shape[1:], dtype=np.uint16)
         # Higher IDs are painted later and win ties.
-        for index, layer in enumerate(visible, 1):
-            instance[layer > 0] = index
+        for index in range(len(visible)) if order is None else order:
+            instance[visible[index] > 0] = index + 1
         binary = instance > 0
         if "binary" in requested:
             maps["binary"] = binary
@@ -475,7 +478,7 @@ def derive_targets(
     instances = []
     overlap = np.count_nonzero(ink, axis=0) > 1 if paths else None
     bounds = render.coordinates.plot_bounds if paths else None
-    for index in reversed(range(len(ink))):
+    for index in reversed(render.draw_order):
         if visible_ink is not None:
             visible_ink[index] = ink[index] * transmittance
         if overlap is not None and bounds is not None:
@@ -544,8 +547,8 @@ def derive_targets(
                 )
             )
         transmittance *= 1 - ink[index]
-    instances.reverse()
-    maps = segmentation(ink, visible_ink, requested)
+    instances.sort(key=lambda item: item.id)
+    maps = segmentation(ink, visible_ink, requested, render.draw_order)
     if render.center is not None:
         maps["centerline"] = render.center
     if render.unclipped is not None:
@@ -571,11 +574,13 @@ def derive_targets(
         if paint.legend_location is not None:
             graph.extend(
                 {
-                    "source": f"legend:{item.id}",
-                    "target": f"series:{item.id}",
+                    "source": f"legend:{place}",
+                    "target": f"series:{identifier}",
                     "kind": "labels",
                 }
-                for item in instances
+                for place, identifier in enumerate(
+                    paint.legend_order or tuple(item.id for item in instances), 1
+                )
             )
         if paint.annotation is not None:
             graph.append({"source": "axes", "target": "annotation", "kind": "contains"})

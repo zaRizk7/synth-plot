@@ -151,6 +151,59 @@ def benchmark(
         raise typer.Exit(1)
 
 
+@app.command()
+def inspect(
+    archive: Path,
+    out: Annotated[Path, typer.Option()],
+    limit: Annotated[int, typer.Option(min=1)] = 12,
+    style: str | None = None,
+    split: str | None = None,
+    difficulty: int | None = None,
+    reason: str | None = None,
+) -> None:
+    """Write an inspection gallery with image-space overlays."""
+    from .dataset import Dataset
+    from .inspection import inspect_samples
+
+    data = Dataset.offline(archive)
+    typer.echo(
+        inspect_samples(
+            (data[index] for index in range(len(data))),
+            out,
+            limit=limit,
+            style=style,
+            split=split,
+            difficulty=difficulty,
+            reason=reason,
+        )
+    )
+
+
+@app.command()
+def evaluate(
+    out: Annotated[Path, typer.Option()],
+    config: ConfigPaths = None,
+    settings: Settings = None,
+    count: Annotated[int | None, typer.Option(min=1)] = None,
+    full: bool = False,
+    interactions: bool = False,
+    scenarios: bool = False,
+) -> None:
+    """Measure paired corruption severity on the frozen test ID namespace."""
+    from .eval import robustness_report
+
+    resolved = load_config(*(config or ()), settings=settings or ())
+    source = resolved.generator(split="test", subset="test/id")
+    report = robustness_report(
+        source,
+        count=count or (1000 if full else 500),
+        interactions=interactions,
+        scenarios=scenarios,
+    )
+    with out.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+
+
 @manifest_app.command(name="build")
 def manifest_build(
     output: Path,
@@ -219,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         app(args=argv, prog_name="synth-plot")
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else int(exc.code is not None)
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, ImportError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         return 2
     return 0

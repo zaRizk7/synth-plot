@@ -1,6 +1,6 @@
 [project]
 name = "synth-plot"
-version = "0.9.0"
+version = "0.10.0"
 description = "Deterministic scientific line plots with aligned training annotations"
 readme = "README.md"
 authors = [{ name = "L. M. Riza Rizky", email = "42672299+zaRizk7@users.noreply.github.com" }]
@@ -15,6 +15,11 @@ dependencies = [
 
 [project.optional-dependencies]
 torch = ["torch>=2.9"]
+science = [
+    "scikit-image>=0.25",
+    "scipy>=1.15",
+]
+all = ["synth-plot[science,torch]"]
 
 [project.scripts]
 synth-plot = "synth_plot.cli:main"

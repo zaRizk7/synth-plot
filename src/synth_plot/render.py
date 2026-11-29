@@ -8,15 +8,14 @@ import sys
 from copy import copy
 from dataclasses import dataclass
 from functools import lru_cache
-from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
 
 import numpy as np
-from PIL import Image, ImageFilter
 
 from .defaults import resource
+from .effects import photometric
 from .model import JSON, Coordinates, Points
 from .sampling import Curve, Scene
 from .spec import Effects, SampleSpec
@@ -73,6 +72,7 @@ class RenderResult:
     observations_image: list[Points]
     vertices: list[Points]
     strokes: list[dict[str, JSON]]
+    draw_order: tuple[int, ...]
     front: np.ndarray | None = None
     ink: np.ndarray | None = None
     geometric: np.ndarray | None = None
@@ -136,24 +136,13 @@ def _draw_fitted(canvas: FigureCanvasAgg, ax: Axes, width: int, height: int) -> 
 
 def _chart_image(canvas: FigureCanvasAgg, effects: Effects) -> np.ndarray:
     image = np.asarray(canvas.buffer_rgba())[:, :, :3].copy()
-    if effects.blur:
-        image = np.asarray(
-            Image.fromarray(image).filter(ImageFilter.GaussianBlur(effects.blur))
-        )
-    if effects.noise:
-        rng = np.random.Generator(np.random.PCG64DXSM(int(effects.noise_seed, 16)))
-        image = np.clip(
-            np.rint(image + rng.normal(0, effects.noise, image.shape)), 0, 255
-        ).astype(np.uint8)
-    if effects.jpeg_quality is not None:
-        with BytesIO() as buffer:
-            Image.fromarray(image).save(
-                buffer, format="JPEG", quality=effects.jpeg_quality
-            )
-            buffer.seek(0)
-            with Image.open(buffer) as decoded:
-                image = np.array(decoded.convert("RGB"))
-    return image
+    return photometric(
+        image,
+        blur=effects.blur,
+        noise=effects.noise,
+        noise_seed=int(effects.noise_seed, 16),
+        jpeg_quality=effects.jpeg_quality,
+    )
 
 
 def _line_data(curve: Curve) -> tuple[Points, Points]:
@@ -206,6 +195,7 @@ def _anatomy(
     coordinates: Coordinates,
     renderer: RendererAgg,
     height: int,
+    legend_order: tuple[int, ...],
 ) -> dict[str, JSON]:
     labels = {
         "title": ax.title,
@@ -244,9 +234,9 @@ def _anatomy(
                 {
                     "text": text.get_text(),
                     "box": _box(text, renderer, height),
-                    "instance": i,
+                    "instance": index + 1,
                 }
-                for i, text in enumerate(legend.get_texts(), 1)
+                for index, text in zip(legend_order, legend.get_texts(), strict=True)
             ],
         }
     return anatomy
@@ -264,6 +254,17 @@ def _render(
 ) -> RenderResult:
     width, height = scene.size
     paint = spec.appearance
+    default_order = tuple(range(len(scene.curves)))
+    orderings = []
+    for order in (paint.draw_order, paint.legend_order):
+        indices = (
+            default_order if order is None else tuple(index - 1 for index in order)
+        )
+        if tuple(sorted(indices)) != default_order:
+            raise ValueError("Series order must be a permutation of instance IDs")
+        orderings.append(indices)
+    draw_indices, legend_indices = orderings
+    zorders = {index: 3 + place for place, index in enumerate(draw_indices)}
     dpi = paint.dpi
     figure = Figure(
         figsize=((width + 0.01) / dpi, (height + 0.01) / dpi),
@@ -387,7 +388,7 @@ def _render(
             antialiased=stroke.antialias,
             snap=False,
             label=f"Series {i + 1}",
-            zorder=3 + i,
+            zorder=zorders[i],
         )
         lines.append(line)
     # A function scale has no domain-aware autoscaling. The inverse of exp
@@ -418,6 +419,7 @@ def _render(
     occluders: list[Artist] = []
     if paint.legend_location is not None:
         legend = ax.legend(
+            handles=[lines[index] for index in legend_indices],
             loc=paint.legend_location,
             fontsize=max(4, font_size - 2),
             facecolor=paint.panel,
@@ -466,9 +468,15 @@ def _render(
         "size": [width, height],
         "complexity": scene.complexity,
     }
+    if paint.draw_order is not None:
+        metadata["draw_order"] = list(paint.draw_order)
+    if paint.legend_order is not None:
+        metadata["legend_order"] = list(paint.legend_order)
     renderer = canvas.get_renderer()
     if anatomy:
-        chart = _anatomy(ax, legend, annotation, coordinates, renderer, height)
+        chart = _anatomy(
+            ax, legend, annotation, coordinates, renderer, height, legend_indices
+        )
         if spec.semantics_version > "0.1":
             chart["distractors"] = [
                 {
@@ -486,7 +494,7 @@ def _render(
                 for kind, instance, artist in distractors
             ]
         metadata["anatomy"] = chart
-    result = RenderResult(image, coordinates, metadata, [], [], [], [])
+    result = RenderResult(image, coordinates, metadata, [], [], [], [], draw_indices)
     if layers:
         result.observations = original
         result.observations_image = [

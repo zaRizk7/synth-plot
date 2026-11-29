@@ -1,0 +1,81 @@
+"""Write a standalone report with image-space annotation overlays."""
+
+import base64
+from collections.abc import Iterable
+from html import escape
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from .model import Sample
+
+
+def inspect_samples(
+    samples: Iterable[Sample],
+    output: Path,
+    *,
+    limit: int = 12,
+    style: str | None = None,
+    split: str | None = None,
+    difficulty: int | None = None,
+    reason: str | None = None,
+) -> int:
+    """Write a compact gallery of charts with matching metadata."""
+    if limit < 1:
+        raise ValueError("Inspection limit must be positive")
+    cards = []
+    for sample in samples:
+        metadata = sample.metadata
+        if (style is not None and style != metadata.get("style")) or (
+            split is not None and split != metadata.get("split")
+        ):
+            continue
+        level = metadata.get("difficulty")
+        if difficulty is not None and (
+            not isinstance(level, dict) or level.get("level") != difficulty
+        ):
+            continue
+        reasons = metadata.get("rejections")
+        if reason is not None and (
+            not isinstance(reasons, dict) or reason not in reasons
+        ):
+            continue
+        image = Image.fromarray(sample.image).convert("RGB")
+        overlay = ImageDraw.Draw(image)
+        chart = metadata.get("anatomy")
+        if (
+            isinstance(chart, dict)
+            and isinstance(bounds := chart.get("axes"), list)
+            and len(bounds) == 4
+        ):
+            overlay.rectangle(
+                tuple(float(str(value)) for value in bounds), outline="#00e0ff"
+            )
+        for instance in sample.instances:
+            for start, stop in instance.edges:
+                if instance.visible[start] and instance.visible[stop]:
+                    ends = [
+                        tuple(float(value) for value in instance.path_image[index])
+                        for index in (start, stop)
+                    ]
+                    overlay.line(ends, fill="#ff00bb", width=1)
+        with BytesIO() as data:
+            image.save(data, format="PNG")
+            encoded = base64.b64encode(data.getvalue()).decode("ascii")
+        label = escape(
+            f"{metadata.get('split')} · {metadata.get('style')} · {metadata.get('index')}"
+        )
+        cards.append(
+            f'<figure><img alt="{label}" src="data:image/png;base64,{encoded}"><figcaption>{label}</figcaption></figure>'
+        )
+        if len(cards) >= limit:
+            break
+    with output.open("x", encoding="utf-8") as stream:
+        stream.write(
+            '<!doctype html><meta charset="utf-8"><title>Synth-plot inspection</title>'
+            "<style>body{font:16px system-ui;margin:2rem}main{display:grid;gap:1rem;"
+            "grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}figure{margin:0}img{max-width:100%}</style>"
+            "<h1>Chart inspection</h1><main>" + "".join(cards) + "</main>"
+        )
+    return len(cards)

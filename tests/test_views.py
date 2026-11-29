@@ -1,0 +1,154 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from synth_plot import Generator, SplitSpace
+
+
+def test_warp_keeps_image_axes_paths_and_masks_aligned() -> None:
+    from synth_plot.views import Warp, warp_sample
+
+    source = Generator("warp", space=SplitSpace(sizes=((192, 128),), clip_rate=0))
+    base = source[0]
+    transform = Warp((1, 1), (5, 3), (200, 134))
+    view = warp_sample(base, transform)
+    np.testing.assert_array_equal(view.image[3:131, 5:197], base.image)
+    np.testing.assert_array_equal(
+        view.maps["binary"][3:131, 5:197], base.maps["binary"]
+    )
+    for original, shifted in zip(base.instances, view.instances, strict=True):
+        np.testing.assert_allclose(
+            shifted.path_image, original.path_image + [5, 3], atol=0.25
+        )
+        np.testing.assert_allclose(
+            view.to_image(shifted.path_data), shifted.path_image, atol=0.25
+        )
+        np.testing.assert_allclose(
+            view.to_data(shifted.path_image), shifted.path_data, atol=1e-9
+        )
+    original, changed = base.metadata["anatomy"], view.metadata["anatomy"]
+    assert isinstance(original, dict) and isinstance(changed, dict)
+    np.testing.assert_allclose(
+        np.asarray(changed["axes"], dtype=float),
+        np.asarray(original["axes"], dtype=float) + [5, 3, 5, 3],
+    )
+
+
+def test_views_are_seeded_and_occlusion_updates_visibility() -> None:
+    from synth_plot.views import Step, view_pair
+
+    source = Generator("view", space=SplitSpace(sizes=((192, 128),), instances=(2, 2)))
+    base = source[0]
+    settings = (Step("noise", 3), Step("occlusion", 5))
+    clean, view = view_pair(base, settings, epoch=0)
+    assert clean is base
+    again = view_pair(base, settings, epoch=0)[1]
+    other = view_pair(base, settings, epoch=1)[1]
+    np.testing.assert_array_equal(view.image, again.image)
+    assert view.metadata["sample_id"] == again.metadata["sample_id"]
+    assert view.metadata["sample_id"] != other.metadata["sample_id"]
+    assert np.all(view.maps["visible_coverage"] <= base.maps["visible_coverage"])
+    assert np.any(view.maps["visible_coverage"] < base.maps["visible_coverage"])
+    np.testing.assert_array_equal(
+        view.maps["geometric_coverage"], base.maps["geometric_coverage"]
+    )
+
+
+def test_counterfactual_reuses_observations_and_instance_ids() -> None:
+    from synth_plot.views import counterfactual
+
+    source = Generator("counterfactual", space=SplitSpace(sizes=((192, 128),)))
+    base = source[0]
+    order = tuple(reversed(range(1, len(base.instances) + 1)))
+    changed = counterfactual(
+        source.spec(0),
+        palette=("#000000", "#00ff00"),
+        markers=("x",),
+        draw_order=order,
+        legend_order=order,
+    )
+    assert base.metadata["sample_id"] != changed.metadata["sample_id"]
+    assert changed.metadata["draw_order"] == list(order)
+    assert changed.metadata["legend_order"] == list(order)
+    for left, right in zip(base.instances, changed.instances, strict=True):
+        assert left.id == right.id
+        np.testing.assert_array_equal(left.observations_data, right.observations_data)
+
+
+def test_matching_is_order_invariant_and_reports_unmatched() -> None:
+    from synth_plot.eval import evaluate_masks
+
+    first = np.zeros((4, 4), dtype=bool)
+    first[:2, :2] = True
+    second = ~first
+    truth = np.stack((first, second))
+    predicted = np.stack((second, first, np.zeros_like(first)))
+    metrics = evaluate_masks(truth, predicted)
+    assert metrics["instance_precision"] == pytest.approx(2 / 3)
+    assert metrics["instance_recall"] == 1
+    assert metrics["mask_iou"] == 1
+    assert metrics == evaluate_masks(truth, predicted[::-1])
+
+
+def test_inspection_report_filters_archive_and_embeds_overlay(tmp_path: Path) -> None:
+    from synth_plot import write_dataset
+    from synth_plot.cli import main
+
+    archive = tmp_path / "archive"
+    source = Generator(
+        "inspect", space=SplitSpace(sizes=((192, 128),), styles=("dark",))
+    )
+    write_dataset(source, archive, 1)
+    out = tmp_path / "inspect.html"
+    assert main(["inspect", str(archive), "--out", str(out), "--style", "dark"]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "data:image/png;base64," in text and "dark" in text
+
+
+def test_report_curves_keep_prefix_and_order() -> None:
+    from synth_plot.eval import evaluate_sample, robustness_report
+
+    source = Generator("paired", space=SplitSpace(sizes=((192, 128),)))
+    report = robustness_report(
+        source,
+        count=1,
+        score=lambda _: 1,
+        measure_similarity=lambda *_: 1,
+        interactions=True,
+        scenarios=True,
+    )
+    conditions = report["conditions"]
+    assert isinstance(conditions, dict)
+    first = conditions["jpeg/1"]
+    assert isinstance(first, dict)
+    assert first["relative_score"] == 1
+    assert first["paired_confidence_interval"] == [0.0, 0.0]
+    assert "jpeg+occlusion" in conditions and "occlusion+jpeg" in conditions
+    assert report["scenarios"]
+    expanded = robustness_report(
+        source, count=2, score=lambda _: 1, measure_similarity=lambda *_: 1
+    )
+    later = expanded["conditions"]
+    assert isinstance(later, dict)
+    second = later["jpeg/1"]
+    assert isinstance(second, dict) and isinstance(second["pairs"], list)
+    assert first["pairs"] == second["pairs"][:1]
+    sample = source[0]
+    metrics = evaluate_sample(sample, sample)
+    assert metrics["curve_error_px"] == 0
+    assert metrics["axis_error_px"] == 0
+
+
+def test_science_matching_and_similarity() -> None:
+    pytest.importorskip("skimage")
+    from synth_plot.eval import evaluate_masks, similarity
+    from synth_plot.views import Step, view_pair
+
+    source = Generator("science", space=SplitSpace(sizes=((192, 128),)))
+    clean = source[0]
+    _, degraded = view_pair(clean, (Step("noise", 5),))
+    assert similarity(clean, clean) == pytest.approx(1)
+    assert similarity(clean, degraded) < 0.99
+    targets = clean.maps["amodal"]
+    assert evaluate_masks(targets, targets[::-1], optimal=True)["mask_iou"] == 1
