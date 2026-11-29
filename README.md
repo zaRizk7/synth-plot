@@ -174,7 +174,7 @@ Run `synth-plot sample --split train --index 7 --out output` to write
 `spec.json` and a `sample.zip` bundle with the image and selected targets.
 Run `synth-plot schema` to print the current specification schema.
 
-## Sample schema 1
+## Sample geometry and targets
 
 The render pipeline uses Matplotlib's Anti-Grain Geometry (Agg) renderer.
 It draws the chart, measures the chart geometry, and draws the line artists
@@ -193,7 +193,11 @@ The `dark` preset adds a dark background.
 Image coordinates use `(x, y)`. The top left pixel has its center at
 `(0.5, 0.5)`. Bounding boxes use `[left, top, right, bottom]` in pixel-edge
 coordinates. Use `sample.to_image()` and `sample.to_data()` with arrays of
-shape `(N, 2)`.
+shape `(N, 2)`. Use `sample.coordinates.to_plot_area()` for unit plot-area
+coordinates from data. Each axis starts at its first displayed limit even
+when that axis is reversed. The vertical plot coordinate increases upwards.
+Use `from_plot_area()` to recover data and `to_centered()` to use the plot
+center as the origin. Values outside the plot keep their coordinates.
 
 `observations_data` includes the values of missing observations. Use
 `observed` to select the points sent to the line artist. The ordered
@@ -208,19 +212,25 @@ centerline point can be in a gap between dashes.
 | Raster target | Meaning |
 | --- | --- |
 | `coverage`, `visible_coverage`, `occluded_coverage` | Instance × height × width. Stroke and marker opacity before and after occlusion, and the difference. |
+| `geometric_coverage` | Isolated line and marker alpha with artist opacity set to one. |
+| `soft` | Sum of visible series alpha. Request this field by name. |
 | `amodal`, `multilabel`, `unclipped`, `visible_multilabel` | Per-instance Boolean support. Amodal and multilabel include overlap and retain axes clipping. Unclipped removes axes clipping within the canvas. |
 | `binary`, `semantic`, `instance`, `panoptic` | Visible line segmentation. Zero is background. Semantic has one foreground class. Instance selects the frontmost series with nonzero visible coverage. Panoptic stores class 1 in the high 16 bits and the instance identifier in the low 16 bits. |
 | `ambiguous`, `centerline` | Ambiguity marks pixels with ink from multiple series before occlusion. The per-instance centerline shows a solid one-pixel path without markers. |
-| `distance`, `offset`, `tangent`, `field_instance`, `affinity` | Targets for the nearest visible sampled centerline point within `field_radius` pixels. Offset is the vector from the pixel center to the point. Tangent follows path order. Affinity gives equal nonzero ownership with the right and lower pixel. Distance is infinite outside the radius. |
+| `distance`, `offset`, `tangent`, `field_instance`, `affinity` | Targets for the nearest segment with visible endpoints, or an isolated visible point, within `field_radius` pixels. Offset points from the pixel center to the projection. Tangent follows path order. `affinity_steps` sets the pixel offsets for comparing nonzero instance IDs. Distance is infinite outside the radius. |
 | `landmark` | Per-instance visible landmark raster. Start, end, minimum, and maximum have bits 1, 2, 4, and 8. Metadata also gives the clipped or occluded landmark positions. |
 
 These masks describe line strokes and markers. Error bars, uncertainty bands,
 axes, grid lines, and text contribute to the chart image. Foreground legend,
 annotation, and occlusion patches reduce line visibility. Image degradation
-operates after annotation geometry is set. Distance fields approximate the
-continuous centerline with the configured `sample_step` in pixels.
-`Profile` can omit points, chart anatomy, mathematics, masks, fields, or
-landmarks.
+operates after annotation geometry is set. Set `space.sample_step` to 0.25 for a high-precision visibility grid.
+`Profile` can omit points, anatomy, mathematics, masks, fields, or landmarks.
+Use `Profile(targets=("distance", "coverage"))` to request named fields.
+Set `tiers` to filter these fields by evidence tier. The output gives the
+selected tiers in `field_tiers`. Request `landmark_heatmap` for four
+channels per series. Its channels use the same landmark order as the raster.
+Semantics version 1 uses distance to a sampled point. Version 2 uses projection
+onto eligible segments.
 
 Treat the image and visible chart elements as observable. Treat path geometry
 and maps as targets derived from the render. Treat overlap and occlusion as

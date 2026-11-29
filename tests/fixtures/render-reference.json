@@ -1,0 +1,40 @@
+{
+  "platform": [
+    "Darwin",
+    "arm64"
+  ],
+  "renderer": [
+    "3.11.2",
+    "2.14.3",
+    "13.0.0"
+  ],
+  "versions": [
+    "0.2",
+    "2.5.5"
+  ],
+  "sample_id": "1d8ac27ed1af672d57ac60d37e43015ca1dfc700",
+  "image": "21f11b578f4a28d9fbd9af00303f394990bc6769c4509ff6d2864e16a7d2b75c",
+  "maps": {
+    "affinity": "ae67c4f1162a5127871355f3d53438e04504589b05a4dd5d2d6d5dd109e0d2af",
+    "ambiguous": "6418c0b810611a6f2785f6654421bfe8d7c8271098d10f150df55b145e6a1c7e",
+    "amodal": "f0fa51a3fe48ba0bc6ed7b44b406b1e9caec0c9ca313515314b18fd666d28d7d",
+    "binary": "ea0b0ddbaa5287806afb3911b1cab08621024bb294d03fa0994a3082f7eb9a15",
+    "centerline": "d61de7d62c09cdd4768e3c9a9fe4c31a15bc3ffb88068274a1a8a3ed242705b6",
+    "coverage": "5f85f7b1607df0017f0caf616fda0755c55b9828c09ecef57566707cd9d7e5f3",
+    "distance": "96415436f671889015cf158c0d3b580077b80019fa1f32b3285c9bcf7a1a3557",
+    "field_instance": "aeb3b9d07cbdd22f8cf718dfb3889689453f1194253be4fe884739a19fe02a9b",
+    "geometric_coverage": "5f85f7b1607df0017f0caf616fda0755c55b9828c09ecef57566707cd9d7e5f3",
+    "instance": "666c53c0917ac36f80eb0bca46a24439b218d9c8b683cd674245118ea37ff109",
+    "landmark": "2201e214740869b145e1e157f831b6d6c030a0b3224bc715cb31086318a245c5",
+    "multilabel": "f0fa51a3fe48ba0bc6ed7b44b406b1e9caec0c9ca313515314b18fd666d28d7d",
+    "occluded_coverage": "56042a342533c8bac92aa69064e77c3ca9fbe77429b06351fa98c3fd2badba20",
+    "offset": "e4efd05567113e0e990e50fd43ff26b36f87c1531d682fe62ab0cd313f553bea",
+    "panoptic": "3856d5b75bdab5bfb58cc34eb68355e92c158c5a9172b1864408400e5de9816a",
+    "semantic": "ea0b0ddbaa5287806afb3911b1cab08621024bb294d03fa0994a3082f7eb9a15",
+    "soft": "7e81ea54ea5e9cb4b6267f6655469a099412e70767f7ffc622ffc98b0ff60710",
+    "tangent": "f9adf9ef18755da16e28e8c6a82cedac549bb98580418b6d2fc64b324e300766",
+    "unclipped": "f0fa51a3fe48ba0bc6ed7b44b406b1e9caec0c9ca313515314b18fd666d28d7d",
+    "visible_coverage": "f45d37b1233ecdc817408e05b989e6b0eef17ea3cd339c2171ede39b9b55aa32",
+    "visible_multilabel": "78ca9b1847ce79e5a717c99e3ac72cab67b2133e6884ae7ea5da33e34e947d1d"
+  }
+}

@@ -27,6 +27,8 @@ noise = [0.0, 1.8]
 jpeg_quality = [70, 98]
 antialias = [true, true, false]
 sample_step = 0.85
+reverse_x = false
+reverse_y = false
 observation_domain = [0.1, 1.0]
 
 [space.drawing]
@@ -79,6 +81,8 @@ fields = true
 landmarks = true
 # Maximum distance from a path, in pixels, for geometric fields.
 field_radius = 6.0
+affinity_steps = [[1, 0], [0, 1]]
+landmark_sigma = 1.5
 
 [themes.matplotlib]
 background = "white"

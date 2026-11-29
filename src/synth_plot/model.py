@@ -115,6 +115,9 @@ class AxisScale:
         return values
 
 
+Tier = Literal["observable", "derived", "ambiguous", "privileged"]
+
+
 @dataclass(frozen=True)
 class Profile:
     points: bool = generation_default("profile", "points", bool)
@@ -125,9 +128,20 @@ class Profile:
     field_radius: float = generation_default("profile", "field_radius", float)
     landmarks: bool = generation_default("profile", "landmarks", bool)
 
+    affinity_steps: tuple[tuple[int, int], ...] = generation_default(
+        "profile", "affinity_steps", tuple[tuple[int, int], ...]
+    )
+    landmark_sigma: float = generation_default("profile", "landmark_sigma", float)
+    targets: tuple[str, ...] | None = None
+    tiers: tuple[Tier, ...] | None = None
+
     def __post_init__(self) -> None:
         if not np.isfinite(self.field_radius) or self.field_radius <= 0:
             raise ValueError("field_radius must be positive and finite")
+        if not np.isfinite(self.landmark_sigma) or self.landmark_sigma <= 0:
+            raise ValueError("landmark_sigma must be positive and finite")
+        if not self.affinity_steps or (0, 0) in self.affinity_steps:
+            raise ValueError("affinity_steps must contain nonzero offsets")
 
 
 @dataclass(frozen=True)
@@ -309,6 +323,8 @@ class SplitSpace:
         "space", "observation_domain", tuple[float, float]
     )
     drawing: Drawing = generation_default("space", "drawing", Drawing)
+    reverse_x: bool = generation_default("space", "reverse_x", bool)
+    reverse_y: bool = generation_default("space", "reverse_y", bool)
 
     def __post_init__(self) -> None:
         low, high = self.observation_domain
@@ -402,6 +418,11 @@ class Instance:
     observation_count: int = 0
     attributes: dict[str, JSON] = field(default_factory=dict)
 
+    @property
+    def occluded(self) -> NDArray[np.bool_]:
+        """Mark points inside the plot that fail the visibility threshold."""
+        return ~self.clipped & ~self.visible
+
 
 @dataclass(frozen=True)
 class Coordinates:
@@ -411,6 +432,25 @@ class Coordinates:
     y: AxisScale
     scale: tuple[float, float]
     offset: tuple[float, float]
+    plot_bounds: tuple[float, float, float, float] | None = None
+
+    def to_plot_area(self, data: Points) -> Points:
+        """Map data to the unit plot area. The first axis limits map to zero."""
+        if self.plot_bounds is None:
+            raise ValueError("This chart has no stored plot bounds")
+        left, bottom, right, top = self.plot_bounds
+        return (self.to_image(data) - (left, bottom)) / (right - left, top - bottom)
+
+    def from_plot_area(self, plot: Points) -> Points:
+        """Map unit plot-area coordinates back to data coordinates."""
+        if self.plot_bounds is None:
+            raise ValueError("This chart has no stored plot bounds")
+        left, bottom, right, top = self.plot_bounds
+        return self.to_data(plot * (right - left, top - bottom) + (left, bottom))
+
+    def to_centered(self, data: Points) -> Points:
+        """Map data to plot-area coordinates with the origin at the center."""
+        return self.to_plot_area(data) - 0.5
 
     def to_image(self, data: Points) -> Points:
         scaled = np.column_stack(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import copy
+from dataclasses import dataclass
 from io import BytesIO
 from threading import RLock
 
@@ -11,6 +12,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+from matplotlib.collections import Collection
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from matplotlib.legend import Legend
@@ -20,16 +22,25 @@ from matplotlib.text import Text
 from matplotlib.transforms import Transform
 from PIL import Image, ImageFilter
 
-from .fields import (
-    densify_path,
-    geometric_fields,
-    landmark_fields,
-    path_relationships,
-    segmentation,
-)
-from .model import JSON, Array, Coordinates, Instance, Points, Profile
+from .model import JSON, Coordinates, Points
 from .sampling import Curve, Scene
 from .spec import Effects, SampleSpec
+
+
+@dataclass
+class RenderResult:
+    image: np.ndarray
+    coordinates: Coordinates
+    metadata: dict[str, JSON]
+    observations: list[Points]
+    observations_image: list[Points]
+    vertices: list[Points]
+    strokes: list[dict[str, JSON]]
+    front: np.ndarray | None = None
+    ink: np.ndarray | None = None
+    geometric: np.ndarray | None = None
+    center: np.ndarray | None = None
+    unclipped: np.ndarray | None = None
 
 
 def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:
@@ -120,59 +131,13 @@ def _coordinates(scene: Scene, ax: Axes, height: int) -> Coordinates:
         scene.y_scale,
         (float(display[0, 0]), -float(display[1, 1])),
         (float(display[0, 2]), float(height - display[1, 2])),
+        (
+            float(ax.bbox.x0),
+            float(height - ax.bbox.y0),
+            float(ax.bbox.x1),
+            float(height - ax.bbox.y1),
+        ),
     )
-
-
-def _attributes(
-    curve: Curve, observations: Points, profile: Profile, line: Line2D
-) -> dict[str, JSON]:
-    y = observations[curve.observed, 1]
-    attributes: dict[str, JSON] = {
-        "sampling": curve.sampling,
-        "count": len(y),
-        "domain": [float(curve.x[0]), float(curve.x[-1])],
-        "mean": float(y.mean()),
-        "standard_deviation": float(y.std()),
-        "observed_range": [float(y.min()), float(y.max())],
-        "stroke": {
-            "color": to_hex(line.get_color()),
-            "width_pt": line.get_linewidth(),
-            "line_style": str(line.get_linestyle()),
-            "marker": str(line.get_marker()),
-            "opacity": line.get_alpha(),
-        },
-        "error_bars": curve.errorbar,
-        "uncertainty_band": curve.band,
-    }
-    if profile.mathematics:
-        x = curve.x
-        derivatives = (curve.evaluate(x + 1e-5) - curve.evaluate(x - 1e-5)) / 2e-5
-        branches: list[Points] = []
-        curve.expression.evaluate(curve.normalize(x, 1e-5), branches)
-        other: list[Points] = []
-        curve.expression.evaluate(curve.normalize(x, -1e-5), other)
-        valid = np.ones(x.shape, dtype=bool)
-        for left, right in zip(branches, other, strict=True):
-            valid &= left == right
-        attributes.update(
-            {
-                "expression": curve.expression.metadata(),
-                "composition": curve.expression.structure(),
-                "amplitude": curve.amplitude,
-                "offset": curve.offset,
-                "gap": list(curve.gap) if curve.gap else None,
-                "nodes": len(curve.expression.nodes()),
-                "derivative": [
-                    float(value) if ok else None
-                    for value, ok in zip(derivatives, valid, strict=True)
-                ],
-                "uncertainty": curve.uncertainty
-                if curve.errorbar or curve.band
-                else None,
-                "missing_count": int(np.count_nonzero(~curve.observed)),
-            }
-        )
-    return attributes
 
 
 def _tick(text: Text, location: float, renderer: RendererAgg, height: int) -> JSON:
@@ -237,8 +202,15 @@ def _anatomy(
 
 
 def _render(
-    scene: Scene, spec: SampleSpec, profile: Profile
-) -> tuple[np.ndarray, list[Instance], dict[str, Array], dict[str, JSON], Coordinates]:
+    scene: Scene,
+    spec: SampleSpec,
+    *,
+    layers: bool,
+    centerline: bool,
+    unclipped: bool,
+    geometric: bool,
+    anatomy: bool,
+) -> RenderResult:
     width, height = scene.size
     paint = spec.appearance
     dpi = paint.dpi
@@ -280,6 +252,7 @@ def _render(
     lines: list[Line2D] = []
     original: list[Points] = []
     vertices: list[Points] = []
+    distractors: list[tuple[str, int, Collection]] = []
     for i, (curve, stroke) in enumerate(zip(scene.curves, paint.strokes, strict=True)):
         data, path = _line_data(curve)
         original.append(data)
@@ -289,7 +262,7 @@ def _render(
             if scene.y_scale.kind == "log":
                 error = np.minimum(error, paint.log_uncertainty_limit * path[:, 1])
             if curve.band:
-                ax.fill_between(
+                band = ax.fill_between(
                     path[:, 0],
                     path[:, 1] - error,
                     path[:, 1] + error,
@@ -298,6 +271,7 @@ def _render(
                     linewidth=0,
                     zorder=1,
                 )
+                distractors.append(("band_edge", i + 1, band))
             if curve.errorbar:
                 # Error bars appear only on observed points.
                 error_array = np.full(len(data), curve.uncertainty)
@@ -305,7 +279,7 @@ def _render(
                     error_array = np.minimum(
                         error_array, paint.log_uncertainty_limit * data[:, 1]
                     )
-                ax.errorbar(
+                bars = ax.errorbar(
                     *data[curve.observed].T,
                     yerr=error_array[curve.observed],
                     fmt="none",
@@ -315,6 +289,9 @@ def _render(
                     errorevery=paint.errorbar_stride,
                     capsize=paint.errorbar_cap_size,
                     zorder=2,
+                )
+                distractors.extend(
+                    ("error_bar", i + 1, artist) for artist in bars.lines[2]
                 )
         (line,) = ax.plot(
             *path.T,
@@ -345,6 +322,10 @@ def _render(
             getattr(ax, f"set_{name}lim")(*bounds)
     if paint.x_limits is not None:
         ax.set_xlim(*paint.x_limits)
+    if spec.content.reverse_x:
+        ax.invert_xaxis()
+    if spec.content.reverse_y:
+        ax.invert_yaxis()
     legend = None
     occluders: list[Artist] = []
     if paint.legend_location is not None:
@@ -393,138 +374,104 @@ def _render(
         "complexity": scene.complexity,
     }
     renderer = canvas.get_renderer()
-    if profile.anatomy:
-        metadata["anatomy"] = _anatomy(
-            ax, legend, annotation, coordinates, renderer, height
-        )
-    need_paths = (
-        profile.points or profile.fields or profile.landmarks or profile.mathematics
-    )
-    if not (need_paths or profile.masks):
-        figure.clear()
-        return image, [], {}, metadata, coordinates
-    layer = RendererAgg(width, height, dpi)
-    shape = (len(lines), height, width)
-    coverage = np.empty(shape, dtype=np.float32)
-    visibility = np.empty_like(coverage)
-    center = np.empty(shape, dtype=np.float32) if profile.masks else None
-    unclipped = np.empty_like(coverage) if profile.masks else None
-    transmittance = np.ones((height, width), dtype=np.float32)
-    for artist in occluders:
-        transmittance *= 1 - _raster(artist, layer)
-    # Record transmittance separately from direct ink. A dashed line can have a
-    # visible geometric center between dashes without contributing any ink.
-    path_visibility = np.empty_like(coverage) if need_paths else None
-    for i in reversed(range(len(lines))):
-        line = lines[i]
-        ink = _raster(line, layer)
-        coverage[i] = ink
-        visibility[i] = ink * transmittance
-        if path_visibility is not None:
-            path_visibility[i] = transmittance
-        transmittance *= 1 - ink
-        if center is not None and unclipped is not None:
-            proxy = copy(line)
-            proxy.set_clip_on(False)
-            unclipped[i] = _raster(proxy, layer)
-            proxy.set(
-                clip_on=True, linewidth=72 / dpi, linestyle="-", alpha=1, marker="None"
-            )
-            center[i] = _raster(proxy, layer)
-    maps = (
-        segmentation(coverage, visibility, center, unclipped)
-        if (center is not None and unclipped is not None)
-        else {}
-    )
-    instances: list[Instance] = []
-    image_vertices = [_native_points(path, ax.transData, height) for path in vertices]
-    canvas_box = ax.bbox
-    if path_visibility is not None:
-        overlap = np.count_nonzero(coverage > 0, axis=0) > 1
-        for i, curve in enumerate(scene.curves):
-            points, edges = densify_path(image_vertices[i], spec.sample_step)
-            px, py = points.T
-            clipped = (
-                (px < canvas_box.x0)
-                | (px >= canvas_box.x1)
-                | (py < height - canvas_box.y1)
-                | (py >= height - canvas_box.y0)
-                | (px < 0)
-                | (px >= width)
-                | (py < 0)
-                | (py >= height)
-            )
-            row = np.clip(np.floor(py).astype(int), 0, height - 1)
-            col = np.clip(np.floor(px).astype(int), 0, width - 1)
-            weight = np.where(clipped, 0, path_visibility[i, row, col])
-            instances.append(
-                Instance(
-                    id=i + 1,
-                    observations_data=original[i],
-                    observations_image=_native_points(
-                        original[i], ax.transData, height
-                    ),
-                    observed=curve.observed,
-                    path_data=coordinates.to_data(points),
-                    path_image=points,
-                    edges=edges,
-                    visible=(~clipped) & (weight > 0.05),
-                    clipped=clipped,
-                    ambiguous=(~clipped) & overlap[row, col],
-                    visibility=weight,
-                    observation_count=len(curve.observed),
-                    attributes=_attributes(curve, original[i], profile, lines[i]),
-                )
-            )
-    if profile.mathematics:
-        metadata["relationships"] = path_relationships(image_vertices, coverage)
-        metadata["quantities"] = {
-            "x": {"name": x_quantity, "unit": x_unit},
-            "y": {"name": y_quantity, "unit": y_unit},
-        }
-        graph: list[JSON] = [
-            {"source": "axes", "target": f"series:{i + 1}", "kind": "contains"}
-            for i in range(len(lines))
-        ]
-        graph.extend(
-            {"source": "axes", "target": label, "kind": "has_label"}
-            for label in ("title", "x_label", "y_label")
-        )
-        if legend is not None:
-            graph.extend(
+    if anatomy:
+        chart = _anatomy(ax, legend, annotation, coordinates, renderer, height)
+        if spec.semantics_version > "0.1":
+            chart["distractors"] = [
                 {
-                    "source": f"legend:{i + 1}",
-                    "target": f"series:{i + 1}",
-                    "kind": "labels",
+                    "kind": kind,
+                    "instance": instance,
+                    "paths_image": [
+                        _native_points(
+                            np.asarray(path.vertices, dtype=float),
+                            artist.get_transform(),
+                            height,
+                        ).tolist()
+                        for path in artist.get_paths()
+                    ],
                 }
-                for i in range(len(lines))
-            )
-        if annotation is not None:
-            graph.append({"source": "axes", "target": "annotation", "kind": "contains"})
-        metadata["scene_graph"] = graph
-    if profile.fields:
-        maps.update(geometric_fields(instances, (height, width), profile.field_radius))
-    if profile.landmarks:
-        metadata["landmarks"], maps["landmark"] = landmark_fields(
-            instances, (height, width)
-        )
-    if not profile.points:
-        metadata["instances"] = [
-            {"id": item.id, **item.attributes} for item in instances
+                for kind, instance, artist in distractors
+            ]
+        metadata["anatomy"] = chart
+    result = RenderResult(image, coordinates, metadata, [], [], [], [])
+    if layers:
+        result.observations = original
+        result.observations_image = [
+            _native_points(points, ax.transData, height) for points in original
         ]
-        instances = []
+        result.vertices = [
+            _native_points(path, ax.transData, height) for path in vertices
+        ]
+        result.strokes = [
+            {
+                "color": to_hex(line.get_color()),
+                "width_pt": line.get_linewidth(),
+                "line_style": str(line.get_linestyle()),
+                "marker": str(line.get_marker()),
+                "opacity": line.get_alpha(),
+            }
+            for line in lines
+        ]
+        layer = RendererAgg(width, height, dpi)
+        shape = (len(lines), height, width)
+        result.ink = np.empty(shape, dtype=np.float32)
+        result.front = np.ones((height, width), dtype=np.float32)
+        for artist in occluders:
+            result.front *= 1 - _raster(artist, layer)
+        if centerline:
+            result.center = np.empty(shape, dtype=bool)
+        if unclipped:
+            result.unclipped = np.empty(shape, dtype=bool)
+        if geometric:
+            result.geometric = np.empty(shape, dtype=np.float32)
+        for index, line in enumerate(lines):
+            result.ink[index] = _raster(line, layer)
+            if result.geometric is not None:
+                proxy = copy(line)
+                proxy.set_alpha(1)
+                result.geometric[index] = _raster(proxy, layer)
+            if result.unclipped is not None:
+                proxy = copy(line)
+                proxy.set_clip_on(False)
+                result.unclipped[index] = _raster(proxy, layer) > 0
+            if result.center is not None:
+                proxy = copy(line)
+                proxy.set(
+                    clip_on=True,
+                    linewidth=72 / dpi,
+                    linestyle="-",
+                    alpha=1,
+                    marker="None",
+                )
+                result.center[index] = _raster(proxy, layer) > 0
     figure.clear()
-    return image, instances, maps, metadata, coordinates
+    return result
 
 
 _RENDER_LOCK = RLock()
 
 
 def render(
-    scene: Scene, spec: SampleSpec, profile: Profile
-) -> tuple[np.ndarray, list[Instance], dict[str, Array], dict[str, JSON], Coordinates]:
+    scene: Scene,
+    spec: SampleSpec,
+    *,
+    layers: bool,
+    centerline: bool,
+    unclipped: bool,
+    geometric: bool,
+    anatomy: bool,
+) -> RenderResult:
+    """Draw a resolved chart and extract native geometry and requested layers."""
     settings = dict(mpl.rcParamsDefault)
     settings.pop("backend", None)
     settings["path.simplify"] = False
     with _RENDER_LOCK, mpl.rc_context(settings):
-        return _render(scene, spec, profile)
+        return _render(
+            scene,
+            spec,
+            layers=layers,
+            centerline=centerline,
+            unclipped=unclipped,
+            geometric=geometric,
+            anatomy=anatomy,
+        )

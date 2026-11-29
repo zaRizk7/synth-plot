@@ -305,3 +305,229 @@ def test_style_override_preserves_content() -> None:
     plotly = Generator("style-isolation", space=SplitSpace(styles=("plotly",)))
     assert plotly.scene(0).style == "plotly"
     assert plotly.scene(0).geometry == base.scene(0).geometry
+
+
+def test_plot_area_frame_on_reversed_log_axes() -> None:
+    from synth_plot.config import load_config
+
+    source = load_config(
+        settings=(
+            "space.x_scales=[{kind='log'}]",
+            "space.y_scales=[{kind='log'}]",
+            "space.reverse_x=true",
+            "space.reverse_y=true",
+            "space.clip_rate=0",
+        )
+    ).generator(seed="reversed")
+    sample = source[0]
+    data = sample.instances[0].observations_data
+    frame = sample.coordinates
+    plot = frame.to_plot_area(data)
+    np.testing.assert_allclose(frame.from_plot_area(plot), data, rtol=1e-9)
+    assert plot[0, 0] > plot[-1, 0]
+    np.testing.assert_allclose(frame.to_centered(data), plot - 0.5)
+    assert frame.to_plot_area(np.array([[10.0, 0.00001]]))[0, 0] < 0
+    origin = frame.to_image(frame.from_plot_area(np.array([[0.0, 0.0]])))
+    corner = frame.to_image(frame.from_plot_area(np.array([[1.0, 1.0]])))
+    assert origin[0, 0] < corner[0, 0] and origin[0, 1] > corner[0, 1]
+
+
+def test_geometric_coverage_is_independent_of_opacity() -> None:
+    from dataclasses import replace
+
+    from synth_plot import make_sample
+
+    space = SplitSpace(
+        sizes=((256, 192),),
+        instances=(1, 1),
+        families=("linear",),
+        depth=(0, 0),
+        x_scales=(AxisScale(),),
+        y_scales=(AxisScale(),),
+        styles=("matplotlib",),
+        blur=(0, 0),
+        noise=(0, 0),
+        jpeg_quality=None,
+        clip_rate=0,
+        occlusion_rate=0,
+        missing_rate=0,
+        errorbar_rate=0,
+        band_rate=0,
+        drawing=replace(
+            SplitSpace().drawing,
+            legend_rate=0,
+            grid_rate=0,
+            annotation_rate=0,
+            line_styles=("-",),
+            markers=("None",),
+            palette=("#000000",),
+            line_width=(2, 2),
+            line_alpha=(0.5,),
+        ),
+    )
+    spec = Generator("opacity", space=space).spec(0)
+    sample = make_sample(spec)
+    opaque = Generator(
+        "opacity",
+        space=replace(space, drawing=replace(space.drawing, line_alpha=(1.0,))),
+    )[0]
+    alpha = sample.maps["geometric_coverage"][0]
+    np.testing.assert_array_equal(alpha, opaque.maps["geometric_coverage"][0])
+    np.testing.assert_allclose(sample.maps["coverage"][0], 0.5 * alpha, atol=1 / 255)
+    interior = np.zeros(alpha.shape, dtype=bool)
+    interior[20:-20, 40:-30] = True
+    ink = (alpha > 0) & interior
+    assert np.count_nonzero(ink) > 30
+    np.testing.assert_allclose(
+        sample.image[:, :, 0][ink], 255 * (1 - 0.5 * alpha[ink]), atol=2
+    )
+
+
+def test_dash_gap_has_path_but_no_ink() -> None:
+    from dataclasses import replace
+
+    default = SplitSpace()
+    space = replace(
+        default,
+        sizes=((320, 240),),
+        instances=(1, 1),
+        families=("linear",),
+        depth=(0, 0),
+        missing_rate=0,
+        clip_rate=0,
+        occlusion_rate=0,
+        sample_step=0.25,
+        drawing=replace(
+            default.drawing,
+            line_styles=("--",),
+            markers=("None",),
+            legend_rate=0,
+            annotation_rate=0,
+        ),
+    )
+    sample = Generator("dash-gap", space=space)[0]
+    item = sample.instances[0]
+    np.testing.assert_array_equal(item.edges[:, 1] - item.edges[:, 0], 1)
+    assert len(item.edges) == len(item.path_image) - 1
+    px, py = np.floor(item.path_image[item.visible]).astype(int).T
+    ink = sample.maps["coverage"][0, py, px]
+    assert np.any(ink == 0) and np.any(ink > 0.5)
+
+
+def test_field_selection_checks_tiers_and_preserves_values() -> None:
+    from dataclasses import replace
+
+    source = Generator("target-selection")
+    full = source[0]
+    chosen = replace(
+        source, profile=Profile(targets=("distance", "coverage"), tiers=("derived",))
+    )[0]
+    assert set(chosen.maps) == {"distance", "coverage"}
+    assert not chosen.instances
+    assert chosen.metadata["field_tiers"] == {
+        "distance": "derived",
+        "coverage": "derived",
+    }
+    for name in chosen.maps:
+        np.testing.assert_array_equal(chosen.maps[name], full.maps[name])
+
+
+def test_nearest_segment_projects_between_samples() -> None:
+    from synth_plot.fields import nearest_segments
+    from synth_plot.model import Instance
+
+    points = np.array([[0.5, 0.5], [4.5, 0.5]])
+    item = Instance(
+        1,
+        points,
+        points,
+        np.ones(2, dtype=bool),
+        points,
+        points,
+        np.array([[0, 1]]),
+        np.ones(2, dtype=bool),
+        np.zeros(2, dtype=bool),
+        np.zeros(2, dtype=bool),
+        np.ones(2, dtype=np.float32),
+    )
+    fields = nearest_segments([item], (3, 5), radius=2, steps=((2, 0),))
+    assert fields["distance"][1, 2] == 1
+    np.testing.assert_array_equal(fields["offset"][1, 2], [0, -1])
+    np.testing.assert_array_equal(fields["tangent"][1, 2], [1, 0])
+    assert fields["affinity"][0, 1, 0]
+    assert not fields["affinity"][0, 3, 0]
+
+
+def test_reference_render_and_targets() -> None:
+    import json
+    from pathlib import Path
+
+    from golden_reference import reference
+
+    expected = json.loads(
+        (Path(__file__).parent / "fixtures" / "render-reference.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    actual = reference()
+    assert actual["versions"][0] == expected["versions"][0]
+    assert actual["maps"].keys() == expected["maps"].keys()
+    assert actual["sample_id"] == expected["sample_id"]
+    if (
+        actual["platform"] == expected["platform"]
+        and actual["renderer"] == expected["renderer"]
+    ):
+        assert actual["image"] == expected["image"]
+        assert actual["maps"] == expected["maps"]
+
+
+def test_soft_mask_and_landmark_heatmap_are_selectable() -> None:
+    from dataclasses import replace
+
+    source = Generator("heatmap", space=SplitSpace(sizes=((192, 128),)))
+    full = source[0]
+    chosen = replace(source, profile=Profile(targets=("soft", "landmark_heatmap")))[0]
+    assert not chosen.instances
+    np.testing.assert_allclose(
+        chosen.maps["soft"], full.maps["visible_coverage"].sum(axis=0)
+    )
+    heatmaps = chosen.maps["landmark_heatmap"]
+    assert heatmaps.shape == (len(full.instances), 4, 128, 192)
+    assert np.all((heatmaps >= 0) & (heatmaps <= 1))
+    assert np.any(heatmaps > 0.7)
+
+
+def test_field_dependency_cycle_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    from synth_plot.fields import FIELD_DEPENDENCIES
+
+    monkeypatch.setitem(FIELD_DEPENDENCIES, "ink", ("paths",))
+    with pytest.raises(ValueError, match="Target dependency cycle"):
+        Generator("field-cycle", profile=Profile(targets=("points",)))[0]
+
+
+def test_anatomy_records_drawn_uncertainty_artists() -> None:
+    base = SplitSpace(
+        instances=(1, 1),
+        band_rate=1,
+        errorbar_rate=1,
+        missing_rate=0,
+        clip_rate=0,
+        sizes=((256, 192),),
+    )
+    sample = Generator("native-uncertainty", space=base)[0]
+    anatomy = sample.metadata["anatomy"]
+    assert isinstance(anatomy, dict)
+    artists = anatomy["distractors"]
+    assert isinstance(artists, list)
+    by_kind = {
+        artist["kind"]: artist["paths_image"]
+        for artist in artists
+        if isinstance(artist, dict)
+    }
+    bars = np.asarray(by_kind["error_bar"])
+    assert bars.shape[1:] == (2, 2)
+    np.testing.assert_allclose(
+        bars[:, 0, 0], sample.instances[0].observations_image[::3, 0]
+    )
+    band = by_kind["band_edge"]
+    assert isinstance(band, list) and len(band) >= 1

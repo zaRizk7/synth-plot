@@ -17,8 +17,8 @@ from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_
 if TYPE_CHECKING:
     from .config import Config
 
-SPEC_SCHEMA_VERSION = "0.1"
-SEMANTICS_VERSION = "0.1"
+SPEC_SCHEMA_VERSION = "0.2"
+SEMANTICS_VERSION = "0.2"
 ARCHIVE_SCHEMA = 1
 
 
@@ -74,6 +74,8 @@ class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     x_scale: AxisScale
     y_scale: AxisScale
     curves: tuple[CurveSpec, ...]
+    reverse_x: bool = False
+    reverse_y: bool = False
 
 
 class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -136,11 +138,16 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     effects: Effects
     sample_step: float
     chart_type: Literal["line"] = "line"
-    schema_version: Literal["0.1"] = SPEC_SCHEMA_VERSION
+    schema_version: Literal["0.1", "0.2"] = SPEC_SCHEMA_VERSION
     semantics_version: str = SEMANTICS_VERSION
 
     def encode(self) -> bytes:
         """Return deterministic MessagePack with finite floating-point values."""
+        if self.schema_version == "0.1":
+            legacy = msgspec.to_builtins(self)
+            del legacy["content"]["reverse_x"]
+            del legacy["content"]["reverse_y"]
+            return canonical_bytes(legacy)
         return canonical_bytes(self)
 
     @property
@@ -194,6 +201,8 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
             )
             for curve in scene.curves
         ),
+        space.reverse_x,
+        space.reverse_y,
     )
     drawing = space.drawing
     theme = THEMES[scene.style]
@@ -320,11 +329,12 @@ def resolve_sample(
 
 def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
     """Build a chart and requested targets from a resolved specification."""
+    from .fields import derive_targets, select_fields
     from .render import render
 
-    if (
-        spec.schema_version != SPEC_SCHEMA_VERSION
-        or spec.semantics_version != SEMANTICS_VERSION
+    if (spec.schema_version, spec.semantics_version) not in (
+        ("0.1", "0.1"),
+        (SPEC_SCHEMA_VERSION, SEMANTICS_VERSION),
     ):
         raise ValueError(
             f"Unsupported sample specification versions {spec.schema_version}/{spec.semantics_version}"
@@ -338,8 +348,19 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
         content.y_scale,
         [curve.build() for curve in content.curves],
     )
-    image, instances, maps, metadata, coordinates = render(
-        scene, spec, profile or Profile()
+    profile = profile or Profile()
+    requested, dependencies = select_fields(profile, legacy=spec.semantics_version == "0.1")
+    rendered = render(
+        scene,
+        spec,
+        layers="ink" in dependencies,
+        centerline="centerline" in requested,
+        unclipped="unclipped" in requested,
+        geometric="geometric_coverage" in requested,
+        anatomy="anatomy" in requested,
+    )
+    instances, maps, metadata = derive_targets(
+        scene, spec, rendered, profile, requested, dependencies
     )
     metadata.update(
         {
@@ -375,4 +396,4 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
             },
         }
     )
-    return Sample(image, instances, maps, metadata, coordinates)
+    return Sample(rendered.image, instances, maps, metadata, rendered.coordinates)
