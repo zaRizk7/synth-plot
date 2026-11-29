@@ -124,6 +124,12 @@ uv run --locked synth-plot generate data/validation --seed experiment-1 \
   --split validation --count 100 --config common.toml --config validation.toml
 ```
 
+Use `synth-plot config show` to print the effective configuration.
+Use `config export OUTPUT.json` to save it and `config validate` to verify it.
+Add `--set space.drawing.dpi=72` after the file overlays to set a value for one
+command. Use `[space.drawing]` for layout and stroke settings. Stroke widths
+use points. Set `space.observation_domain` to the two endpoints in data units.
+
 Use the same loader from Python:
 
 ```python

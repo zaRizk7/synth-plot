@@ -342,3 +342,32 @@ def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
         cwd=tmp_path,
         check=True,
     )
+
+
+def test_config_cli_exports_effective_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    from synth_plot.config import load_config
+
+    config = tmp_path / "common.toml"
+    config.write_text("[space.drawing]\ndpi = 80\n", encoding="utf-8")
+    args = [
+        "--config",
+        str(config),
+        "--set",
+        "space.drawing.dpi=72",
+        "--set",
+        "profile.fields=false",
+    ]
+    assert main(["config", "show", *args]) == 0
+    assert json.loads(capsys.readouterr().out)["space"]["drawing"]["dpi"] == 72
+    export = tmp_path / "resolved.json"
+    assert main(["config", "export", str(export), *args]) == 0
+    restored = load_config(export)
+    assert restored.space.drawing.dpi == 72
+    assert not restored.profile.fields
+    assert main(["config", "validate", "--config", str(export)]) == 0
+    assert main(["config", "validate", "--set", "space.drawing.typo=2"]) == 2
+    assert "space.drawing.typo" in capsys.readouterr().err

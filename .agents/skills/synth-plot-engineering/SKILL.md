@@ -22,7 +22,7 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 
 Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `sample_scene` → `render` → `Sample`. The offline writer uses the same generator. Update this map when ownership or entry points change.
 
-Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation and profile defaults. Keep calculations on image-space path arrays in `fields.py`. Keep native artist extraction in `render.py`.
+Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation, drawing, theme, and profile defaults. Use the Typer commands `config show`, `config export`, and `config validate` to check effective settings. The CLI uses the same loader for file overlays and `--set`. Keep calculations on image-space path arrays in `fields.py`. Keep native artist extraction in `render.py`.
 
 For a sample defect, reproduce with the seed, split, index, config, and profile. Compare the sampled observations, native display geometry, and extracted targets in that order. Use the smallest fixture that exposes the difference. For example, check plotted geometry and the artist alpha separately when a dashed or translucent stroke has an unexpected mask.
 

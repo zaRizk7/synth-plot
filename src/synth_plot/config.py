@@ -2,6 +2,7 @@
 
 import json
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 
@@ -99,7 +100,7 @@ def decode_space(table: Table, path: str) -> SplitSpace:
     return decode_record(SplitSpace, values, path)
 
 
-def load_config(*overlays: str | Path) -> Config:
+def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     """Read ordered configuration overlays on top of the packaged defaults."""
     document: Table = {}
     for filename in overlays:
@@ -113,6 +114,22 @@ def load_config(*overlays: str | Path) -> Config:
         if not isinstance(overlay, dict):
             raise ValueError(f"{path} must contain a configuration table")
         document = merge_tables(document, overlay, str(path))
+    for setting in settings:
+        key, equals, raw = setting.partition("=")
+        keys = key.split(".")
+        if not equals or any(not name or name == "replace" for name in keys):
+            raise ValueError(f"Expected a dotted key=value setting, got {setting!r}")
+        if raw == "null":
+            value: object = None
+        else:
+            try:
+                value = tomllib.loads(f"value = {raw}")["value"]
+            except tomllib.TOMLDecodeError:
+                value = raw
+        option: Table = {keys[-1]: value}
+        for name in reversed(keys[:-1]):
+            option = {name: option}
+        document = merge_tables(document, option, "--set")
     if extra := document.keys() - {"space", "splits", "profile"}:
         raise ValueError(f"Unknown configuration key {sorted(extra)[0]}")
     common = document.get("space", {})

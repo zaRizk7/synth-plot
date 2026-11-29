@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import tracemalloc
+from dataclasses import asdict
 from pathlib import Path
 from statistics import median
 from time import perf_counter
+from typing import Annotated
+
+import typer
 
 from .config import load_config
 from .dataset import Generator
@@ -37,48 +40,106 @@ def benchmark_generator(generator: Generator, count: int) -> dict[str, float | i
     }
 
 
+app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
+config_app = typer.Typer(help="Inspect and write effective configuration.")
+app.add_typer(config_app, name="config")
+
+ConfigPaths = Annotated[
+    list[Path] | None, typer.Option("--config", help="Apply a TOML or JSON overlay.")
+]
+Settings = Annotated[
+    list[str] | None, typer.Option("--set", help="Override a setting with key=value.")
+]
+Seed = Annotated[str, typer.Option(help="Root seed.")]
+Count = Annotated[int, typer.Option(help="Number of samples.")]
+
+
+@app.command()
+def generate(
+    output: Path,
+    seed: Seed,
+    count: Count,
+    workers: int = 1,
+    split: str = "train",
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Write or resume an offline split."""
+    source = load_config(*(config or ()), settings=settings or ()).generator(
+        seed=seed, split=split
+    )
+    write_dataset(source, output, count, workers=workers)
+
+
+@app.command()
+def audit(archives: list[Path]) -> None:
+    """Find duplicate samples across archives."""
+    findings = audit_splits(archives)
+    typer.echo(json.dumps(findings, indent=2))
+    if findings:
+        raise typer.Exit(1)
+
+
+@app.command(name="bench")
+@app.command(name="benchmark")
+def benchmark(
+    seed: Seed,
+    count: Count,
+    split: str = "train",
+    config: ConfigPaths = None,
+    settings: Settings = None,
+    max_median_seconds: float | None = None,
+    max_traced_bytes: int | None = None,
+) -> None:
+    """Measure sample generation."""
+    source = load_config(*(config or ()), settings=settings or ()).generator(
+        seed=seed, split=split
+    )
+    result = benchmark_generator(source, count)
+    typer.echo(json.dumps(result, indent=2))
+    if (
+        max_median_seconds is not None and result["median_seconds"] > max_median_seconds
+    ) or (
+        max_traced_bytes is not None and result["traced_peak_bytes"] > max_traced_bytes
+    ):
+        raise typer.Exit(1)
+
+
+@config_app.command()
+def show(config: ConfigPaths = None, settings: Settings = None) -> None:
+    """Show the effective config as JSON."""
+    resolved = load_config(*(config or ()), settings=settings or ())
+    typer.echo(json.dumps(asdict(resolved), indent=2, sort_keys=True, allow_nan=False))
+
+
+@config_app.command()
+def export(output: Path, config: ConfigPaths = None, settings: Settings = None) -> None:
+    """Write the effective config to a new JSON file."""
+    if output.suffix.lower() != ".json":
+        raise ValueError("The config export path must end in .json")
+    resolved = load_config(*(config or ()), settings=settings or ())
+    payload = json.dumps(asdict(resolved), indent=2, sort_keys=True, allow_nan=False)
+    with output.open("x", encoding="utf-8") as file:
+        file.write(payload + "\n")
+
+
+@config_app.command()
+def validate(config: ConfigPaths = None, settings: Settings = None) -> None:
+    """Validate settings and sampling rules."""
+    resolved = load_config(*(config or ()), settings=settings or ())
+    for split in resolved.splits or ("train",):
+        resolved.generator(seed="", split=split)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="synth-plot")
-    sub = parser.add_subparsers(dest="command", required=True)
-    generate = sub.add_parser("generate", help="Write or resume an offline split")
-    generate.add_argument("output", type=Path)
-    generate.add_argument("--workers", type=int, default=1)
-    audit = sub.add_parser("audit", help="Find duplicate samples across archives")
-    audit.add_argument("archives", nargs="+", type=Path)
-    benchmark = sub.add_parser("benchmark", help="Measure sample generation")
-    for command in (generate, benchmark):
-        command.add_argument("--count", type=int, required=True)
-        command.add_argument("--seed", required=True)
-        command.add_argument("--split", default="train")
-        command.add_argument("--config", type=Path, action="append", default=[])
-    benchmark.add_argument("--max-median-seconds", type=float)
-    benchmark.add_argument("--max-traced-bytes", type=int)
-    args = parser.parse_args(argv)
+    """Run the CLI and return its exit code."""
     try:
-        if args.command == "audit":
-            findings = audit_splits(args.archives)
-            print(json.dumps(findings, indent=2))
-            return int(bool(findings))
-        generator = load_config(*args.config).generator(
-            seed=args.seed, split=args.split
-        )
-        if args.command == "generate":
-            write_dataset(generator, args.output, args.count, workers=args.workers)
-        else:
-            result = benchmark_generator(generator, args.count)
-            print(json.dumps(result, indent=2))
-            return int(
-                (
-                    args.max_median_seconds is not None
-                    and result["median_seconds"] > args.max_median_seconds
-                )
-                or (
-                    args.max_traced_bytes is not None
-                    and result["traced_peak_bytes"] > args.max_traced_bytes
-                )
-            )
+        app(args=argv, prog_name="synth-plot")
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else int(exc.code is not None)
     except (ValueError, OSError) as exc:
-        parser.error(str(exc))
+        typer.echo(f"Error: {exc}", err=True)
+        return 2
     return 0
 
 
