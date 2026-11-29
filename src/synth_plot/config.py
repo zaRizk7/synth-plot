@@ -1,6 +1,5 @@
 """Load typed generation settings from TOML and JSON overlays."""
 
-import json
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
@@ -177,11 +176,10 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     document: Table = {}
     for filename in overlays:
         path = Path(filename)
-        source = path.read_text(encoding="utf-8")
         overlay = (
-            tomllib.loads(source)
+            tomllib.loads(path.read_text(encoding="utf-8"))
             if path.suffix.lower() == ".toml"
-            else json.loads(source)
+            else msgspec.json.decode(path.read_bytes())
         )
         if not isinstance(overlay, dict):
             raise ValueError(f"{path} must contain a configuration table")

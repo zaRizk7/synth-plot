@@ -1,6 +1,5 @@
 """Build a tagged release with a reproducible source timestamp."""
 
-import argparse
 import gzip
 import os
 import subprocess
@@ -9,7 +8,10 @@ import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Annotated
 from zipfile import ZipFile
+
+import typer
 
 
 def git(*args: str) -> str:
@@ -84,7 +86,10 @@ def build(output: Path) -> None:
             stamped.replace(output / stamped.name)
 
 
+def main(out: Annotated[Path, typer.Option()]) -> None:
+    """Build the current clean release tag."""
+    build(out)
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", required=True, type=Path)
-    build(parser.parse_args().out)
+    typer.run(main)

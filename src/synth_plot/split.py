@@ -17,9 +17,11 @@ import msgspec
 import numpy as np
 from PIL import Image
 
+from .archive_files import byte_sha256
 from .defaults import resource
 from .model import JSON, Sample, SplitSpace, space_settings
 from .sampling import digest
+from .serialization import pretty_json
 from .spec import SampleSpec, canonical_bytes, make_sample
 
 if TYPE_CHECKING:
@@ -434,8 +436,8 @@ def _record_sample(source: Generator, index: int) -> ManifestSample:
         spec.sample_id,
         spec.schema_version,
         spec.semantics_version,
-        hashlib.sha256(spec.encode()).hexdigest(),
-        hashlib.sha256(sample.image.tobytes()).hexdigest(),
+        byte_sha256(spec.encode()),
+        byte_sha256(sample.image.tobytes()),
         array_digest.hexdigest(),
         provenance,
         geometry,
@@ -474,9 +476,7 @@ def _write_manifest(output: Path, manifest: Manifest) -> Manifest:
     with NamedTemporaryFile(dir=output.parent, delete=False) as writer:
         temporary = Path(writer.name)
         try:
-            writer.write(
-                msgspec.json.format(msgspec.json.encode(manifest), indent=2) + b"\n"
-            )
+            writer.write(pretty_json(manifest) + b"\n")
             writer.close()
             verify_manifest(temporary)
             os.link(temporary, output)

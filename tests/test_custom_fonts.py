@@ -67,6 +67,13 @@ def test_custom_font_replays_after_relocation(
 
     with pytest.raises(ValueError, match="workspace-serif"):
         make_sample(spec)
+    with pytest.raises(ValueError, match="Cannot read custom font") as generation:
+        source.spec(0)
+    with pytest.raises(ValueError, match="Cannot read custom font") as replay:
+        make_sample(spec, font_assets={"workspace-serif": original})
+    assert generation.traceback[-1].path == replay.traceback[-1].path
+    assert generation.traceback[-1].name == replay.traceback[-1].name == "font_bytes"
+
     original.write_bytes((BUILTIN_FONTS / "DejaVuSansMono.ttf").read_bytes())
     with pytest.raises(ValueError, match="digest"):
         make_sample(spec, font_assets={"workspace-serif": original})

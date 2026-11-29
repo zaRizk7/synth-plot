@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import platform
-import sys
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version
@@ -22,11 +19,13 @@ import numpy as np
 from PIL import Image
 from PIL import __version__ as pillow_version
 
+from .archive_files import atomic_json, byte_sha256, lock_writer
 from .dataset import SCHEMA, Generator
 from .font_assets import FontRegistry
 from .model import AxisScale, Coordinates, Instance, Sample
 from .render import renderer_versions
 from .sampling import digest
+from .serialization import legacy_json, write_json
 from .spec import SEMANTICS_VERSION, SampleSpec
 
 if TYPE_CHECKING:
@@ -60,20 +59,6 @@ def _file(root: Path, index: int) -> Path:
     return root / f"{index:09d}.zip"
 
 
-def _atomic_json(path: Path, data: object) -> None:
-    with NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    ) as handle:
-        temp = Path(handle.name)
-        try:
-            json.dump(data, handle, allow_nan=False, sort_keys=True)
-            handle.flush()
-            handle.close()
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
-
-
 def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
     arrays = dict(sample.maps)
     records = []
@@ -96,7 +81,7 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
                 "instances": records,
                 "maps": sorted(sample.maps),
                 "coordinates": sample.coordinates.settings(),
-                "image_digest": hashlib.sha256(sample.image.tobytes()).hexdigest(),
+                "image_digest": byte_sha256(sample.image.tobytes()),
             }
             with (
                 ZipFile(handle, "w") as bundle,
@@ -107,9 +92,7 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
                 np.savez_compressed(packed, allow_pickle=False, **arrays)  # pyright: ignore[reportCallIssue]
                 bundle.writestr(ZipInfo("rgb.png"), image.getvalue())
                 bundle.writestr(ZipInfo("arrays.npz"), packed.getvalue())
-                bundle.writestr(
-                    ZipInfo("sample.json"), json.dumps(metadata, allow_nan=False)
-                )
+                bundle.writestr(ZipInfo("sample.json"), legacy_json(metadata))
             handle.flush()
             handle.close()
             os.replace(temp, path)
@@ -121,13 +104,11 @@ def write_sample_files(output: Path, spec: SampleSpec, sample: Sample) -> None:
     """Write a chart, targets, and specification to a new directory."""
     output.mkdir(parents=True)
     _write_bundle(output / "sample.zip", sample, spec.config_hash)
-    (output / "spec.json").write_bytes(
-        msgspec.json.format(msgspec.json.encode(spec.document()), indent=2) + b"\n"
-    )
+    write_json(output / "spec.json", spec.document())
 
 
 def _header(bundle: ZipFile) -> Any:
-    info = json.loads(bundle.read("sample.json"))
+    info = msgspec.json.decode(bundle.read("sample.json"))
     if info["sample"]["schema"] != SCHEMA:
         raise ValueError(f"Unsupported sample schema {info['sample']['schema']}")
     return info
@@ -144,7 +125,7 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
             raise ValueError(f"Sample identity mismatch in {path}")
         with Image.open(BytesIO(bundle.read("rgb.png"))) as decoded:
             image = np.array(decoded.convert("RGB"))
-        if hashlib.sha256(image.tobytes()).hexdigest() != info["image_digest"]:
+        if byte_sha256(image.tobytes()) != info["image_digest"]:
             raise ValueError(f"Image checksum mismatch in {path}")
         with np.load(BytesIO(bundle.read("arrays.npz")), allow_pickle=False) as arrays:
             maps = {name: arrays[name] for name in info["maps"]}
@@ -212,17 +193,17 @@ def write_dataset(
     # A directory lock covers manifest updates and rejects simultaneous writers.
     lock = root / ".writer.lock"
     with lock.open("a+b") as handle:
-        _lock_writer(handle)
+        lock_writer(handle)
         if (root / "shard-configuration.json").exists():
             raise ValueError("This directory contains an indexed shard archive")
         if identity.exists():
             if (
-                json.loads(identity.read_text(encoding="utf-8"))["configuration"]
+                msgspec.json.decode(identity.read_bytes())["configuration"]
                 != configuration
             ):
                 raise ValueError("Archive configuration differs from generator")
         else:
-            _atomic_json(identity, {"configuration": configuration})
+            atomic_json(identity, {"configuration": configuration})
         if manifest.exists():
             previous = Archive(root)
             if previous.configuration != configuration or count < len(previous):
@@ -244,7 +225,7 @@ def write_dataset(
                     ]
                     for _ in pool.map(_generate_with_arguments, batch):
                         pass
-        _atomic_json(
+        atomic_json(
             manifest,
             {
                 "schema": SCHEMA,
@@ -256,27 +237,10 @@ def write_dataset(
         )
 
 
-def _lock_writer(handle: Any) -> None:
-    if sys.platform == "win32":
-        import msvcrt
-
-        try:
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError as exc:
-            raise ValueError("An archive writer is already active") from exc
-    else:
-        import fcntl
-
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError("An archive writer is already active") from exc
-
-
 class Archive:
     def __init__(self, root: Path):
         self.root = root.resolve()
-        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        manifest = msgspec.json.decode((root / "manifest.json").read_bytes())
         if manifest["schema"] != SCHEMA:
             raise ValueError(f"Unsupported archive schema {manifest['schema']}")
         self.count: int = manifest["count"]
@@ -298,7 +262,7 @@ def open_archive(
     root: Path, *, font_assets: FontRegistry | None = None
 ) -> Archive | ShardArchive:
     """Open an indexed shard directory or a legacy ZIP archive."""
-    header = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    header = msgspec.json.decode((root / "manifest.json").read_bytes())
     if header.get("format") in ("shard", "spec"):
         from .shards import ShardArchive
 
@@ -328,7 +292,7 @@ def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
             for key, value in (
                 ("provenance", provenance),
                 ("geometry", geometry),
-                ("image", hashlib.sha256(sample.image.tobytes()).hexdigest()),
+                ("image", byte_sha256(sample.image.tobytes())),
                 *(
                     ("curve_provenance", value)
                     for value in set(curves)

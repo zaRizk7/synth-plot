@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 import os
 import platform
 import resource
@@ -14,10 +12,13 @@ from multiprocessing import get_context
 from pathlib import Path
 from statistics import median
 from time import perf_counter
+from typing import Annotated
 
 import msgspec
+import typer
 
 from synth_plot import Generator, Profile, SplitSpace
+from synth_plot.serialization import pretty_json
 from synth_plot.storage import RENDERER
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,17 +132,14 @@ def timed_scaling(count: int) -> list[dict[str, float]]:
     return results
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--count", type=int, default=WORK["count"])
-    parser.add_argument("--drift-count", type=int, default=0)
-    parser.add_argument("--scaling-count", type=int, default=0)
-    parser.add_argument("--full", action="store_true")
-    parser.add_argument("--drift-only", action="store_true")
-    args = parser.parse_args()
-    if args.count < 1 or args.drift_count < 0 or args.scaling_count < 0:
-        parser.error("Counts must be positive or zero for an optional workload")
+def main(
+    out: Annotated[Path, typer.Option()],
+    count: Annotated[int, typer.Option(min=1)] = WORK["count"],
+    drift_count: Annotated[int, typer.Option(min=0)] = 0,
+    scaling_count: Annotated[int, typer.Option(min=0)] = 0,
+    full: Annotated[bool, typer.Option("--full")] = False,
+    drift_only: Annotated[bool, typer.Option("--drift-only")] = False,
+) -> None:
     context = get_context("spawn")
     cases = [
         (name, tuple(WORK["canvas"]), count, profile)
@@ -155,25 +153,21 @@ def main() -> None:
     cases.append(("lean", tuple(WORK["large_canvas"]), 1, LEAN))
     result: dict[str, object] = {"renderer": RENDERER, "warmup": WORK["warmup"]}
     timings = []
-    for name, size, series, profile in [] if args.drift_only else cases:
+    for name, size, series, profile in [] if drift_only else cases:
         with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
-            measurement = pool.submit(
-                latency, (size, series, profile, args.count)
-            ).result()
+            measurement = pool.submit(latency, (size, series, profile, count)).result()
         timings.append({"profile": name, **measurement})
     if timings:
         result["latency"] = timings
-    drift_count = args.drift_count or (
-        WORK["drift_count"] if args.full or args.drift_only else 0
-    )
-    scaling_count = args.scaling_count or (128 if args.full else 0)
+    drift_count = drift_count or (WORK["drift_count"] if full or drift_only else 0)
+    scaling_count = scaling_count or (128 if full else 0)
     if scaling_count:
         result["scaling"] = timed_scaling(scaling_count)
     if drift_count:
         with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
             result["drift"] = pool.submit(drift, drift_count).result()
-    args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    out.write_bytes(pretty_json(result) + b"\n")
 
 
 if __name__ == "__main__":
-    main()
+    typer.run(main)

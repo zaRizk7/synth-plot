@@ -1,13 +1,13 @@
 """Measure corruption severity against a fixed training prefix."""
 
-import json
-import sys
 from pathlib import Path
 
 import numpy as np
+import typer
 
 from synth_plot import Generator, Profile, SplitSpace
 from synth_plot.eval import similarity
+from synth_plot.serialization import pretty_json
 from synth_plot.views import Step, catalogue, view_pair
 
 
@@ -41,8 +41,8 @@ def main(output: Path) -> None:
         "sample_ids": [sample.metadata["sample_id"] for sample in samples],
         "median_ssim": medians,
     }
-    output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    output.write_bytes(pretty_json(result) + b"\n")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    typer.run(main)

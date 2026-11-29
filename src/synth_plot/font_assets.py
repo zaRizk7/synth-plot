@@ -1,10 +1,11 @@
 """Identify and verify user-supplied fonts."""
 
 from collections.abc import Mapping
-from hashlib import sha256
 from pathlib import Path
 
 import msgspec
+
+from .archive_files import byte_sha256
 
 DEFAULT_FONTS = {
     "DejaVu Sans": "DejaVuSans.ttf",
@@ -36,4 +37,4 @@ def font_bytes(name: str, registry: FontRegistry) -> bytes:
 
 def identify_font(name: str, registry: FontRegistry) -> FontAsset:
     """Create a portable reference for the registered file."""
-    return FontAsset(name, sha256(font_bytes(name, registry)).hexdigest())
+    return FontAsset(name, byte_sha256(font_bytes(name, registry)))

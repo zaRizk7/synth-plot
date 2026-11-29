@@ -1,7 +1,6 @@
 """Build the fixed render and target reference for the lock in use."""
 
 import hashlib
-import json
 import platform
 import sys
 from pathlib import Path
@@ -13,6 +12,7 @@ from matplotlib import ft2font
 from PIL import __version__ as pillow_version
 
 from synth_plot import Generator, SplitSpace
+from synth_plot.serialization import pretty_json
 from synth_plot.spec import SEMANTICS_VERSION
 
 
@@ -48,6 +48,4 @@ def reference() -> RenderReference:
 
 
 if __name__ == "__main__":
-    Path(sys.argv[1]).write_text(
-        json.dumps(reference(), indent=2) + "\n", encoding="utf-8"
-    )
+    Path(sys.argv[1]).write_bytes(pretty_json(reference()) + b"\n")

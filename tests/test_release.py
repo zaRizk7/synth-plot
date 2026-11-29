@@ -1,6 +1,6 @@
-import json
 from pathlib import Path
 
+import msgspec
 import pytest
 
 
@@ -53,7 +53,7 @@ def test_local_release_fetch_and_rebuild_check_hashes(tmp_path: Path) -> None:
         )
         == 0
     )
-    report = json.loads(rebuilt.with_suffix(".status.json").read_text())
+    report = msgspec.json.decode(rebuilt.with_suffix(".status.json").read_text())
     assert report["canonical"] is True
     (copied / "config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Checksum"):
@@ -123,7 +123,6 @@ def test_tagged_release_build_uses_git_timestamp(tmp_path: Path) -> None:
 
 
 def test_unsupported_version_fails_before_render() -> None:
-    import msgspec
 
     from synth_plot import Generator, make_sample
 

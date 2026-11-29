@@ -7,7 +7,6 @@ import os
 import sys
 from copy import copy
 from functools import cache
-from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
@@ -15,6 +14,7 @@ from threading import RLock
 import msgspec
 import numpy as np
 
+from .archive_files import byte_sha256
 from .defaults import resource
 from .effects import photometric
 from .font_assets import DEFAULT_FONTS, FontAsset, FontRegistry, font_bytes
@@ -97,7 +97,7 @@ def _custom_font_directory() -> Path:
 
 def _custom_font(asset: FontAsset, registry: FontRegistry | None) -> Path:
     data = font_bytes(asset.name, registry or {})
-    digest = sha256(data).hexdigest()
+    digest = byte_sha256(data)
     if digest != asset.sha256:
         raise ValueError(f"File digest does not match custom font {asset.name!r}")
     # FreeType caches faces by filename. Use an immutable copy per digest.

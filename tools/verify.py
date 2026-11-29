@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import argparse
 import ast
-import json
 import os
 import re
 import subprocess
@@ -13,6 +11,10 @@ import tomllib
 from importlib.metadata import packages_distributions
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
+
+import msgspec
+import typer
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCHMARKS = tomllib.loads(
@@ -86,7 +88,7 @@ def check_project_references(imports: set[str]) -> None:
 
 
 def coverage_report(path: Path) -> None:
-    totals = json.loads(path.read_text(encoding="utf-8"))["totals"]
+    totals = msgspec.json.decode(path.read_bytes())["totals"]
     statements = 100 * totals["covered_lines"] / max(1, totals["num_statements"])
     branches = 100 * totals["covered_branches"] / max(1, totals["num_branches"])
     print(
@@ -194,13 +196,12 @@ def verify(mode: str) -> None:
             command("uv", "build", "--no-sources", "--out-dir", str(temporary / "dist"))
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "mode", choices=("core", "science", "torch", "all"), default="all", nargs="?"
-    )
-    verify(parser.parse_args().mode)
+def main(
+    mode: Literal["core", "science", "torch", "all"] = typer.Argument("all"),
+) -> None:
+    """Verify one dependency environment."""
+    verify(mode)
 
 
 if __name__ == "__main__":
-    main()
+    typer.run(main)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import tarfile
 import zlib
@@ -21,13 +20,14 @@ import msgspec
 import numpy as np
 from PIL import Image
 
+from .archive_files import atomic_json, byte_sha256, file_sha256, lock_writer
 from .dataset import Generator
 from .fields import nearest_segments, segmentation
 from .font_assets import FontRegistry
 from .model import Array, Coordinates, Instance, Profile, Sample
 from .sampling import digest
 from .spec import SEMANTICS_VERSION, SampleSpec, make_sample
-from .storage import INSTANCE_ARRAYS, RENDERER, _atomic_json, _lock_writer
+from .storage import INSTANCE_ARRAYS, RENDERER
 
 SHARD_SCHEMA: Literal[2] = 2
 DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
@@ -265,21 +265,12 @@ def _paths(root: Path, shard: int) -> tuple[Path, Path]:
     return root / f"{shard:06}.tar", root / f"{shard:06}.json"
 
 
-def _sha256(payload: bytes) -> str:
-    return hashlib.sha256(payload).hexdigest()
-
-
-def _tar_hash(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
 def _add(archive: tarfile.TarFile, name: str, data: bytes) -> Member:
     info = tarfile.TarInfo(name)
     info.size = len(data)
     offset = archive.offset + tarfile.BLOCKSIZE
     archive.addfile(info, BytesIO(data))
-    return Member(offset, len(data), _sha256(data))
+    return Member(offset, len(data), byte_sha256(data))
 
 
 def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
@@ -294,7 +285,7 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
             previous.configuration == manifest.configuration
             and tuple(item.index for item in previous.entries)
             == tuple(range(first, stop))
-            and previous.sha256 == _tar_hash(tar)
+            and previous.sha256 == file_sha256(tar)
         ):
             with tar.open("rb") as archive:
                 for entry in previous.entries:
@@ -376,10 +367,10 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
             if temporary.stat().st_size > 2 * 1024**3:
                 raise ValueError(f"Shard {number} exceeds 2 GiB. Reduce shard size")
             shard = ShardIndex(
-                manifest.configuration, _tar_hash(temporary), tuple(entries)
+                manifest.configuration, file_sha256(temporary), tuple(entries)
             )
             os.replace(temporary, tar)
-            _atomic_json(idx, msgspec.to_builtins(shard))
+            atomic_json(idx, msgspec.to_builtins(shard))
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -427,7 +418,7 @@ def write_shards(
         tuple(RENDERER),
     )
     with (root / ".writer.lock").open("a+b") as lock:
-        _lock_writer(lock)
+        lock_writer(lock)
         if (root / "configuration.json").exists():
             raise ValueError("This directory contains a ZIP archive")
         if manifest_path.exists():
@@ -458,10 +449,10 @@ def write_shards(
                 ) as executor:
                     for _ in executor.map(_generate_shard, jobs):
                         pass
-            _atomic_json(manifest_path, msgspec.to_builtins(manifest))
+            atomic_json(manifest_path, msgspec.to_builtins(manifest))
             failure.unlink(missing_ok=True)
         except (ValueError, OSError) as exc:
-            _atomic_json(failure, {"configuration": identity, "error": str(exc)})
+            atomic_json(failure, {"configuration": identity, "error": str(exc)})
             raise
 
 
@@ -474,7 +465,7 @@ def _read_member(stream: BinaryIO, member: Member) -> bytes:
         raise ValueError("Invalid shard member range")
     stream.seek(member.offset)
     data = stream.read(member.size)
-    if len(data) != member.size or _sha256(data) != member.sha256:
+    if len(data) != member.size or byte_sha256(data) != member.sha256:
         raise ValueError("Shard member checksum mismatch")
     return data
 

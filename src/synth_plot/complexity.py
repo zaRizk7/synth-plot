@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from bisect import bisect_right
 from functools import cache
 from typing import TYPE_CHECKING
 
+import msgspec
 import numpy as np
 
 from .defaults import resource
@@ -56,7 +56,9 @@ def score(values: tuple[int, float, int]) -> float:
 @cache
 def calibration() -> tuple[int, tuple[float, ...]]:
     """Load the version and cutoffs for the training reference."""
-    data = json.loads(resource("assets/references/complexity.json").read_text())
+    data = msgspec.json.decode(
+        resource("assets/references/complexity.json").read_bytes()
+    )
     return int(data["version"]), tuple(float(value) for value in data["cutoffs"])
 
 

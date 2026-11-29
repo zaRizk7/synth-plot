@@ -348,7 +348,6 @@ def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
 def test_config_cli_exports_effective_values(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import json
 
     from synth_plot.config import load_config
 
@@ -363,7 +362,7 @@ def test_config_cli_exports_effective_values(
         "profile.fields=false",
     ]
     assert main(["config", "show", *args]) == 0
-    assert json.loads(capsys.readouterr().out)["space"]["drawing"]["dpi"] == 72
+    assert msgspec.json.decode(capsys.readouterr().out)["space"]["drawing"]["dpi"] == 72
     export = tmp_path / "resolved.json"
     assert main(["config", "export", str(export), *args]) == 0
     restored = load_config(export)
@@ -480,7 +479,6 @@ def test_sample_cli_uses_resolved_spec(tmp_path: Path) -> None:
 
 
 def test_spec_schema_matches_published_file() -> None:
-    import json
 
     from synth_plot.spec import SPEC_SCHEMA_VERSION, SampleSpec
 
@@ -489,9 +487,9 @@ def test_spec_schema_matches_published_file() -> None:
         / "schemas"
         / f"sample-{SPEC_SCHEMA_VERSION}.json"
     )
-    assert json.loads(schema.read_text(encoding="utf-8")) == json.loads(
-        json.dumps(msgspec.json.schema(SampleSpec))
-    )
+    assert msgspec.json.decode(
+        schema.read_text(encoding="utf-8")
+    ) == msgspec.json.decode(msgspec.json.encode(msgspec.json.schema(SampleSpec)))
 
 
 def test_quality_tiers_resolve_size_and_dpi() -> None:

@@ -459,12 +459,11 @@ def test_nearest_segment_projects_between_samples() -> None:
 
 
 def test_reference_render_and_targets() -> None:
-    import json
     from pathlib import Path
 
     from golden_reference import reference
 
-    expected = json.loads(
+    expected = msgspec.json.decode(
         (Path(__file__).parent / "fixtures" / "render-reference.json").read_text(
             encoding="utf-8"
         )

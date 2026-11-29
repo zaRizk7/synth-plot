@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import tracemalloc
 from pathlib import Path
 from statistics import median
@@ -14,6 +13,7 @@ import typer
 
 from .config import load_config
 from .dataset import Generator
+from .serialization import pretty_json, write_json
 from .spec import SampleSpec, make_sample
 from .storage import audit_splits, write_dataset, write_sample_files
 
@@ -119,14 +119,14 @@ def sample(
 @app.command()
 def schema() -> None:
     """Print the JSON Schema for a resolved sample specification."""
-    typer.echo(json.dumps(msgspec.json.schema(SampleSpec), sort_keys=True, indent=2))
+    typer.echo(pretty_json(msgspec.json.schema(SampleSpec), sort_keys=True).decode())
 
 
 @app.command()
 def audit(archives: list[Path]) -> None:
     """Find duplicate samples across archives."""
     findings = audit_splits(archives)
-    typer.echo(json.dumps(findings, indent=2))
+    typer.echo(pretty_json(findings).decode())
     if findings:
         raise typer.Exit(1)
 
@@ -147,7 +147,7 @@ def benchmark(
         seed=seed, split=split
     )
     result = benchmark_generator(source, count)
-    typer.echo(json.dumps(result, indent=2))
+    typer.echo(pretty_json(result).decode())
     if (
         max_median_seconds is not None and result["median_seconds"] > max_median_seconds
     ) or (
@@ -255,8 +255,8 @@ def evaluate(
         interactions=interactions,
         scenarios=scenarios,
     )
-    with out.open("x", encoding="utf-8") as stream:
-        json.dump(report, stream, indent=2, allow_nan=False)
+    with out.open("xb") as stream:
+        stream.write(pretty_json(report))
 
 
 @manifest_app.command(name="plan")
@@ -271,9 +271,9 @@ def manifest_plan(
 
     resolved = load_config(*(config or ()), settings=settings or ())
     typer.echo(
-        json.dumps(
-            check_capacity(resolved, selectors=subset or (), limit=limit), indent=2
-        )
+        pretty_json(
+            check_capacity(resolved, selectors=subset or (), limit=limit)
+        ).decode()
     )
 
 
@@ -325,9 +325,7 @@ def manifest_select(
 def show(config: ConfigPaths = None, settings: Settings = None) -> None:
     """Show the effective config as JSON."""
     resolved = load_config(*(config or ()), settings=settings or ())
-    typer.echo(
-        json.dumps(resolved.document(), indent=2, sort_keys=True, allow_nan=False)
-    )
+    typer.echo(pretty_json(resolved.document(), sort_keys=True).decode())
 
 
 @config_app.command()
@@ -336,9 +334,7 @@ def export(output: Path, config: ConfigPaths = None, settings: Settings = None) 
     if output.suffix.lower() != ".json":
         raise ValueError("The config export path must end in .json")
     resolved = load_config(*(config or ()), settings=settings or ())
-    payload = json.dumps(resolved.document(), indent=2, sort_keys=True, allow_nan=False)
-    with output.open("x", encoding="utf-8") as file:
-        file.write(payload + "\n")
+    write_json(output, resolved.document(), sort_keys=True)
 
 
 @config_app.command()

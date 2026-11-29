@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -16,7 +15,9 @@ from urllib.parse import quote, urlsplit
 
 import msgspec
 
+from .archive_files import byte_sha256, file_sha256
 from .config import Config, load_config
+from .serialization import write_json
 from .shards import ShardArchive, write_shards
 from .spec import canonical_bytes
 from .split import (
@@ -39,19 +40,7 @@ class ReleaseKey(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
 
 def _config_hash(config: Config) -> str:
-    return hashlib.sha256(
-        canonical_bytes(config.document(include_font_paths=False))
-    ).hexdigest()
-
-
-def _file_hash(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def _write_json(path: Path, value: object) -> None:
-    with path.open("xb") as stream:
-        stream.write(msgspec.json.format(msgspec.json.encode(value), indent=2) + b"\n")
+    return byte_sha256(canonical_bytes(config.document(include_font_paths=False)))
 
 
 def prepare_release(
@@ -70,7 +59,7 @@ def prepare_release(
         prefix=".synth-plot-release-", dir=output.parent
     ) as temporary:
         root = Path(temporary)
-        _write_json(
+        write_json(
             root / "capacity.json",
             check_capacity(config, selectors=selectors, limit=limit),
         )
@@ -84,8 +73,8 @@ def prepare_release(
             config.seed,
             manifest.merkle_root,
         )
-        _write_json(root / "rebuild-key.json", key)
-        _write_json(root / "config.json", config.document())
+        write_json(root / "rebuild-key.json", key)
+        write_json(root / "config.json", config.document())
         shutil.copyfile(lock, root / "uv.lock")
         count_by_subset: dict[str, int] = {}
         for record in manifest.samples:
@@ -111,7 +100,7 @@ def prepare_release(
             encoding="utf-8",
         )
         checksums = [
-            f"{_file_hash(path)}  {path.relative_to(root).as_posix()}\n"
+            f"{file_sha256(path)}  {path.relative_to(root).as_posix()}\n"
             for path in sorted(root.rglob("*"))
             if path.is_file()
         ]
@@ -163,7 +152,7 @@ def verify_release(root: Path) -> ReleaseKey:
         if (
             not path.resolve().is_relative_to(resolved)
             or not path.is_file()
-            or _file_hash(path) != expected
+            or file_sha256(path) != expected
         ):
             raise ValueError(f"Checksum mismatch for {name}")
     key = msgspec.json.decode((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
@@ -247,7 +236,7 @@ def fetch_release(source: str, output: Path) -> ReleaseKey:
             path.parent.mkdir(parents=True, exist_ok=True)
             with _release_file(source, name) as stream, path.open("xb") as target:
                 shutil.copyfileobj(stream, target)
-            if _file_hash(path) != expected:
+            if file_sha256(path) != expected:
                 raise ValueError(f"Checksum mismatch for {name}")
         (root / "SHA256SUMS").write_bytes(raw)
         key = verify_release(root)
@@ -286,7 +275,7 @@ def rebuild(
             if item.subset in names and (limit is None or item.index < limit)
         )
         canonical = canonical and selected == result.samples
-    _write_json(
+    write_json(
         output.with_suffix(".status.json"),
         {
             "canonical": canonical,

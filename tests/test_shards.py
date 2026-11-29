@@ -1,6 +1,7 @@
 from pathlib import Path
 from tarfile import open as open_tar
 
+import msgspec
 import numpy as np
 import pytest
 
@@ -69,7 +70,6 @@ def test_indexed_archive_can_expand_partial_shard(tmp_path: Path) -> None:
 
 
 def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
-    import json
 
     from synth_plot.shards import LazyMaps, write_shards
 
@@ -82,9 +82,9 @@ def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
     assert first.maps.cache is not None
     index = tmp_path / "000000.json"
     good = index.read_bytes()
-    payload = json.loads(good)
+    payload = msgspec.json.decode(good)
     payload["entries"][0]["record"]["offset"] += 1
-    index.write_text(json.dumps(payload), encoding="utf-8")
+    index.write_bytes(msgspec.json.encode(payload))
     with pytest.raises(ValueError, match="checksum"):
         Dataset.offline(tmp_path)[0]
     write_shards(generator, tmp_path, 1)
@@ -93,7 +93,6 @@ def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
 
 
 def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
-    import json
 
     from synth_plot import Holdout
     from synth_plot.shards import write_shards
@@ -101,13 +100,14 @@ def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
     generator = Generator("fails", space=SplitSpace(exclude=(Holdout(),), attempts=1))
     with pytest.raises(ValueError, match=r"Sample train/default\[0\]"):
         write_shards(generator, tmp_path, 1)
-    report = json.loads((tmp_path / "failure.json").read_text(encoding="utf-8"))
+    report = msgspec.json.decode(
+        (tmp_path / "failure.json").read_text(encoding="utf-8")
+    )
     assert report["error"].startswith("Sample train/default[0]")
     assert not (tmp_path / "manifest.json").exists()
 
 
 def test_compact_record_recovers_exact_paths_and_masks(tmp_path: Path) -> None:
-    import msgspec
 
     from synth_plot.shards import Record, write_shards
 

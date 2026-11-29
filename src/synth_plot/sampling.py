@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from itertools import groupby
 
 import msgspec
@@ -12,6 +11,7 @@ from numpy.random import Generator as Random
 
 from .draws import draw_value, ordered_draws
 from .model import JSON, AxisScale, Holdout, Points, QualityTier, SplitSpace
+from .serialization import legacy_json
 
 # Ordered parameter names and uniform bounds for the expression schema.
 PARAMETERS = {
@@ -32,10 +32,8 @@ PARAMETERS = {
 
 
 def digest(value: object) -> str:
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.blake2b(
-        payload.encode(), digest_size=20, person=b"synth-plot-v1"
-    ).hexdigest()
+    payload = legacy_json(value, sort_keys=True, compact=True)
+    return hashlib.blake2b(payload, digest_size=20, person=b"synth-plot-v1").hexdigest()
 
 
 class SampleKey(msgspec.Struct, frozen=True):
@@ -56,9 +54,9 @@ class SampleKey(msgspec.Struct, frozen=True):
     def entropy(self, *path: str | int) -> str:
         if self.attempt:
             path = ("reservation", self.attempt, *path)
-        payload = json.dumps((self.seed, self.split, self.subset, self.index, path))
+        payload = legacy_json((self.seed, self.split, self.subset, self.index, path))
         return hashlib.blake2b(
-            payload.encode(), digest_size=16, person=b"synth-plot-node"
+            payload, digest_size=16, person=b"synth-plot-node"
         ).hexdigest()
 
     def rng(self, *path: str | int) -> Random:

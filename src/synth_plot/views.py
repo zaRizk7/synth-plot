@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import tomllib
 from functools import cache
 from typing import Literal, cast
@@ -11,6 +10,7 @@ import msgspec
 import numpy as np
 from PIL import Image
 
+from .archive_files import byte_sha256
 from .defaults import resource
 from .effects import photometric
 from .fields import nearest_segments, segmentation
@@ -236,9 +236,9 @@ def warp_sample(
     }
     if isinstance(source_id := sample.metadata.get("sample_id"), str):
         metadata["base_sample_id"] = source_id
-        metadata["sample_id"] = hashlib.sha256(
+        metadata["sample_id"] = byte_sha256(
             canonical_bytes([source_id, metadata["warp"]])
-        ).hexdigest()
+        )
     return Sample(warped, instances, mapped, metadata, frame)
 
 
@@ -301,12 +301,12 @@ def view_pair(
         raise ValueError("Epoch must be nonnegative")
     configuration = catalogue()
     payload = [identifier, epoch, configuration.version, steps]
-    view_id = hashlib.sha256(canonical_bytes(payload)).hexdigest()
+    view_id = byte_sha256(canonical_bytes(payload))
     view = sample
     active = profile or Profile()
     for index, step in enumerate(steps):
         magnitude = configuration.family[step.kind].levels[step.severity - 1]
-        entropy = int(hashlib.sha256(canonical_bytes([payload, index])).hexdigest(), 16)
+        entropy = int(byte_sha256(canonical_bytes([payload, index])), 16)
         if step.kind == "occlusion":
             view = _occlude(
                 view,
@@ -351,7 +351,7 @@ def view_pair(
             "base_sample_id": identifier,
             "epoch": epoch,
             "view": [{"kind": step.kind, "severity": step.severity} for step in steps],
-            "image_digest": hashlib.sha256(view.image.tobytes()).hexdigest(),
+            "image_digest": byte_sha256(view.image.tobytes()),
         }
     )
     return sample, msgspec.structs.replace(view, metadata=metadata)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import math
 from typing import TYPE_CHECKING, Literal
 
 import msgspec
@@ -22,6 +21,7 @@ from .model import (
     space_settings,
 )
 from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_scene
+from .serialization import require_finite
 
 if TYPE_CHECKING:
     from .config import Config
@@ -222,23 +222,12 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 def canonical_bytes(value: object) -> bytes:
     """Encode a finite value with map keys in deterministic order."""
 
-    def require_finite(item: object) -> None:
-        if isinstance(item, float) and not math.isfinite(item):
-            raise ValueError("Sample specifications require finite floats")
-        if isinstance(item, dict):
-            for key, child in item.items():
-                require_finite(key)
-                require_finite(child)
-        elif isinstance(item, (list, tuple)):
-            for child in item:
-                require_finite(child)
-
     built = (
         value.document()
         if isinstance(value, SampleSpec)
         else msgspec.to_builtins(value)
     )
-    require_finite(built)
+    require_finite(built, "Sample specifications require finite floats")
     return msgspec.msgpack.encode(built, order="deterministic")
 
 
