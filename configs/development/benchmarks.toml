@@ -16,4 +16,5 @@ canvas = [640, 480]
 large_canvas = [1920, 1080]
 series = [1, 4, 8]
 drift_count = 10000
+drift_warmup = 200
 workers = [1, 2, 4, 8]

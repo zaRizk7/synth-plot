@@ -6,9 +6,11 @@ import argparse
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
+from importlib.metadata import packages_distributions
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,18 +26,20 @@ def command(*args: str, env: dict[str, str] | None = None) -> None:
     subprocess.run(args, cwd=ROOT, check=True, env=env)
 
 
-def layering(root: Path) -> None:
-    """Check that optional runtime tools and the renderer have one owner."""
+def layering(root: Path) -> set[str]:
+    """Check import ownership and return the external modules in use."""
+    imports = set()
     for path in sorted(root.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
                 modules = [node.module]
             else:
                 continue
             for name in modules:
                 module = name.split(".", 1)[0]
+                imports.add(module)
                 if (
                     module == "synth_plot"
                     or (module == "matplotlib" and path.stem != "render")
@@ -44,6 +48,41 @@ def layering(root: Path) -> None:
                     raise ValueError(
                         f"Layer boundary for {name} in {path}:{node.lineno}"
                     )
+    return imports
+
+
+def check_project_references(imports: set[str]) -> None:
+    """Check installed runtime declarations and test fixture references."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    packages = packages_distributions()
+
+    def normalize(name: str) -> str:
+        return re.sub(r"[-_.]+", "-", name.lower())
+
+    available = {normalize(name) for names in packages.values() for name in names}
+    used = {normalize(name) for module in imports for name in packages.get(module, [])}
+    requirements = project["dependencies"] + [
+        item
+        for name, items in project.get("optional-dependencies", {}).items()
+        if name != "all"
+        for item in items
+    ]
+    for requirement in requirements:
+        matched = re.match(r"^[A-Za-z0-9_.-]+", requirement)
+        if (
+            matched
+            and (name := normalize(matched[0])) in available
+            and name not in used
+        ):
+            raise ValueError(f"Unused runtime dependency {name}")
+    source = "\n".join(
+        path.read_text(encoding="utf-8") for path in (ROOT / "tests").glob("*.py")
+    )
+    for path in (ROOT / "tests/fixtures").iterdir():
+        if path.is_file() and path.name not in source:
+            raise ValueError(f"Unused test fixture {path.name}")
 
 
 def coverage_report(path: Path) -> None:
@@ -107,7 +146,8 @@ def verify(mode: str) -> None:
         if mode in ("core", "all"):
             command(sys.executable, "-m", "ruff", "format", "--check", ".")
             command(sys.executable, "-m", "ruff", "check", ".")
-            layering(ROOT / "src/synth_plot")
+            imports = layering(ROOT / "src/synth_plot")
+            check_project_references(imports)
             command(sys.executable, "-m", "bandit", "-q", "-r", "src")
         if mode == "all":
             command(sys.executable, "-m", "mypy")

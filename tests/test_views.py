@@ -27,11 +27,11 @@ def test_warp_keeps_image_axes_paths_and_masks_aligned() -> None:
         np.testing.assert_allclose(
             view.to_data(shifted.path_image), shifted.path_data, atol=1e-9
         )
-    original, changed = base.metadata["anatomy"], view.metadata["anatomy"]
-    assert isinstance(original, dict) and isinstance(changed, dict)
+    base_anatomy, changed = base.metadata["anatomy"], view.metadata["anatomy"]
+    assert isinstance(base_anatomy, dict) and isinstance(changed, dict)
     np.testing.assert_allclose(
         np.asarray(changed["axes"], dtype=float),
-        np.asarray(original["axes"], dtype=float) + [5, 3, 5, 3],
+        np.asarray(base_anatomy["axes"], dtype=float) + [5, 3, 5, 3],
     )
 
 

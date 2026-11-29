@@ -111,7 +111,7 @@ forbidden_body_words = ["so", "since", "because", "which"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["src"]
+files = ["src", "tests"]
 untyped_calls_exclude = ["matplotlib", "skimage"]
 
 [[tool.mypy.overrides]]

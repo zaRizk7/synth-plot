@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import resource
+import subprocess
 import tomllib
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -67,22 +69,34 @@ def draw(args: tuple[Generator, int]) -> float:
     return peak_mib()
 
 
+def resident_mib() -> float:
+    """Read current resident memory instead of the process high-water mark."""
+    rss = subprocess.check_output(
+        ["ps", "-o", "rss=", "-p", str(os.getpid())], text=True
+    )
+    return int(rss.strip()) / 1024
+
+
 def drift(count: int) -> dict[str, object]:
     source = generator(tuple(WORK["canvas"]), 1, LEAN)
-    for index in range(WORK["warmup"]):
+    warmup = WORK["drift_warmup"]
+    for index in range(warmup):
         source[index]
-    first = peak_mib()
+    first = resident_mib()
     checkpoints = []
     for index in range(count):
-        source[index + WORK["warmup"]]
+        source[index + warmup]
         if (index + 1) % 500 == 0:
-            checkpoints.append([index + 1, peak_mib()])
+            checkpoints.append([index + 1, resident_mib()])
             print(f"Measured {index + 1} drift samples", flush=True)
+    final = resident_mib()
     return {
         "samples": count,
-        "start_peak_mib": first,
-        "end_peak_mib": peak_mib(),
-        "peak_growth_percent": 100 * (peak_mib() - first) / first,
+        "warmup": warmup,
+        "start_mib": first,
+        "end_mib": final,
+        "rss_growth_percent": 100 * (final - first) / first,
+        "peak_mib": peak_mib(),
         "checkpoints": checkpoints,
     }
 
@@ -123,6 +137,7 @@ def main() -> None:
     parser.add_argument("--drift-count", type=int, default=0)
     parser.add_argument("--scaling-count", type=int, default=0)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--drift-only", action="store_true")
     args = parser.parse_args()
     if args.count < 1 or args.drift_count < 0 or args.scaling_count < 0:
         parser.error("Counts must be positive or zero for an optional workload")
@@ -139,14 +154,17 @@ def main() -> None:
     cases.append(("lean", tuple(WORK["large_canvas"]), 1, LEAN))
     result: dict[str, object] = {"renderer": RENDERER, "warmup": WORK["warmup"]}
     timings = []
-    for name, size, series, profile in cases:
+    for name, size, series, profile in [] if args.drift_only else cases:
         with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
             measurement = pool.submit(
                 latency, (size, series, profile, args.count)
             ).result()
         timings.append({"profile": name, **measurement})
-    result["latency"] = timings
-    drift_count = args.drift_count or (WORK["drift_count"] if args.full else 0)
+    if timings:
+        result["latency"] = timings
+    drift_count = args.drift_count or (
+        WORK["drift_count"] if args.full or args.drift_only else 0
+    )
     scaling_count = args.scaling_count or (128 if args.full else 0)
     if scaling_count:
         result["scaling"] = timed_scaling(scaling_count)
