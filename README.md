@@ -1,0 +1,250 @@
+# synth-plot
+
+Generate scientific line charts and training targets for point cloud regression,
+segmentation, and chart understanding. Use the same sample index to generate a
+chart online or read it from an offline archive.
+
+## Start
+
+Run `uv sync --locked` to install the base environment.
+
+```python
+from synth_plot import Dataset, Generator, Profile
+
+source = Generator("experiment-1", split="train", profile=Profile(fields=False))
+dataset = Dataset.online(source, count=10_000)
+sample = dataset[42]
+
+image = sample.image
+paths = [item.path_image for item in sample.instances]
+instance_mask = sample.maps["instance"]
+```
+
+Run these commands to write and check an offline archive.
+
+```sh
+uv run --locked synth-plot generate data/train --seed experiment-1 --count 100 --workers 4
+uv run --locked synth-plot audit data/train
+```
+
+Read the archive with `Dataset.offline("data/train")`. Pass a callable as the
+`transform` argument to either dataset constructor. The callable receives a
+`Sample`. Apply each geometric change to the image, points, masks, and
+coordinate transform together. Use a callable that worker processes can import
+if the data loader starts new processes. Put calls to `write_dataset` that start
+workers under an `if __name__ == "__main__":` guard in Python scripts.
+
+Use the same configuration and an equal or larger count to resume a write.
+The writer checks completed bundles and repairs corrupt bundles. Each bundle
+has a lossless Portable Network Graphics (PNG) image, compressed NumPy arrays,
+and JSON metadata. The writer publishes the manifest after it completes the
+requested range. The image in the bundle includes any sampled blur, noise, or
+Joint Photographic Experts Group (JPEG) compression.
+
+## Set up splits
+
+Give every split its own `SplitSpace`. Reuse a space with different split names
+for independent samples from the same distribution. Use `require` and
+`exclude` to define out-of-distribution evaluation sets.
+
+```python
+from synth_plot import Generator, Holdout, SplitSpace
+
+held_out = Holdout(styles=("plotly",), families=("chaotic",))
+train = Generator(
+    "experiment-1",
+    "train",
+    SplitSpace(exclude=(held_out,), provenance=(0, 8, 10)),
+)
+validation = Generator(
+    "experiment-1",
+    "validation",
+    SplitSpace(exclude=(held_out,), provenance=(8, 9, 10)),
+)
+test = Generator(
+    "experiment-1",
+    "test",
+    SplitSpace(require=(held_out,), provenance=(9, 10, 10)),
+)
+```
+
+A rule matches when all its specified criteria match. The example holds out
+charts that use the Plotly style and contain a chaotic function. Use a separate
+rule for each criterion to exclude either criterion on its own. The sampler
+checks all expression nodes, including nodes inside compositions. Composition
+patterns use strings such as `sum(linear,peak)`. Each expression lists its
+parameter names in schema order. Parameter ranges use
+`(family, zero_based_parameter_index, minimum, maximum)`. Complexity is the
+largest expression tree size in the chart, measured in nodes. The sampler
+raises an error when it cannot satisfy the rules within the configured
+attempt limit.
+
+The provenance setting gives a lower bound, an exclusive upper bound, and
+the total number of hash buckets. Use disjoint ranges with the same total
+to isolate constituent expression trees across splits. The archive audit
+checks scene and curve provenance across splits. It also reports duplicate
+image content and duplicate observation geometry within or across archives.
+The geometry hash uses observed points and connectivity at 12 decimal places.
+The audit checks equality at this precision. Near-duplicate detection needs
+a separate similarity metric.
+
+Use `Choice` to set joint and conditional values. The sampler selects one
+choice from each consecutive group with the same `when` condition.
+`probability` is a relative weight in that group. Conditions can refer to the
+initial `style`, `x_scale`, and `y_scale` values and to assignments from earlier
+groups. Use `values` to assign any of those keys or `family`, `operator`,
+`sampling`, `instances`, `observations`, `depth`, and `size`. Use strings for
+all values. Write an image size as `"384x256"`. A family assignment sets the
+first leaf in each expression. An operator assignment sets the root operator
+when the expression has child nodes.
+
+Pass TOML or JSON files with `--config` to configure generation from the
+command line. Pass the option more than once to apply files in order.
+Later files override earlier values. Tables merge and arrays are
+replaced as a unit. Set `replace = true` in a table to discard earlier
+overrides for that table. Unspecified settings use the packaged defaults.
+
+```toml
+# common.toml
+[space]
+sizes = [[384, 256]]
+
+[profile]
+fields = false
+```
+
+```toml
+# validation.toml
+[splits.validation]
+styles = ["bokeh"]
+```
+
+```sh
+uv run --locked synth-plot generate data/validation --seed experiment-1 \
+  --split validation --count 100 --config common.toml --config validation.toml
+```
+
+Use the same loader from Python:
+
+```python
+from synth_plot.config import load_config
+
+source = load_config("common.toml", "validation.toml").generator(
+    seed="experiment-1", split="validation"
+)
+```
+
+Existing JSON split definitions still work:
+
+```json
+{
+  "splits": {
+    "train": {
+      "exclude": [{"styles": ["plotly"], "families": ["chaotic"]}],
+      "provenance": [0, 8, 10]
+    },
+    "test": {
+      "require": [{"styles": ["plotly"], "families": ["chaotic"]}],
+      "provenance": [9, 10, 10]
+    }
+  },
+  "profile": {"fields": false}
+}
+```
+
+The string seed, split name, sampling space, and index determine the sample.
+Generation uses separate random streams for scene sampling and appearance.
+Worker count, sample order, and annotation profile give the same image for
+the same inputs. For exact reproduction, use the same lock file, package
+version, renderer libraries, and platform.
+
+## Sample schema 1
+
+The render pipeline uses Matplotlib's Anti-Grain Geometry (Agg) renderer.
+It draws the chart, measures the chart geometry, and draws the line artists
+again to collect coverage layers. The eight named framework presets approximate
+Matplotlib, Seaborn, ggplot2, base R, MATLAB, Plotly, Altair, and Bokeh styles.
+The `dark` preset adds a dark background.
+
+| Field | Meaning |
+| --- | --- |
+| `image` | Height × width × 3. Eight-bit red, green, and blue channels. |
+| `instances` | Ordered series. Each series has original observations, an observation presence array, interpolated path points, and pairs of path indices that identify connected points. |
+| `coordinates` | Invertible mapping between data and image coordinates. Supports linear, base-10 logarithmic, exponential, symmetric logarithmic, and custom scales. Give a custom scale two or more increasing `(input, output)` knots. |
+| `metadata` | Sample identity, provenance, chart elements, quantities and units, landmarks, relationships, and a scene graph. Chart elements include text, tick values, limits, legend entries, and bounding boxes. |
+| `maps` | Raster masks and geometric fields aligned with the image pixel grid. |
+
+Image coordinates use `(x, y)`. The top left pixel has its center at
+`(0.5, 0.5)`. Bounding boxes use `[left, top, right, bottom]` in pixel-edge
+coordinates. Use `sample.to_image()` and `sample.to_data()` with arrays of
+shape `(N, 2)`.
+
+`observations_data` includes the values of missing observations. Use
+`observed` to select the points sent to the line artist. The ordered
+`path_image` follows the rendered polyline center before clipping.
+`path_data` gives its inverse transform. Paths have gaps at missing
+observations and detected discontinuities. `edges` gives connectivity
+across the path points. `clipped` marks points outside the axes or image.
+`visibility` measures the transmittance of foreground artists at the point.
+`visible` selects unclipped points with transmittance above 0.05. A visible
+centerline point can be in a gap between dashes.
+
+| Raster target | Meaning |
+| --- | --- |
+| `coverage`, `visible_coverage`, `occluded_coverage` | Instance × height × width. Stroke and marker opacity before and after occlusion, and the difference. |
+| `amodal`, `multilabel`, `unclipped`, `visible_multilabel` | Per-instance Boolean support. Amodal and multilabel include overlap and retain axes clipping. Unclipped removes axes clipping within the canvas. |
+| `binary`, `semantic`, `instance`, `panoptic` | Visible line segmentation. Zero is background. Semantic has one foreground class. Instance selects the frontmost series with nonzero visible coverage. Panoptic stores class 1 in the high 16 bits and the instance identifier in the low 16 bits. |
+| `ambiguous`, `centerline` | Ambiguity marks pixels with ink from multiple series before occlusion. The per-instance centerline shows a solid one-pixel path without markers. |
+| `distance`, `offset`, `tangent`, `field_instance`, `affinity` | Targets for the nearest visible sampled centerline point within `field_radius` pixels. Offset is the vector from the pixel center to the point. Tangent follows path order. Affinity gives equal nonzero ownership with the right and lower pixel. Distance is infinite outside the radius. |
+| `landmark` | Per-instance visible landmark raster. Start, end, minimum, and maximum have bits 1, 2, 4, and 8. Metadata also gives the clipped or occluded landmark positions. |
+
+These masks describe line strokes and markers. Error bars, uncertainty bands,
+axes, grid lines, and text contribute to the chart image. Foreground legend,
+annotation, and occlusion patches reduce line visibility. Image degradation
+operates after annotation geometry is set. Distance fields approximate the
+continuous centerline with the configured `sample_step` in pixels.
+`Profile` can omit points, chart anatomy, mathematics, masks, fields, or
+landmarks.
+
+Treat the image and visible chart elements as observable. Treat path geometry
+and maps as targets derived from the render. Treat overlap and occlusion as
+sources of ambiguity. Treat hidden observations, sampled expressions,
+parameters, derivatives, and provenance as privileged targets. The
+`evidence` metadata lists examples of each category. Derivatives are central
+finite differences in data units. A detected discontinuity gives a null
+derivative. The scientific labels and units describe synthetic scenarios. The sampler
+limits the response range on exponential axes to preserve numerical accuracy.
+
+## Use PyTorch
+
+Run `uv sync --locked --extra torch` to install the optional adapter. The
+adapter pads each batch to its largest image and keeps variable-length
+targets in sample order. Use PyTorch's distributed sampler to partition
+indices across training processes.
+
+```python
+from torch.utils.data import DataLoader
+from synth_plot.torch import TorchDataset, collate
+
+loader = DataLoader(TorchDataset(dataset), batch_size=8, collate_fn=collate)
+batch = next(iter(loader))
+images = batch.images.float() / 255
+```
+
+## Verify
+
+Run the checks in [the verification workflow](.github/workflows/verify.yml).
+The aggregate `verification` job fails if either the core or the PyTorch job
+fails. Set this job as a required check in the repository rules to block
+merges on the host.
+
+Run a bounded benchmark on the default configuration.
+
+```sh
+uv run --locked synth-plot benchmark --seed acceptance --count 12 \
+  --max-median-seconds 0.5 --max-traced-bytes 67108864
+```
+
+The benchmark reports median time, samples per second, and peak memory traced
+during one sample. Traced memory excludes some native allocations and process
+overhead.

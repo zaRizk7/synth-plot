@@ -1,0 +1,54 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.11.8"
+      - run: uv sync --locked
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked ruff check .
+      - run: uv run --locked pytest -W error --cov --cov-fail-under=88
+      - run: uv run --locked bandit -q -r src
+      - run: uv export --locked --no-emit-project --format requirements-txt -o "${RUNNER_TEMP}/requirements.txt"
+      - run: uv run --locked pip-audit --strict --require-hashes --disable-pip -r "${RUNNER_TEMP}/requirements.txt"
+      - run: uv run --locked synth-plot benchmark --seed acceptance --count 12 --max-median-seconds 0.5 --max-traced-bytes 67108864
+      - run: uv build --no-sources
+
+  pytorch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.11.8"
+      - run: uv sync --locked --extra torch
+      - run: uv run --locked --extra torch pyright
+      - run: uv run --locked --extra torch pytest -W error
+      - run: uv export --locked --extra torch --no-emit-project --no-hashes --format requirements-txt -o "${RUNNER_TEMP}/requirements.txt"
+      - name: Audit dependencies against upstream package advisories
+        run: |
+          # The PyPI advisory service uses the public Torch version without the local CPU build suffix.
+          sed '/^torch==/s/+cpu//' "${RUNNER_TEMP}/requirements.txt" > "${RUNNER_TEMP}/advisory-requirements.txt"
+          uv run --locked --extra torch pip-audit --strict --no-deps --disable-pip -r "${RUNNER_TEMP}/advisory-requirements.txt"
+
+  verification:
+    runs-on: ubuntu-24.04
+    needs: [core, pytorch]
+    if: always()
+    steps:
+      - name: Require both verification jobs
+        env:
+          CORE: ${{ needs.core.result }}
+          PYTORCH: ${{ needs.pytorch.result }}
+        run: test "$CORE" = success && test "$PYTORCH" = success

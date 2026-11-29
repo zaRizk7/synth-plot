@@ -1,0 +1,68 @@
+from pathlib import Path
+
+import numpy as np
+
+import synth_plot
+
+
+def test_render_contract() -> None:
+    assert hasattr(synth_plot, "Generator")
+    generator = synth_plot.Generator("acceptance")
+    sample = generator[3]
+    assert sample.image.dtype == np.uint8
+    assert sample.image.shape[2] == 3
+    assert sample.maps["coverage"].shape[0] == len(sample.instances)
+    assert np.array_equal(sample.maps["binary"], sample.maps["instance"] > 0)
+    for instance in sample.instances:
+        np.testing.assert_allclose(
+            sample.to_data(instance.path_image), instance.path_data, atol=1e-10
+        )
+    np.testing.assert_array_equal(sample.image, generator[3].image)
+
+
+def test_parallel_offline_round_trip_and_resume(tmp_path: Path) -> None:
+    assert hasattr(synth_plot, "write_dataset")
+    generator = synth_plot.Generator("acceptance")
+    synth_plot.write_dataset(generator, tmp_path, 2, workers=2)
+    synth_plot.write_dataset(generator, tmp_path, 3, workers=1)
+    dataset = synth_plot.Dataset.offline(tmp_path)
+    assert len(dataset) == 3
+    for index in range(3):
+        expected = generator[index]
+        actual = dataset[index]
+        assert actual.metadata == expected.metadata
+        np.testing.assert_array_equal(actual.image, expected.image)
+        np.testing.assert_array_equal(
+            actual.maps["instance"], expected.maps["instance"]
+        )
+
+
+def test_recursive_holdout() -> None:
+    assert hasattr(synth_plot, "SplitSpace")
+    rules = (
+        synth_plot.Holdout(families=("chaotic",)),
+        synth_plot.Holdout(operators=("product",)),
+    )
+    space = synth_plot.SplitSpace(exclude=rules)
+    for index in range(4):
+        scene = synth_plot.Generator("input", space=space).scene(index)
+        assert all(
+            "chaotic" not in curve.expression.tags()[0] for curve in scene.curves
+        )
+        assert all(
+            "product" not in curve.expression.tags()[1] for curve in scene.curves
+        )
+
+
+def test_exponential_axis_limits_include_observations() -> None:
+    profile = synth_plot.Profile(
+        points=False, masks=False, fields=False, mathematics=False, landmarks=False
+    )
+    space = synth_plot.SplitSpace(y_scales=(synth_plot.AxisScale("exponential"),))
+    generator = synth_plot.Generator("sweep", space=space, profile=profile)
+    sample = generator[2]
+    for curve in generator.scene(2).curves:
+        points = sample.to_image(np.column_stack((curve.x, curve.evaluate(curve.x))))[
+            curve.observed
+        ]
+        assert np.all((0 <= points[:, 1]) & (points[:, 1] < sample.image.shape[0]))

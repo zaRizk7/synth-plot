@@ -1,0 +1,37 @@
+[space]
+instances = [1, 4]
+observations = [24, 95]
+depth = [0, 2]
+sizes = [[384, 256], [320, 320], [512, 288]]
+styles = ["matplotlib", "seaborn", "ggplot2", "base-r", "matlab", "plotly", "altair", "bokeh", "dark"]
+families = ["linear", "quadratic", "exponential", "sigmoid", "spectral", "step", "peak", "stochastic", "chaotic"]
+operators = ["sum", "product", "compose"]
+sampling = ["regular", "irregular", "clustered", "adaptive"]
+x_scales = [{kind = "linear"}, {kind = "log"}, {kind = "exponential"}]
+y_scales = [{kind = "linear"}, {kind = "symlog"}, {kind = "log"}]
+attempts = 512
+
+# Feature probabilities for each sampled chart or curve.
+missing_rate = 0.04
+overlap_rate = 0.10
+occlusion_rate = 0.18
+errorbar_rate = 0.16
+band_rate = 0.20
+clip_rate = 0.12
+
+# Effects use pixels, RGB channel levels, and JPEG quality respectively.
+blur = [0.0, 0.35]
+noise = [0.0, 1.8]
+jpeg_quality = [70, 98]
+antialias = [true, true, false]
+sample_step = 0.85
+
+[profile]
+points = true
+anatomy = true
+mathematics = true
+masks = true
+fields = true
+landmarks = true
+# Maximum distance from a path, in pixels, for geometric fields.
+field_radius = 6.0

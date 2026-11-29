@@ -1,0 +1,39 @@
+---
+name: synth-plot-engineering
+description: Use when learning, explaining, debugging, reviewing, refactoring, testing, or implementing behavior in the synth-plot codebase.
+---
+
+# Synth-plot engineering
+
+Use Extreme Programming (XP) to make small, verified changes. Trace each change from a public entry point to the data, the owning code, and a test that checks the result.
+
+## Orient in the codebase
+
+Start with [the public API and sample format](../../../README.md). Read the relevant slice of [the local implementation plan](../../../plan/implementation.md) if it exists. Use the current files and tests to verify the implemented behavior.
+
+| Work | Start here |
+| --- | --- |
+| Configuration, defaults, and validation | `config.py`, `configs/default/generation.toml`, `model.py`, `tests/test_splits.py` |
+| Seeds, expression trees, observations, and holdouts | `sampling.py`, `tests/test_splits.py` |
+| Native drawing, transforms, clipping, and artist layers | `render.py`, `tests/test_geometry.py` |
+| Path resampling, landmarks, crossings, and masks | `fields.py`, `tests/test_geometry.py` |
+| Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `tests/test_acceptance.py` |
+| Command-line interface and optional PyTorch adapter | `cli.py`, `torch.py`, `tests/test_torch.py` |
+
+Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `sample_scene` → `render` → `Sample`. The offline writer uses the same generator. Update this map when ownership or entry points change.
+
+Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation and profile defaults. Keep calculations on image-space path arrays in `fields.py`. Keep native artist extraction in `render.py`.
+
+For a sample defect, reproduce with the seed, split, index, config, and profile. Compare the sampled observations, native display geometry, and extracted targets in that order. Use the smallest fixture that exposes the difference. For example, check plotted geometry and the artist alpha separately when a dashed or translucent stroke has an unexpected mask.
+
+## Apply XP to each slice
+
+- **Communication, feedback, courage, and respect.** State the intended behavior and relevant assumptions. Show failing evidence as observed. Raise a conflict with an accepted design before changing the rule. Keep the user's changes and make decisions traceable.
+- **Simple design and collective ownership.** Follow the behavior to its current owner. Change the shared implementation there so all callers benefit. Add a helper when it removes real duplication or isolates behavior worth testing. Use one canonical import path and Google-style docstrings on public interfaces.
+- **Test-driven development and continuous refactoring.** Write a focused failing test through the relevant entry point. Inspect the failure. Make the smallest change that passes it. Refactor while green. Preserve working cases and explain changes to existing acceptance tests.
+- **Small releases, continuous integration, and sustainable pace.** Complete one coherent slice at a time. Include its tests in the same logical change. Run the applicable [verification gates](../../../.github/workflows/verify.yml) before integration. Use `uv` and keep the lock file current. Fix gate failures before advancing.
+- **Acceptance testing and pair-programming equivalent.** Test observable criteria and record the commands, test names, and results in the local plan when present. Review against correctness, simplicity, performance, and compatibility. Use human review for independent feedback in this single-thread workflow. Report that review as pending until it occurs.
+
+Keep user-tunable defaults in the configuration owner. Keep fixed units and encoding invariants beside their implementation. For extensions, find the nearest existing primitive, style, effect, target, or CLI command. Check its configuration, callers, and tests before adding another path.
+
+Read [commits and versions](references/commits-and-versions.md) before preparing commits, dependency or threshold changes, schema changes, or releases.

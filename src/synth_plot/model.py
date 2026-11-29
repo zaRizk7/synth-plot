@@ -1,0 +1,319 @@
+"""Public configuration and sample types."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+from .defaults import generation_default
+
+Array = NDArray[Any]
+Points = NDArray[np.float64]
+type JSON = None | bool | int | float | str | list[JSON] | dict[str, JSON]
+
+FAMILIES = (
+    "linear",
+    "quadratic",
+    "exponential",
+    "sigmoid",
+    "spectral",
+    "step",
+    "peak",
+    "stochastic",
+    "chaotic",
+)
+OPERATORS = ("sum", "product", "compose")
+SAMPLING = ("regular", "irregular", "clustered", "adaptive")
+STYLES = (
+    "matplotlib",
+    "seaborn",
+    "ggplot2",
+    "base-r",
+    "matlab",
+    "plotly",
+    "altair",
+    "bokeh",
+    "dark",
+)
+
+
+@dataclass(frozen=True)
+class AxisScale:
+    kind: Literal["linear", "log", "exponential", "symlog", "custom"] = "linear"
+    knots: tuple[tuple[float, float], ...] = ()
+    # A signed logarithm above this linear threshold, with base 10.
+    linthresh: float = 0.2
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("linear", "log", "exponential", "symlog", "custom"):
+            raise ValueError("Unknown scale")
+        if not np.isfinite(self.linthresh) or self.linthresh <= 0:
+            raise ValueError("linthresh must be positive and finite")
+        if self.kind == "custom":
+            knots = np.asarray(self.knots)
+            if (
+                knots.ndim != 2
+                or knots.shape[1] != 2
+                or len(knots) < 2
+                or not np.all(np.isfinite(knots))
+                or not np.all(np.diff(knots, axis=0) > 0)
+            ):
+                raise ValueError("Custom scale knots must increase on both axes")
+
+    def _custom(self, values: Points, inverse: bool) -> Points:
+        knots = np.asarray(self.knots, dtype=float)
+        x, y = knots.T[::-1] if inverse else knots.T
+        low = y[0] + (values - x[0]) * (y[1] - y[0]) / (x[1] - x[0])
+        high = y[-1] + (values - x[-1]) * (y[-1] - y[-2]) / (x[-1] - x[-2])
+        return np.where(
+            values < x[0], low, np.where(values > x[-1], high, np.interp(values, x, y))
+        )
+
+    def forward(self, values: Points) -> Points:
+        if self.kind == "log":
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return np.log10(values)
+        if self.kind == "exponential":
+            return np.exp(values)
+        if self.kind == "symlog":
+            ratio = np.abs(values) / self.linthresh
+            linear = 10 / 9
+            return (
+                np.sign(values)
+                * self.linthresh
+                * np.where(
+                    ratio <= 1, ratio * linear, linear + np.log10(np.maximum(ratio, 1))
+                )
+            )
+        if self.kind == "custom":
+            return self._custom(values, False)
+        return values
+
+    def inverse(self, values: Points) -> Points:
+        if self.kind == "log":
+            return 10.0**values
+        if self.kind == "exponential":
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return np.log(values)
+        if self.kind == "symlog":
+            ratio = np.abs(values) / self.linthresh
+            linear = 10 / 9
+            return (
+                np.sign(values)
+                * self.linthresh
+                * np.where(
+                    ratio <= linear,
+                    ratio / linear,
+                    10.0 ** np.maximum(ratio - linear, 0),
+                )
+            )
+        if self.kind == "custom":
+            return self._custom(values, True)
+        return values
+
+
+@dataclass(frozen=True)
+class Profile:
+    points: bool = generation_default("profile", "points", bool)
+    anatomy: bool = generation_default("profile", "anatomy", bool)
+    mathematics: bool = generation_default("profile", "mathematics", bool)
+    masks: bool = generation_default("profile", "masks", bool)
+    fields: bool = generation_default("profile", "fields", bool)
+    field_radius: float = generation_default("profile", "field_radius", float)
+    landmarks: bool = generation_default("profile", "landmarks", bool)
+
+    def __post_init__(self) -> None:
+        if not np.isfinite(self.field_radius) or self.field_radius <= 0:
+            raise ValueError("field_radius must be positive and finite")
+
+
+@dataclass(frozen=True)
+class Choice:
+    """A weighted conditional or joint sampling choice."""
+
+    probability: float = 1.0
+    when: tuple[tuple[str, str], ...] = ()
+    values: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class Holdout:
+    """Exclude or require scenes that match every specified criterion."""
+
+    families: tuple[str, ...] = ()
+    operators: tuple[str, ...] = ()
+    styles: tuple[str, ...] = ()
+    sampling: tuple[str, ...] = ()
+    complexity: tuple[int, int] | None = None
+    parameters: tuple[tuple[str, int, float, float], ...] = ()
+    compositions: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SplitSpace:
+    instances: tuple[int, int] = generation_default(
+        "space", "instances", tuple[int, int]
+    )
+    observations: tuple[int, int] = generation_default(
+        "space", "observations", tuple[int, int]
+    )
+    depth: tuple[int, int] = generation_default("space", "depth", tuple[int, int])
+    sizes: tuple[tuple[int, int], ...] = generation_default(
+        "space", "sizes", tuple[tuple[int, int], ...]
+    )
+    styles: tuple[str, ...] = generation_default("space", "styles", tuple[str, ...])
+    families: tuple[str, ...] = generation_default("space", "families", tuple[str, ...])
+    operators: tuple[str, ...] = generation_default(
+        "space", "operators", tuple[str, ...]
+    )
+    sampling: tuple[str, ...] = generation_default("space", "sampling", tuple[str, ...])
+    x_scales: tuple[AxisScale, ...] = generation_default(
+        "space", "x_scales", tuple[AxisScale, ...]
+    )
+    y_scales: tuple[AxisScale, ...] = generation_default(
+        "space", "y_scales", tuple[AxisScale, ...]
+    )
+    choices: tuple[Choice, ...] = ()
+    exclude: tuple[Holdout, ...] = ()
+    require: tuple[Holdout, ...] = ()
+    attempts: int = generation_default("space", "attempts", int)
+    # Assign each expression to a disjoint bucket range.
+    provenance: tuple[int, int, int] | None = None
+    missing_rate: float = generation_default("space", "missing_rate", float)
+    overlap_rate: float = generation_default("space", "overlap_rate", float)
+    occlusion_rate: float = generation_default("space", "occlusion_rate", float)
+    errorbar_rate: float = generation_default("space", "errorbar_rate", float)
+    band_rate: float = generation_default("space", "band_rate", float)
+    clip_rate: float = generation_default("space", "clip_rate", float)
+    blur: tuple[float, float] = generation_default("space", "blur", tuple[float, float])
+    noise: tuple[float, float] = generation_default(
+        "space", "noise", tuple[float, float]
+    )
+    jpeg_quality: tuple[int, int] | None = generation_default(
+        "space", "jpeg_quality", tuple[int, int]
+    )
+    antialias: tuple[bool, ...] = generation_default(
+        "space", "antialias", tuple[bool, ...]
+    )
+    sample_step: float = generation_default("space", "sample_step", float)
+
+    def __post_init__(self) -> None:
+        for pair in (self.instances, self.observations, self.depth, *self.sizes):
+            if len(pair) != 2 or any(type(value) is not int for value in pair):
+                raise ValueError(
+                    "Counts, depth, and dimensions require pairs of integers"
+                )
+        if type(self.attempts) is not int:
+            raise ValueError("Attempts must be an integer")
+        for low, high, minimum in (
+            *[(*pair, 1) for pair in (self.instances, self.observations)],
+            (*self.depth, 0),
+            (*self.blur, 0),
+            (*self.noise, 0),
+        ):
+            if not 0 <= minimum <= low <= high or not np.isfinite(high):
+                raise ValueError("Invalid sampling range")
+        if self.observations[0] < 2 or self.depth[1] > 8 or self.instances[1] >= 65535:
+            raise ValueError(
+                "Use at least two observations, depth at most 8, and fewer than 65535 instances"
+            )
+        for values, support in (
+            (self.styles, STYLES),
+            (self.families, FAMILIES),
+            (self.operators, OPERATORS),
+            (self.sampling, SAMPLING),
+        ):
+            if not values or not set(values).issubset(support):
+                raise ValueError(f"Invalid choices {values}")
+        if not self.sizes or any(min(size) < 96 for size in self.sizes):
+            raise ValueError("Image dimensions must be at least 96 pixels")
+        if (
+            not self.x_scales
+            or not self.y_scales
+            or not self.antialias
+            or self.attempts < 1
+            or not np.isfinite(self.sample_step)
+            or self.sample_step <= 0
+        ):
+            raise ValueError("Invalid rendering configuration")
+        for rate in (
+            self.missing_rate,
+            self.overlap_rate,
+            self.occlusion_rate,
+            self.errorbar_rate,
+            self.band_rate,
+            self.clip_rate,
+        ):
+            if not 0 <= rate <= 1:
+                raise ValueError("Rates must be between zero and one")
+        if self.jpeg_quality is not None and (
+            len(self.jpeg_quality) != 2
+            or any(type(value) is not int for value in self.jpeg_quality)
+            or not 1 <= self.jpeg_quality[0] <= self.jpeg_quality[1] <= 100
+        ):
+            raise ValueError("JPEG quality must be between 1 and 100")
+        if self.provenance is not None:
+            if len(self.provenance) != 3 or any(
+                type(value) is not int for value in self.provenance
+            ):
+                raise ValueError("Provenance requires three integers")
+            lower, upper, buckets = self.provenance
+            if not 0 <= lower < upper <= buckets:
+                raise ValueError("Invalid provenance buckets")
+
+
+@dataclass
+class Instance:
+    id: int
+    observations_data: Points
+    observations_image: Points
+    observed: NDArray[np.bool_]
+    path_data: Points
+    path_image: Points
+    edges: NDArray[np.int64]
+    visible: NDArray[np.bool_]
+    clipped: NDArray[np.bool_]
+    ambiguous: NDArray[np.bool_]
+    visibility: NDArray[np.float32]
+    observation_count: int = 0
+    attributes: dict[str, JSON] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Coordinates:
+    """Pixel edge coordinates with image origin at the top left."""
+
+    x: AxisScale
+    y: AxisScale
+    scale: tuple[float, float]
+    offset: tuple[float, float]
+
+    def to_image(self, data: Points) -> Points:
+        scaled = np.column_stack(
+            (self.x.forward(data[:, 0]), self.y.forward(data[:, 1]))
+        )
+        return scaled * self.scale + self.offset
+
+    def to_data(self, image: Points) -> Points:
+        scaled = (image - self.offset) / self.scale
+        return np.column_stack(
+            (self.x.inverse(scaled[:, 0]), self.y.inverse(scaled[:, 1]))
+        )
+
+
+@dataclass
+class Sample:
+    image: NDArray[np.uint8]
+    instances: list[Instance]
+    maps: dict[str, Array]
+    metadata: dict[str, JSON]
+    coordinates: Coordinates
+
+    def to_image(self, data: Points) -> Points:
+        return self.coordinates.to_image(data)
+
+    def to_data(self, image: Points) -> Points:
+        return self.coordinates.to_data(image)
