@@ -6,7 +6,7 @@ from pathlib import Path
 import msgspec
 
 from synth_plot.config import load_config
-from synth_plot.split import TrainingReference, reference_row
+from synth_plot.split.reference import TrainingReference, reference_row
 
 
 def main(output: Path) -> None:

@@ -44,7 +44,7 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
     def _reserved_space(self) -> SplitSpace:
         if self.subset is None:
             return self.space
-        from .split import get_subset, subset_space
+        from .split.quotas import get_subset, subset_space
 
         return subset_space(self.space, get_subset(self.split, self.subset))
 
@@ -52,7 +52,7 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
         if self.subset is not None and self.subset.endswith(
             ("/mixed", "/structure", "/structure/near", "/structure/far")
         ):
-            from .split import get_subset, subset_space
+            from .split.quotas import get_subset, subset_space
 
             return subset_space(self.space, get_subset(self.split, self.subset), index)
         return self._reserved_space

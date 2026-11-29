@@ -20,13 +20,8 @@ from .config import Config, load_config
 from .serialization import write_json
 from .shards import ShardArchive, write_shards
 from .spec import canonical_bytes
-from .split import (
-    Manifest,
-    build_manifest,
-    check_capacity,
-    subset_selection,
-    verify_manifest,
-)
+from .split.manifest import Manifest, build_manifest, verify_manifest
+from .split.quotas import check_capacity, subset_selection
 
 DATASET_VERSION = "1.0.0"
 

@@ -558,7 +558,8 @@ def _describe_reservation(
     content = spec.content
     if spec.subset is None or "/" not in spec.subset:
         return
-    from .split import get_subset, training_distance
+    from .split.quotas import get_subset
+    from .split.reference import training_distance
 
     reservation = get_subset(spec.split, spec.subset)
     if current_layout:

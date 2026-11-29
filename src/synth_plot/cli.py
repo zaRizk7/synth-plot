@@ -267,7 +267,7 @@ def manifest_plan(
     settings: Settings = None,
 ) -> None:
     """Check that the evaluation spec namespaces can meet their quotas."""
-    from .split import check_capacity
+    from .split.quotas import check_capacity
 
     resolved = load_config(*(config or ()), settings=settings or ())
     typer.echo(
@@ -286,7 +286,7 @@ def manifest_build(
     settings: Settings = None,
 ) -> None:
     """Write a new manifest for selected evaluation subsets."""
-    from .split import build_manifest
+    from .split.manifest import build_manifest
 
     resolved = load_config(*(config or ()), settings=settings or ())
     result = build_manifest(resolved, output, selectors=subset or (), limit=limit)
@@ -301,7 +301,7 @@ def manifest_verify(
     settings: Settings = None,
 ) -> None:
     """Verify the records and optionally reproduce each sample."""
-    from .split import verify_manifest
+    from .split.manifest import verify_manifest
 
     resolved = (
         load_config(*(config or ()), settings=settings or ()) if regenerate else None
@@ -316,7 +316,7 @@ def manifest_select(
     subset: Annotated[list[str], typer.Option()],
 ) -> None:
     """Write a subset of an existing manifest."""
-    from .split import select_manifest
+    from .split.manifest import select_manifest
 
     typer.echo(select_manifest(source, output, subset).merkle_root)
 

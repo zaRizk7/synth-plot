@@ -61,7 +61,7 @@ class Config(msgspec.Struct, frozen=True):
         """Build a generator for a split in the resolved configuration."""
         space = self.space_for(split)
         if subset is not None:
-            from .split import get_subset
+            from .split.quotas import get_subset
 
             reservation = get_subset(split, subset)
             subset = reservation.name
@@ -213,7 +213,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     ):
         raise ValueError("quotas must map subset names to nonnegative integers")
     if quotas:
-        from .split import get_subset
+        from .split.quotas import get_subset
 
         for name in quotas:
             get_subset(name.split("/", 1)[0], name)
