@@ -1,8 +1,9 @@
 """Optional PyTorch adapter. Import this module after installing the torch extra."""
 
 from collections.abc import Iterator, Sized
-from dataclasses import dataclass
 from typing import TypeVar
+
+import msgspec
 
 try:
     import torch
@@ -29,8 +30,7 @@ class TorchDataset[T](torch.utils.data.Dataset[T]):
         return self.dataset[index]
 
 
-@dataclass
-class Batch:
+class Batch(msgspec.Struct):
     images: torch.Tensor
     image_sizes: torch.Tensor
     samples: list[Sample]

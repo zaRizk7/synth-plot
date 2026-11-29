@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import tomllib
-from dataclasses import dataclass, replace
 from functools import cache
 from typing import Literal, cast
 
@@ -65,8 +64,7 @@ class Step(msgspec.Struct, frozen=True):
             raise ValueError("Corruption severity must be from one to five")
 
 
-@dataclass(frozen=True)
-class Warp:
+class Warp(msgspec.Struct, frozen=True):
     """Axis-aligned affine transform in pixel-edge coordinates."""
 
     scale: tuple[float, float]
@@ -123,7 +121,7 @@ def _visibility(
         visibility[visible] *= ~occlusion[
             y[visible].astype(int), x[visible].astype(int)
         ]
-    return replace(
+    return msgspec.structs.replace(
         item,
         clipped=clipped,
         visibility=visibility,
@@ -191,7 +189,7 @@ def warp_sample(
         mapped[name] = np.moveaxis(target, 0, -1) if channels_last else target
     instances = [
         _visibility(
-            replace(
+            msgspec.structs.replace(
                 item,
                 observations_image=warp.points(item.observations_image),
                 path_image=warp.points(item.path_image),
@@ -203,7 +201,7 @@ def warp_sample(
     _update_vectors(mapped, instances, (height, width), profile or Profile())
     base_frame = sample.coordinates
     bounds = base_frame.plot_bounds
-    frame = replace(
+    frame = msgspec.structs.replace(
         base_frame,
         scale=(
             base_frame.scale[0] * warp.scale[0],
@@ -285,7 +283,7 @@ def _occlude(
         _visibility(item, (height, width), occluded) for item in sample.instances
     ]
     _update_vectors(maps, instances, (height, width), profile)
-    return replace(sample, image=image, instances=instances, maps=maps)
+    return msgspec.structs.replace(sample, image=image, instances=instances, maps=maps)
 
 
 def view_pair(
@@ -334,9 +332,9 @@ def view_pair(
             view = warp_sample(view, warp, profile=active)
         elif step.kind == "brightness":
             image = np.clip(np.rint(view.image * magnitude), 0, 255).astype(np.uint8)
-            view = replace(view, image=image)
+            view = msgspec.structs.replace(view, image=image)
         else:
-            view = replace(
+            view = msgspec.structs.replace(
                 view,
                 image=photometric(
                     view.image,
@@ -356,7 +354,7 @@ def view_pair(
             "image_digest": hashlib.sha256(view.image.tobytes()).hexdigest(),
         }
     )
-    return sample, replace(view, metadata=metadata)
+    return sample, msgspec.structs.replace(view, metadata=metadata)
 
 
 def counterfactual(

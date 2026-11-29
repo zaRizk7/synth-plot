@@ -3,7 +3,6 @@
 import json
 import tomllib
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 import msgspec
@@ -26,19 +25,18 @@ from .model import (
 type Table = dict[str, object]
 
 
-@dataclass(frozen=True)
-class Config:
+class Config(msgspec.Struct, frozen=True):
     """Common generation settings with overrides for named splits."""
 
     space: SplitSpace
     splits: dict[str, SplitSpace]
     profile: Profile
     seed: str
-    quotas: dict[str, int] = field(default_factory=dict)
+    quotas: dict[str, int] = msgspec.field(default_factory=dict)
 
     def document(self, *, include_font_paths: bool = True) -> Table:
         """Return the effective config in the overlay format."""
-        values = asdict(self)
+        values: Table = msgspec.to_builtins(self)
         values["space"] = space_settings(
             self.space, include_font_paths=include_font_paths
         )
@@ -97,9 +95,9 @@ def decode_record[T](record: type[T], value: object, path: str) -> T:
     """Validate the keys and types of a configuration record."""
     if not isinstance(value, dict):
         raise ValueError(f"{path} must be a table")
-    if not is_dataclass(record):
-        raise TypeError("Configuration record types must be dataclasses")
-    allowed = {field.name for field in fields(record)}
+    if not issubclass(record, msgspec.Struct):
+        raise TypeError("Configuration record types must be msgspec structs")
+    allowed = {field.name for field in msgspec.structs.fields(record)}
     if extra := value.keys() - allowed:
         raise ValueError(f"Unknown configuration key {path}.{sorted(extra)[0]}")
     try:

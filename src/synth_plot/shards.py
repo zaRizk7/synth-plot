@@ -6,9 +6,9 @@ import hashlib
 import os
 import tarfile
 import zlib
+from abc import ABCMeta
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
 from io import BytesIO
 from itertools import chain
 from math import prod
@@ -182,8 +182,11 @@ class Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     deferred_masks: tuple[str, ...] = ()
 
 
-@dataclass
-class LazyMaps(Mapping[str, Array]):
+class _MappingStructMeta(msgspec.StructMeta, ABCMeta):
+    """Combine record fields with the abstract mapping interface."""
+
+
+class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
     base: dict[str, Array]
     dense: tuple[str, ...]
     instances: list[Instance]

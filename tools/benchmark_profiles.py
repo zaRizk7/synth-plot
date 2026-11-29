@@ -10,11 +10,12 @@ import resource
 import subprocess
 import tomllib
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import replace
 from multiprocessing import get_context
 from pathlib import Path
 from statistics import median
 from time import perf_counter
+
+import msgspec
 
 from synth_plot import Generator, Profile, SplitSpace
 from synth_plot.storage import RENDERER
@@ -27,7 +28,7 @@ LEAN = Profile(targets=("points",))
 SEGMENTATION = Profile(
     points=True, anatomy=False, mathematics=False, fields=False, landmarks=False
 )
-DENSE = replace(SEGMENTATION, fields=True)
+DENSE = msgspec.structs.replace(SEGMENTATION, fields=True)
 
 
 def generator(size: tuple[int, int], instances: int, profile: Profile) -> Generator:

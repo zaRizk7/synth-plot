@@ -1,3 +1,4 @@
+import msgspec
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -333,7 +334,6 @@ def test_plot_area_frame_on_reversed_log_axes() -> None:
 
 
 def test_geometric_coverage_is_independent_of_opacity() -> None:
-    from dataclasses import replace
 
     from synth_plot import make_sample
 
@@ -353,7 +353,7 @@ def test_geometric_coverage_is_independent_of_opacity() -> None:
         missing_rate=0,
         errorbar_rate=0,
         band_rate=0,
-        drawing=replace(
+        drawing=msgspec.structs.replace(
             SplitSpace().drawing,
             legend_rate=0,
             grid_rate=0,
@@ -369,7 +369,9 @@ def test_geometric_coverage_is_independent_of_opacity() -> None:
     sample = make_sample(spec)
     opaque = Generator(
         "opacity",
-        space=replace(space, drawing=replace(space.drawing, line_alpha=(1.0,))),
+        space=msgspec.structs.replace(
+            space, drawing=msgspec.structs.replace(space.drawing, line_alpha=(1.0,))
+        ),
     )[0]
     alpha = sample.maps["geometric_coverage"][0]
     np.testing.assert_array_equal(alpha, opaque.maps["geometric_coverage"][0])
@@ -384,10 +386,9 @@ def test_geometric_coverage_is_independent_of_opacity() -> None:
 
 
 def test_dash_gap_has_path_but_no_ink() -> None:
-    from dataclasses import replace
 
     default = SplitSpace()
-    space = replace(
+    space = msgspec.structs.replace(
         default,
         sizes=((320, 240),),
         instances=(1, 1),
@@ -397,7 +398,7 @@ def test_dash_gap_has_path_but_no_ink() -> None:
         clip_rate=0,
         occlusion_rate=0,
         sample_step=0.25,
-        drawing=replace(
+        drawing=msgspec.structs.replace(
             default.drawing,
             line_styles=("--",),
             markers=("None",),
@@ -415,11 +416,10 @@ def test_dash_gap_has_path_but_no_ink() -> None:
 
 
 def test_field_selection_checks_tiers_and_preserves_values() -> None:
-    from dataclasses import replace
 
     source = Generator("target-selection")
     full = source[0]
-    chosen = replace(
+    chosen = msgspec.structs.replace(
         source, profile=Profile(targets=("distance", "coverage"), tiers=("derived",))
     )[0]
     assert set(chosen.maps) == {"distance", "coverage"}
@@ -482,11 +482,12 @@ def test_reference_render_and_targets() -> None:
 
 
 def test_soft_mask_and_landmark_heatmap_are_selectable() -> None:
-    from dataclasses import replace
 
     source = Generator("heatmap", space=SplitSpace(sizes=((192, 128),)))
     full = source[0]
-    chosen = replace(source, profile=Profile(targets=("soft", "landmark_heatmap")))[0]
+    chosen = msgspec.structs.replace(
+        source, profile=Profile(targets=("soft", "landmark_heatmap"))
+    )[0]
     assert not chosen.instances
     np.testing.assert_allclose(
         chosen.maps["soft"], full.maps["visible_coverage"].sum(axis=0)

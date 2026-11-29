@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import msgspec
 import pytest
 
 from synth_plot import (
@@ -376,9 +377,6 @@ def test_config_cli_exports_effective_values(
 def test_spec_encoding_is_canonical() -> None:
     import subprocess
     import sys
-    from dataclasses import replace
-
-    import msgspec
 
     from synth_plot.spec import SampleSpec, canonical_bytes
 
@@ -406,7 +404,9 @@ def test_spec_encoding_is_canonical() -> None:
         msgspec.structs.replace(
             spec, appearance=msgspec.structs.replace(spec.appearance, dpi=float("nan"))
         ).encode()
-    altered = replace(spec.content.x_scale, linthresh=0.20000000000000004)
+    altered = msgspec.structs.replace(
+        spec.content.x_scale, linthresh=0.20000000000000004
+    )
     assert (
         msgspec.msgpack.decode(
             canonical_bytes(altered), type=type(altered)
@@ -440,7 +440,6 @@ def test_sample_cli_uses_resolved_spec(tmp_path: Path) -> None:
     from io import BytesIO
     from zipfile import ZipFile
 
-    import msgspec
     import numpy as np
     from PIL import Image
 
@@ -482,8 +481,6 @@ def test_sample_cli_uses_resolved_spec(tmp_path: Path) -> None:
 
 def test_spec_schema_matches_published_file() -> None:
     import json
-
-    import msgspec
 
     from synth_plot.spec import SPEC_SCHEMA_VERSION, SampleSpec
 
@@ -566,3 +563,27 @@ def test_curriculum_adds_indices_in_sample_order() -> None:
     assert first and set(first) < set(later)
     assert later == sorted(later)
     assert curriculum_indices(source, 40, max_level=5) == list(range(40))
+
+
+def test_generation_records_support_struct_updates_and_fresh_registries() -> None:
+    import pickle
+
+    first = SplitSpace()
+    second = SplitSpace()
+    adjusted = msgspec.structs.replace(first.drawing, dpi=83)
+    updated = msgspec.structs.replace(first, drawing=adjusted)
+    source = Generator("record-parity", space=updated)
+    restored = pickle.loads(pickle.dumps(source))
+    assert restored.spec(0).encode() == source.spec(0).encode()
+    assert first.drawing.dpi != adjusted.dpi
+    assert first.drawing.font_files is not second.drawing.font_files
+    assert hash(first) == hash(second)
+
+
+def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
+    from synth_plot import SampleSpec
+
+    original = Generator("refactor-parity").spec(0)
+    assert original.sample_id == "39489f528c184e9a27eb72d95a8dad2b7b9ef4d9"
+    packed = original.encode()
+    assert msgspec.msgpack.decode(packed, type=SampleSpec).encode() == packed

@@ -6,13 +6,13 @@ import atexit
 import os
 import sys
 from copy import copy
-from dataclasses import dataclass
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
 
+import msgspec
 import numpy as np
 
 from .defaults import resource
@@ -65,8 +65,7 @@ def renderer_versions() -> tuple[str, str]:
     return mpl.__version__, ft2font.__freetype_version__
 
 
-@dataclass
-class RenderResult:
+class RenderResult(msgspec.Struct):
     image: np.ndarray
     coordinates: Coordinates
     metadata: dict[str, JSON]

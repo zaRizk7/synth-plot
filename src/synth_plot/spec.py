@@ -201,8 +201,8 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         if self.schema_version in ("0.1", "0.2"):
             for field in ("quality", "scene_case", "rejections"):
                 del content[field]
-            del content["x_scale"]["power"]
-            del content["y_scale"]["power"]
+            content["x_scale"].pop("power", None)
+            content["y_scale"].pop("power", None)
             for curve in content["curves"]:
                 del curve["noise"]
                 del curve["uncertainty_upper"]

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
+import msgspec
 import numpy as np
 from numpy.typing import NDArray
 
@@ -46,15 +46,56 @@ STYLES = (
 )
 
 
-@dataclass(frozen=True)
-class AxisScale:
-    kind: Literal[
-        "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
-    ] = "linear"
-    knots: tuple[tuple[float, float], ...] = ()
-    # A signed logarithm above this linear threshold, with base 10.
-    linthresh: float = 0.2
-    power: float = 1.5
+_AXIS_DEFAULTS: dict[str, Any] = {
+    "kind": "linear",
+    "knots": (),
+    "linthresh": 0.2,
+    "power": 1.5,
+}
+
+
+class _AxisScaleMeta(msgspec.StructMeta):
+    def __call__(cls, *args: Any, **kwargs: Any) -> AxisScale:
+        # Direct construction wrote all fields in the original spec encoder.
+        for name in tuple(_AXIS_DEFAULTS)[len(args) :]:
+            kwargs.setdefault(name, _AXIS_DEFAULTS[name])
+        return cast(AxisScale, super().__call__(*args, **kwargs))
+
+
+class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
+    # Decoders leave absent fields unset to retain the archived encoding.
+    kind: Annotated[
+        Literal[
+            "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
+        ],
+        msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["kind"]}),
+    ] = cast(Any, msgspec.UNSET)
+    knots: Annotated[
+        tuple[tuple[float, float], ...],
+        msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["knots"]}),
+    ] = cast(Any, msgspec.UNSET)
+    linthresh: Annotated[
+        float, msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["linthresh"]})
+    ] = cast(Any, msgspec.UNSET)
+    power: Annotated[
+        float, msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["power"]})
+    ] = cast(Any, msgspec.UNSET)
+
+    def __getattribute__(self, name: str) -> Any:
+        value = super().__getattribute__(name)
+        return _AXIS_DEFAULTS[name] if value is msgspec.UNSET else value
+
+    def settings(self) -> dict[str, Any]:
+        """Return every effective value for config and annotation records."""
+        return {name: getattr(self, name) for name in _AXIS_DEFAULTS}
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, AxisScale):
+            return NotImplemented
+        return self.settings() == other.settings()
+
+    def __hash__(self) -> int:
+        return hash(tuple(self.settings().values()))
 
     def __post_init__(self) -> None:
         if self.kind not in (
@@ -152,8 +193,7 @@ class AxisScale:
 Tier = Literal["observable", "derived", "ambiguous", "privileged"]
 
 
-@dataclass(frozen=True)
-class Profile:
+class Profile(msgspec.Struct, frozen=True):
     points: bool = generation_default("profile", "points", bool)
     anatomy: bool = generation_default("profile", "anatomy", bool)
     mathematics: bool = generation_default("profile", "mathematics", bool)
@@ -178,8 +218,7 @@ class Profile:
             raise ValueError("affinity_steps must contain nonzero offsets")
 
 
-@dataclass(frozen=True)
-class Choice:
+class Choice(msgspec.Struct, frozen=True):
     """A weighted conditional or joint sampling choice."""
 
     probability: float = 1.0
@@ -187,8 +226,7 @@ class Choice:
     values: tuple[tuple[str, str], ...] = ()
 
 
-@dataclass(frozen=True)
-class Draw:
+class Draw(msgspec.Struct, frozen=True):
     name: str
     kind: Literal[
         "uniform",
@@ -201,11 +239,10 @@ class Draw:
     ]
     arguments: tuple[float | str, ...] = ()
     options: tuple[str, ...] = ()
-    when: dict[str, str] = field(default_factory=dict)
+    when: dict[str, str] = msgspec.field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class Holdout:
+class Holdout(msgspec.Struct, frozen=True):
     """Exclude or require scenes that match every specified criterion."""
 
     families: tuple[str, ...] = ()
@@ -232,8 +269,7 @@ LegendLocation = Literal[
 ]
 
 
-@dataclass(frozen=True)
-class Drawing:
+class Drawing(msgspec.Struct, frozen=True):
     """Settings for chart layout and paint. Widths and sizes use points."""
 
     dpi: float
@@ -271,7 +307,12 @@ class Drawing:
     annotation_rate: float
     annotation_position: tuple[float, float]
     annotation_text: str
-    font_files: dict[str, str] = field(default_factory=dict, hash=False)
+    font_files: dict[str, str] = msgspec.field(default_factory=dict)
+
+    def __hash__(self) -> int:
+        values = msgspec.structs.asdict(self)
+        del values["font_files"]
+        return hash(tuple(values.values()))
 
     def __post_init__(self) -> None:
         for key in ("font_size", "marker_size", "line_width"):
@@ -330,8 +371,7 @@ class Drawing:
             raise ValueError("annotation_position must be between zero and one")
 
 
-@dataclass(frozen=True)
-class QualityTier:
+class QualityTier(msgspec.Struct, frozen=True):
     name: Literal["low", "medium", "high"]
     weight: float
     long_side: tuple[int, int]
@@ -356,8 +396,7 @@ class QualityTier:
             raise ValueError("dpi must be positive")
 
 
-@dataclass(frozen=True)
-class Observation:
+class Observation(msgspec.Struct, frozen=True):
     shared_grid: bool
     noise_std: float
     heteroscedasticity: float
@@ -384,8 +423,7 @@ SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_pea
 Presentation = Literal["standard", "sparkline", "vertical_time"]
 
 
-@dataclass(frozen=True)
-class SplitSpace:
+class SplitSpace(msgspec.Struct, frozen=True):
     instances: tuple[int, int] = generation_default(
         "space", "instances", tuple[int, int]
     )
@@ -437,7 +475,9 @@ class SplitSpace:
     observation_domain: tuple[float, float] = generation_default(
         "space", "observation_domain", tuple[float, float]
     )
-    drawing: Drawing = generation_default("space", "drawing", Drawing)
+    drawing: Drawing = msgspec.field(
+        default_factory=lambda: generation_default("space", "drawing", Drawing)
+    )
     reverse_x: bool = generation_default("space", "reverse_x", bool)
     reverse_y: bool = generation_default("space", "reverse_y", bool)
     node_budget: int = generation_default("space", "node_budget", int)
@@ -550,7 +590,9 @@ def space_settings(
     space: SplitSpace, *, include_font_paths: bool = True
 ) -> dict[str, Any]:
     """Return settings without an empty registry or machine paths, as requested."""
-    values = asdict(space)
+    values: dict[str, Any] = msgspec.to_builtins(space)
+    values["x_scales"] = tuple(scale.settings() for scale in space.x_scales)
+    values["y_scales"] = tuple(scale.settings() for scale in space.y_scales)
     files = values["drawing"].pop("font_files")
     if files and include_font_paths:
         values["drawing"]["font_files"] = files
@@ -559,8 +601,7 @@ def space_settings(
     return values
 
 
-@dataclass
-class Instance:
+class Instance(msgspec.Struct):
     id: int
     observations_data: Points
     observations_image: Points
@@ -573,7 +614,7 @@ class Instance:
     ambiguous: NDArray[np.bool_]
     visibility: NDArray[np.float32]
     observation_count: int = 0
-    attributes: dict[str, JSON] = field(default_factory=dict)
+    attributes: dict[str, JSON] = msgspec.field(default_factory=dict)
 
     @property
     def occluded(self) -> NDArray[np.bool_]:
@@ -581,8 +622,7 @@ class Instance:
         return ~self.clipped & ~self.visible
 
 
-@dataclass(frozen=True)
-class Coordinates:
+class Coordinates(msgspec.Struct, frozen=True):
     """Pixel edge coordinates with image origin at the top left."""
 
     x: AxisScale
@@ -590,6 +630,13 @@ class Coordinates:
     scale: tuple[float, float]
     offset: tuple[float, float]
     plot_bounds: tuple[float, float, float, float] | None = None
+
+    def settings(self) -> dict[str, Any]:
+        """Return the full coordinate record used in stored annotations."""
+        fields: dict[str, Any] = msgspec.to_builtins(self)
+        fields["x"] = self.x.settings()
+        fields["y"] = self.y.settings()
+        return fields
 
     def to_plot_area(self, data: Points) -> Points:
         """Map data to the unit plot area. The first axis limits map to zero."""
@@ -622,8 +669,7 @@ class Coordinates:
         )
 
 
-@dataclass
-class Sample:
+class Sample(msgspec.Struct):
     image: NDArray[np.uint8]
     instances: list[Instance]
     maps: Mapping[str, Array]

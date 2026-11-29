@@ -9,7 +9,6 @@ import platform
 import sys
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict
 from importlib.metadata import version
 from io import BytesIO
 from multiprocessing import get_context
@@ -18,6 +17,7 @@ from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
+import msgspec
 import numpy as np
 from PIL import Image
 from PIL import __version__ as pillow_version
@@ -95,7 +95,7 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
                 "configuration": configuration,
                 "instances": records,
                 "maps": sorted(sample.maps),
-                "coordinates": asdict(sample.coordinates),
+                "coordinates": sample.coordinates.settings(),
                 "image_digest": hashlib.sha256(sample.image.tobytes()).hexdigest(),
             }
             with (
@@ -119,8 +119,6 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
 
 def write_sample_files(output: Path, spec: SampleSpec, sample: Sample) -> None:
     """Write a chart, targets, and specification to a new directory."""
-    import msgspec
-
     output.mkdir(parents=True)
     _write_bundle(output / "sample.zip", sample, spec.config_hash)
     (output / "spec.json").write_bytes(

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, replace
 from itertools import groupby
 
+import msgspec
 import numpy as np
 from numpy.random import Generator as Random
 
@@ -38,8 +38,7 @@ def digest(value: object) -> str:
     ).hexdigest()
 
 
-@dataclass(frozen=True)
-class SampleKey:
+class SampleKey(msgspec.Struct, frozen=True):
     seed: str
     split: str
     index: int
@@ -66,8 +65,7 @@ class SampleKey:
         return Random(np.random.PCG64DXSM(int(self.entropy(*path), 16)))
 
 
-@dataclass(frozen=True)
-class Expression:
+class Expression(msgspec.Struct, frozen=True):
     name: str
     parameters: tuple[float, ...] = ()
     children: tuple[Expression, ...] = ()
@@ -221,8 +219,7 @@ class Expression:
                 raise ValueError(f"Unknown expression {self.name!r}")
 
 
-@dataclass
-class Curve:
+class Curve(msgspec.Struct):
     expression: Expression
     sampling: str
     x: Points
@@ -266,8 +263,7 @@ class Curve:
         )
 
 
-@dataclass
-class Scene:
+class Scene(msgspec.Struct):
     style: str
     size: tuple[int, int]
     x_scale: AxisScale
@@ -622,7 +618,7 @@ def _prune(space: SplitSpace) -> SplitSpace:
             changes[field] = options
     if not changes:
         return space
-    return replace(
+    return msgspec.structs.replace(
         space,
         styles=changes.get("styles", space.styles),
         families=changes.get("families", space.families),

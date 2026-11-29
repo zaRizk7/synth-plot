@@ -8,7 +8,6 @@ import os
 import tomllib
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
 from functools import cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -49,8 +48,7 @@ def definition() -> ReleaseDefinition:
     return msgspec.convert(tomllib.loads(payload.read_text()), type=ReleaseDefinition)
 
 
-@dataclass(frozen=True)
-class Subset:
+class Subset(msgspec.Struct, frozen=True):
     name: str
     split: str
     count: int
@@ -60,7 +58,7 @@ class Subset:
     def for_index(self, index: int) -> Subset:
         """Choose two or three shift axes in the mixed namespace."""
         if self.name == "test/ood/mixed" and index % 2:
-            return replace(self, axes=self.axes[:-1])
+            return msgspec.structs.replace(self, axes=self.axes[:-1])
         return self
 
     def metadata(self) -> dict[str, JSON]:
@@ -408,7 +406,7 @@ def _record_sample(source: Generator, index: int) -> ManifestSample:
         spec, profile=source.profile, font_assets=source.space.drawing.font_files
     )
     array_digest = hashlib.sha256(
-        canonical_bytes([sample.metadata, asdict(sample.coordinates)])
+        canonical_bytes([sample.metadata, sample.coordinates.settings()])
     )
     for name, array in sorted(sample.maps.items()):
         array_digest.update(canonical_bytes((name, array.shape, array.dtype.str)))

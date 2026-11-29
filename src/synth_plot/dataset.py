@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, overload
+
+import msgspec
 
 from .font_assets import FontRegistry, identify_font
 from .model import Profile, Sample, SplitSpace, space_settings
@@ -21,11 +22,10 @@ SCHEMA = ARCHIVE_SCHEMA
 T = TypeVar("T")
 
 
-@dataclass(frozen=True)
-class Generator:
+class Generator(msgspec.Struct, frozen=True, dict=True):
     seed: str
     split: str = "train"
-    space: SplitSpace = SplitSpace()
+    space: SplitSpace = msgspec.field(default_factory=SplitSpace)
     profile: Profile = Profile()
     subset: str | None = None
 
@@ -81,7 +81,7 @@ class Generator:
 
     def settings(self) -> dict[str, Any]:
         """Return archive settings with custom font digests in place of paths."""
-        settings = asdict(self)
+        settings: dict[str, Any] = msgspec.to_builtins(self)
         space = space_settings(self.space, include_font_paths=False)
         registry = self.space.drawing.font_files
         if registry:

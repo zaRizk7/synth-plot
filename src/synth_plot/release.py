@@ -7,7 +7,6 @@ import shutil
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import replace
 from http.client import HTTPSConnection
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
@@ -267,7 +266,7 @@ def rebuild(
 ) -> bool:
     """Regenerate manifest rows and record whether they match the rebuild key."""
     key = msgspec.json.decode(key_file.read_bytes(), type=ReleaseKey)
-    config = replace(config, seed=key.root_seed)
+    config = msgspec.structs.replace(config, seed=key.root_seed)
     expected: Manifest | None = (
         verify_manifest(reference) if reference is not None else None
     )
