@@ -10,7 +10,7 @@ from itertools import groupby
 import numpy as np
 from numpy.random import Generator as Random
 
-from .model import JSON, AxisScale, Holdout, Points, SplitSpace
+from .model import JSON, AxisScale, Holdout, Points, QualityTier, SplitSpace
 
 # Ordered parameter names and uniform bounds for the expression schema.
 PARAMETERS = {
@@ -23,6 +23,10 @@ PARAMETERS = {
     "peak": (("width_factor", 0.7, 3.5), ("center", 0.2, 0.8)),
     "stochastic": tuple((f"phase_{index}", 0, 2 * np.pi) for index in range(1, 9)),
     "chaotic": (("rate", 3.85, 3.99), ("initial_state", 0.2, 0.8)),
+    "damped": (("frequency", 1.0, 5.0), ("decay", 0.3, 3.0)),
+    "sawtooth": (("frequency", 1.0, 4.0),),
+    "reciprocal": (("pole", 1.05, 1.5),),
+    "growth": (("rate", 0.5, 3.5), ("midpoint", 0.2, 0.8)),
 }
 
 
@@ -89,6 +93,64 @@ class Expression:
             "children": [child.metadata() for child in self.children],
         }
 
+    def derivative(self, x: Points) -> Points:
+        """Evaluate an analytic derivative where available."""
+        if self.name == "linear":
+            return np.full_like(x, 2 * self.parameters[0])
+        if self.name == "quadratic":
+            amplitude, center = self.parameters
+            return 8 * amplitude * (x - center)
+        return (self.evaluate(x + 1e-5) - self.evaluate(x - 1e-5)) / 2e-5
+
+    def analysis(self) -> dict[str, JSON]:
+        """Estimate roots and extrema on the normalized interval [0, 1]."""
+        grid = np.linspace(0, 1, 1025)
+        branches: list[Points] = []
+        values = self.evaluate(grid, branches)
+        derivative = self.derivative(grid)
+        regular = np.ones(len(grid) - 1, dtype=bool)
+        for branch in branches:
+            regular &= np.diff(branch) == 0
+        results: dict[str, JSON] = {
+            "derivative_method": "analytic"
+            if self.name in ("linear", "quadratic")
+            else "central_difference",
+            "discontinuities": grid[1:][~regular].tolist(),
+            "asymptotes": [self.parameters[0]] if self.name == "reciprocal" else [],
+            "domain": [0.0, 1.0],
+            "infix": self.notation(),
+            "latex": self.notation(latex=True),
+        }
+        for name, samples in (("roots", values), ("extrema", derivative)):
+            first, second = samples[:-1], samples[1:]
+            changes = regular & (first * second < 0)
+            roots = grid[:-1][changes] - first[changes] * np.diff(grid)[changes] / (
+                second[changes] - first[changes]
+            )
+            exact = grid[1:-1][
+                (samples[1:-1] == 0)
+                & (samples[:-2] * samples[2:] < 0)
+                & regular[:-1]
+                & regular[1:]
+            ]
+            results[name] = np.sort(np.concatenate((roots, exact))).tolist()
+        return results
+
+    def notation(self, *, latex: bool = False) -> str:
+        """Return an expression with explicit family names and parameters."""
+        if self.children:
+            first, second = (child.notation(latex=latex) for child in self.children)
+            if self.name == "compose":
+                symbol = r"\circ" if latex else "∘"
+            elif self.name == "product":
+                symbol = r"\cdot" if latex else "*"
+            else:
+                return f"({first} + {second}) / 2"
+            return f"({first} {symbol} {second})"
+        params = ", ".join(format(value, ".6g") for value in self.parameters)
+        name = rf"\operatorname{{{self.name}}}" if latex else self.name
+        return f"{name}(x, {params})"
+
     def evaluate(self, x: Points, branches: list[Points] | None = None) -> Points:
         if self.children:
             left, right = self.children
@@ -131,6 +193,18 @@ class Expression:
                     )
                     / 1.8
                 )
+            case "damped":
+                return np.exp(-p[1] * x) * np.sin(2 * np.pi * p[0] * x)
+            case "sawtooth":
+                cycles = p[0] * x
+                phase = np.floor(cycles)
+                if branches is not None:
+                    branches.append(phase)
+                return 2 * (cycles - phase) - 1
+            case "reciprocal":
+                return 0.2 / (x - p[0])
+            case "growth":
+                return 1 / (1 + np.exp(-5 * p[0] * (x - p[1])))
             case "chaotic":
                 states = [p[1]]
                 for _ in range(63):
@@ -154,6 +228,13 @@ class Curve:
     errorbar: bool
     band: bool
     domain: tuple[float, float]
+    noise: Points | None = None
+    uncertainty_upper: float | None = None
+
+    def values(self) -> Points:
+        """Return the values supplied to the plotted observations."""
+        values = self.evaluate(self.x)
+        return values if self.noise is None else values + self.noise
 
     def normalize(self, x: Points, delta: float = 0.0) -> Points:
         low, high = self.domain
@@ -168,7 +249,7 @@ class Curve:
         return digest(self.expression.metadata())
 
     def geometry(self) -> str:
-        observations = np.round(np.column_stack((self.x, self.evaluate(self.x))), 12)
+        observations = np.round(np.column_stack((self.x, self.values())), 12)
         edges = ~self.breaks & self.observed[:-1] & self.observed[1:]
         return digest(
             [
@@ -188,6 +269,12 @@ class Scene:
     complexity: int
     provenance: str
     geometry: str
+    quality: QualityTier | None = None
+    rejections: tuple[tuple[str, int], ...] = ()
+
+
+class SampleRejection(ValueError):
+    """A sampled candidate violates a generation constraint."""
 
 
 def _expression(
@@ -217,7 +304,11 @@ def _expression(
 def _observations(
     rng: Random, count: int, sampling: str, expression: Expression
 ) -> Points:
-    if sampling == "irregular":
+    if sampling == "jittered":
+        interior = (np.arange(1, count - 1) + rng.uniform(-0.45, 0.45, count - 2)) / (
+            count - 1
+        )
+    elif sampling == "irregular":
         interior = rng.uniform(0, 1, count - 2)
     elif sampling == "clustered":
         centers = rng.uniform(0.1, 0.9, 3)
@@ -352,6 +443,9 @@ def _sample_curve(
     selectors: dict[str, str],
     y_scale: AxisScale,
     source: Curve | None,
+    *,
+    series: int,
+    grid: tuple[Points, str] | None = None,
 ) -> Curve:
     depth = int(
         selectors.get(
@@ -367,6 +461,13 @@ def _sample_curve(
         selectors.get("family"),
         selectors.get("operator"),
     )
+    case = space.scene_case
+    if case == "crossing":
+        expression = Expression("linear", (1.0,))
+    if case in ("narrow_peak", "aliased_peak"):
+        expression = Expression("peak", (0.35, 0.5))
+    if len(expression.nodes()) > space.node_budget and source is None:
+        raise SampleRejection("node budget")
     mode = selectors.get("sampling") or str(
         key.rng(*path, "sampling").choice(space.sampling)
     )
@@ -379,6 +480,11 @@ def _sample_curve(
         )
     )
     u = _observations(key.rng(*path, "grid"), length, mode, expression)
+    if case == "aliased_peak":
+        u = np.linspace(0, 1, length + length % 2)
+        length = len(u)
+    if case == "narrow_peak" and length > 2:
+        u[np.argmin(np.abs(u[1:-1] - 0.5)) + 1] = 0.5
     low, high = space.observation_domain
     amplitude, offset = (
         float(key.rng(*path, "amplitude").uniform(0.35, 1.35)),
@@ -394,21 +500,40 @@ def _sample_curve(
         x = source.x.copy()
         length = len(x)
     else:
-        x = low + (high - low) * u
+        x = np.geomspace(low, high, length) if mode == "log" else low + (high - low) * u
+    if grid is not None:
+        x, mode = grid
+        length = len(x)
+    if case == "crossing":
+        amplitude, offset = (1.0 if series % 2 == 0 else -1.0), 0.0
     u = (x - low) / (high - low)
     branches: list[Points] = []
     response = expression.evaluate(u, branches)
-    if y_scale.kind == "exponential":
+    if not np.all(np.isfinite(response)):
+        raise SampleRejection("non-finite response")
+    if y_scale.kind == "logit":
+        amplitude = float(
+            np.copysign(
+                min(abs(amplitude), 0.41 / max(1, float(np.max(np.abs(response))))),
+                amplitude,
+            )
+        )
+        offset = 0.5
+    elif y_scale.kind == "exponential":
         # Keep exp(y) finite and keep enough precision for its pixel-to-data inverse.
         amplitude = min(amplitude, 6 / max(1, float(np.max(np.abs(response)))))
         offset = float(np.clip(offset, -2, 2))
     elif y_scale.kind == "log":
         amplitude = min(amplitude, 1e5 / max(1, float(np.max(np.abs(response)))))
-        offset = max(offset, 0.08 - float(amplitude * response.min()))
+        offset = max(offset, 0.08 - float(np.min(amplitude * response)))
     breaks = np.zeros(length - 1, dtype=bool)
     for branch in branches:
         breaks |= np.diff(branch) != 0
-    observed = key.rng(*path, "observed").random(length) >= space.missing_rate
+    opts = space.observation
+    latent = offset + amplitude * response
+    normalized = np.abs(response) / max(1, float(np.max(np.abs(response))))
+    rate = np.clip(space.missing_rate * (1 + opts.dropout_bias * normalized), 0, 1)
+    observed = key.rng(*path, "observed").random(length) >= rate
     observed[[0, -1]] = True
     gap = None
     if key.rng(*path, "has-gap").random() < space.missing_rate:
@@ -416,6 +541,23 @@ def _sample_curve(
         gap = (start, start + float(key.rng(*path, "gap-length").uniform(0.04, 0.15)))
         observed &= (u < gap[0]) | (u > gap[1])
         breaks |= (u[:-1] < gap[1]) & (u[1:] > gap[0])
+    noise = None
+    if opts.noise_std or opts.outlier_rate:
+        noise = key.rng(*path, "observation-noise").normal(
+            0, opts.noise_std * (1 + opts.heteroscedasticity * normalized), length
+        )
+        if opts.outlier_rate:
+            outliers = key.rng(*path, "outliers").random(length) < opts.outlier_rate
+            noise[outliers] += opts.outlier_scale * key.rng(
+                *path, "outlier-values"
+            ).standard_t(3, int(outliers.sum()))
+        if y_scale.kind == "log":
+            noise = np.maximum(noise, 1e-6 - latent)
+        if y_scale.kind == "logit":
+            noise = np.clip(latent + noise, 1e-5, 1 - 1e-5) - latent
+        if not np.all(np.isfinite(noise)):
+            raise SampleRejection("non-finite observation noise")
+    uncertainty = float(key.rng(*path, "uncertainty").uniform(0.015, 0.09))
     return Curve(
         expression,
         mode,
@@ -425,18 +567,51 @@ def _sample_curve(
         observed,
         breaks,
         gap,
-        float(key.rng(*path, "uncertainty").uniform(0.015, 0.09)),
+        uncertainty,
         key.rng(*path, "errorbar").random() < space.errorbar_rate,
         key.rng(*path, "band").random() < space.band_rate,
         space.observation_domain,
+        noise,
+        uncertainty * opts.uncertainty_asymmetry
+        if opts.uncertainty_asymmetry != 1
+        else None,
     )
 
 
 def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
+    rejected: dict[str, int] = {}
+    quality = None
+    quality_size: tuple[int, int] | None = None
+    if space.quality and space.sizes == SplitSpace().sizes:
+        weights = np.asarray([tier.weight for tier in space.quality])
+        weights /= weights.max()
+        quality = space.quality[
+            int(
+                key.rng("quality", "tier").choice(
+                    len(weights), p=weights / weights.sum()
+                )
+            )
+        ]
+        max_side = quality.long_side[1]
+        wide, high = space.aspect_ratios[
+            int(key.rng("quality", "aspect").integers(len(space.aspect_ratios)))
+        ]
+        if quality.name == "high":
+            max_side = min(max_side, 1080 * max(wide, high) // min(wide, high))
+        extent = int(
+            key.rng("quality", "pixels").integers(
+                quality.long_side[0], max(quality.long_side[0], max_side) + 1
+            )
+        )
+        other = round(extent * min(wide, high) / max(wide, high))
+        quality_size = (extent, other) if wide >= high else (other, extent)
     for attempt in range(space.attempts):
         path = (
             ("scene", attempt)
-            if space.require or space.exclude or space.provenance
+            if space.require
+            or space.exclude
+            or space.provenance
+            or space.node_budget < 511
             else ("scene",)
         )
         selectors = _selectors(key, path, space)
@@ -447,7 +622,8 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
                 for size in space.sizes
                 if f"{size[0]}x{size[1]}" == selectors.get("size")
             ),
-            space.sizes[int(key.rng(*path, "size").integers(len(space.sizes)))],
+            quality_size
+            or space.sizes[int(key.rng(*path, "size").integers(len(space.sizes)))],
         )
         x_scales = [s for s in space.x_scales if s.kind == selectors["x_scale"]]
         y_scales = [s for s in space.y_scales if s.kind == selectors["y_scale"]]
@@ -466,6 +642,8 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
                 ),
             )
         )
+        if space.scene_case in ("crossing", "overlap"):
+            count = max(2, count)
         for index in range(count):
             curve_path = (*path, "curve", index)
             source = (
@@ -473,19 +651,41 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
                     int(key.rng(*curve_path, "overlap-source").integers(len(curves)))
                 ]
                 if curves
-                and key.rng(*curve_path, "overlap").random() < space.overlap_rate
+                and space.scene_case not in ("crossing", "narrow_peak", "aliased_peak")
+                and (
+                    space.scene_case == "overlap"
+                    or key.rng(*curve_path, "overlap").random() < space.overlap_rate
+                )
                 else None
             )
             for retry in range(space.attempts):
-                draw_path = (
-                    (*curve_path, retry) if space.provenance is not None else curve_path
-                )
-                curve = _sample_curve(key, draw_path, space, selectors, y_scale, source)
+                retryable = space.provenance is not None or space.node_budget < 511
+                draw_path = (*curve_path, retry) if retryable else curve_path
+                try:
+                    curve = _sample_curve(
+                        key,
+                        draw_path,
+                        space,
+                        selectors,
+                        y_scale,
+                        source,
+                        series=index,
+                        grid=(curves[0].x, curves[0].sampling)
+                        if curves and space.observation.shared_grid
+                        else None,
+                    )
+                except SampleRejection as exc:
+                    reason = str(exc)
+                    rejected[reason] = rejected.get(reason, 0) + 1
+                    if not retryable:
+                        raise
+                    continue
                 if space.provenance is None:
                     break
                 lower, upper, buckets = space.provenance
                 if lower <= int(curve.provenance(), 16) % buckets < upper:
                     break
+                rejected["provenance"] = rejected.get("provenance", 0) + 1
             else:
                 break
             curves.append(curve)
@@ -493,11 +693,15 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
             continue
         scene = build_scene(style, size, x_scale, y_scale, curves)
         if any(_match(rule, scene) for rule in space.exclude):
+            rejected["excluded rule"] = rejected.get("excluded rule", 0) + 1
             continue
         if all(_match(rule, scene) for rule in space.require):
+            scene.quality = quality if size == quality_size else None
+            scene.rejections = tuple(sorted(rejected.items()))
             return scene
+        rejected["required rule"] = rejected.get("required rule", 0) + 1
     raise ValueError(
-        f"Could not sample {key.split}[{key.index}] in {space.attempts} attempts"
+        f"Could not sample {key.split}[{key.index}] in {space.attempts} attempts: {rejected}"
     )
 
 

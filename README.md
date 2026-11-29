@@ -174,6 +174,19 @@ Run `synth-plot sample --split train --index 7 --out output` to write
 `spec.json` and a `sample.zip` bundle with the image and selected targets.
 Run `synth-plot schema` to print the current specification schema.
 
+### Observation and quality settings
+
+The default quality mix uses 30% low, 50% medium, and 20% high quality.
+Each tier has its own size, resolution, and image effects. Set explicit
+`space.sizes` to generate only charts with those dimensions.
+Set `space.observation.shared_grid` to reuse the first series grid.
+Use the `log` grid for positive domains and `jittered` for small
+changes to regular spacing. Optional noise and outlier settings change the
+plotted values. The latent values stay in the mathematics targets.
+Use `scene_case` to generate a crossing, overlap, or narrow peak.
+Difficulty records tree size, normalized path length, and the count of
+visible chart elements. Levels use a frozen prefix of training specs.
+
 ## Sample geometry and targets
 
 The render pipeline uses Matplotlib's Anti-Grain Geometry (Agg) renderer.
@@ -264,10 +277,11 @@ The aggregate `verification` job fails if either the core or the PyTorch job
 fails. Set this job as a required check in the repository rules to block
 merges on the host.
 
-Run a bounded benchmark on the default configuration.
+Run a bounded benchmark on the fixed-size configuration. Set
+`space.quality=[]` to run the same chart sizes each time.
 
 ```sh
-uv run --locked synth-plot benchmark --seed acceptance --count 12 \
+uv run --locked synth-plot benchmark --seed acceptance --count 12 --set 'space.quality=[]' \
   --max-median-seconds 0.5 --max-traced-bytes 67108864
 ```
 

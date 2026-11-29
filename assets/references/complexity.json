@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "semantics_version": "0.3",
+  "seed": "difficulty-reference-v1",
+  "split": "train",
+  "count": 256,
+  "config_hash": "c4125da95f90c6eb0ba8f262ae5c7b3529ddfb7c",
+  "prefix_hash": "1f3714f966225b2eedb9b832ebcebe55e057626b",
+  "cutoffs": [
+    9.29814301701113,
+    15.649652996995794,
+    19.876147042988954,
+    26.341280724538347
+  ]
+}

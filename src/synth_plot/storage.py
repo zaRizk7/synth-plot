@@ -17,14 +17,13 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
-import matplotlib
 import numpy as np
-from matplotlib import ft2font
 from PIL import Image
 from PIL import __version__ as pillow_version
 
 from .dataset import SCHEMA, Generator
 from .model import AxisScale, Coordinates, Instance, Sample
+from .render import renderer_versions
 from .sampling import digest
 from .spec import SEMANTICS_VERSION, SampleSpec
 
@@ -45,10 +44,10 @@ RENDERER = [
     platform.python_version(),
     platform.system(),
     platform.machine(),
-    matplotlib.__version__,
+    renderer_versions()[0],
     np.__version__,
     pillow_version,
-    ft2font.__freetype_version__,
+    renderer_versions()[1],
 ]
 
 

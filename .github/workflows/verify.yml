@@ -22,7 +22,7 @@ jobs:
       - run: uv run --locked bandit -q -r src
       - run: uv export --locked --no-emit-project --format requirements-txt -o "${RUNNER_TEMP}/requirements.txt"
       - run: uv run --locked pip-audit --strict --require-hashes --disable-pip -r "${RUNNER_TEMP}/requirements.txt"
-      - run: uv run --locked synth-plot benchmark --seed acceptance --count 12 --max-median-seconds 0.5 --max-traced-bytes 67108864
+      - run: uv run --locked synth-plot benchmark --seed acceptance --count 12 --set 'space.quality=[]' --max-median-seconds 0.5 --max-traced-bytes 67108864
       - run: uv build --no-sources
 
   pytorch:

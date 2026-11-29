@@ -17,9 +17,10 @@ from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_
 if TYPE_CHECKING:
     from .config import Config
 
-SPEC_SCHEMA_VERSION = "0.2"
-SEMANTICS_VERSION = "0.2"
+SPEC_SCHEMA_VERSION = "0.3"
+SEMANTICS_VERSION = "0.3"
 ARCHIVE_SCHEMA = 1
+_SUPPORTED_VERSIONS = {"0.1": "0.1", "0.2": "0.2", SPEC_SCHEMA_VERSION: SEMANTICS_VERSION}
 
 
 class Theme(msgspec.Struct, frozen=True):
@@ -50,6 +51,8 @@ class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     errorbar: bool
     band: bool
     domain: tuple[float, float]
+    noise: tuple[float, ...] | None = None
+    uncertainty_upper: float | None = None
 
     def build(self) -> Curve:
         """Build the arrays required by the chart and targets."""
@@ -66,6 +69,8 @@ class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             self.errorbar,
             self.band,
             self.domain,
+            None if self.noise is None else np.asarray(self.noise),
+            self.uncertainty_upper,
         )
 
 
@@ -76,6 +81,9 @@ class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     curves: tuple[CurveSpec, ...]
     reverse_x: bool = False
     reverse_y: bool = False
+    quality: Literal["low", "medium", "high"] | None = None
+    scene_case: str = "random"
+    rejections: tuple[tuple[str, int], ...] = ()
 
 
 class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -138,15 +146,24 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     effects: Effects
     sample_step: float
     chart_type: Literal["line"] = "line"
-    schema_version: Literal["0.1", "0.2"] = SPEC_SCHEMA_VERSION
+    schema_version: Literal["0.1", "0.2", "0.3"] = SPEC_SCHEMA_VERSION
     semantics_version: str = SEMANTICS_VERSION
 
     def encode(self) -> bytes:
         """Return deterministic MessagePack with finite floating-point values."""
-        if self.schema_version == "0.1":
+        if self.schema_version in ("0.1", "0.2"):
             legacy = msgspec.to_builtins(self)
-            del legacy["content"]["reverse_x"]
-            del legacy["content"]["reverse_y"]
+            content = legacy["content"]
+            for field in ("quality", "scene_case", "rejections"):
+                del content[field]
+            del content["x_scale"]["power"]
+            del content["y_scale"]["power"]
+            for curve in content["curves"]:
+                del curve["noise"]
+                del curve["uncertainty_upper"]
+            if self.schema_version == "0.1":
+                del content["reverse_x"]
+                del content["reverse_y"]
             return canonical_bytes(legacy)
         return canonical_bytes(self)
 
@@ -198,13 +215,40 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
                 curve.errorbar,
                 curve.band,
                 curve.domain,
+                None if curve.noise is None else tuple(curve.noise.tolist()),
+                curve.uncertainty_upper,
             )
             for curve in scene.curves
         ),
         space.reverse_x,
         space.reverse_y,
+        scene.quality.name if scene.quality is not None else None,
+        space.scene_case,
+        scene.rejections,
     )
     drawing = space.drawing
+    quality = scene.quality
+    defaults = SplitSpace()
+    dpi = (
+        float(key.rng("quality", "dpi").uniform(*quality.dpi))
+        if quality is not None and drawing.dpi == defaults.drawing.dpi
+        else drawing.dpi
+    )
+    blur_range = (
+        quality.blur
+        if quality is not None and space.blur == defaults.blur
+        else space.blur
+    )
+    noise_range = (
+        quality.noise
+        if quality is not None and space.noise == defaults.noise
+        else space.noise
+    )
+    jpeg_range = (
+        quality.jpeg
+        if quality is not None and space.jpeg_quality == defaults.jpeg_quality
+        else space.jpeg_quality
+    )
     theme = THEMES[scene.style]
     left = float(key.rng("layout", "left").uniform(*drawing.left_margin))
     bottom = float(key.rng("layout", "bottom").uniform(*drawing.bottom_margin))
@@ -236,7 +280,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         )
     appearance = Appearance(
         style=scene.style,
-        dpi=drawing.dpi,
+        dpi=dpi,
         axes=(left, bottom, drawing.right_edge - left, drawing.top_edge - bottom),
         background=theme.background,
         panel=theme.panel,
@@ -288,16 +332,12 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         else None,
     )
     effects = Effects(
-        float(key.rng("effects", "blur").uniform(*space.blur)),
-        float(key.rng("effects", "noise").uniform(*space.noise)),
+        float(key.rng("effects", "blur").uniform(*blur_range)),
+        float(key.rng("effects", "noise").uniform(*noise_range)),
         key.entropy("effects", "noise-array"),
         None
-        if space.jpeg_quality is None
-        else int(
-            key.rng("effects", "jpeg").integers(
-                space.jpeg_quality[0], space.jpeg_quality[1] + 1
-            )
-        ),
+        if jpeg_range is None
+        else int(key.rng("effects", "jpeg").integers(jpeg_range[0], jpeg_range[1] + 1)),
     )
     return SampleSpec(
         key.split,
@@ -329,13 +369,11 @@ def resolve_sample(
 
 def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
     """Build a chart and requested targets from a resolved specification."""
+    from .complexity import difficulty
     from .fields import derive_targets, select_fields
     from .render import render
 
-    if (spec.schema_version, spec.semantics_version) not in (
-        ("0.1", "0.1"),
-        (SPEC_SCHEMA_VERSION, SEMANTICS_VERSION),
-    ):
+    if _SUPPORTED_VERSIONS.get(spec.schema_version) != spec.semantics_version:
         raise ValueError(
             f"Unsupported sample specification versions {spec.schema_version}/{spec.semantics_version}"
         )
@@ -396,4 +434,10 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
             },
         }
     )
+    if spec.semantics_version >= "0.3":
+        metadata["difficulty"] = difficulty(spec)
+        metadata["quality"] = content.quality
+        metadata["scene_case"] = content.scene_case
+        metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
+        metadata["rejections"] = dict(content.rejections)
     return Sample(rendered.image, instances, maps, metadata, rendered.coordinates)

@@ -498,6 +498,14 @@ def derive_targets(
                 "mathematics" in requested,
                 render.strokes[index],
             )
+            if spec.semantics_version >= "0.3" and "mathematics" in requested:
+                attributes["expression_analysis"] = curve.expression.analysis()
+                if curve.noise is not None:
+                    attributes["latent_values"] = curve.evaluate(curve.x).tolist()
+                if curve.uncertainty_upper is not None and (
+                    curve.band or curve.errorbar
+                ):
+                    attributes["uncertainty_upper"] = curve.uncertainty_upper
             if spec.semantics_version > "0.1":
                 gap = np.zeros(curve.breaks.shape, dtype=bool)
                 if curve.gap is not None:

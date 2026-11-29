@@ -531,3 +531,134 @@ def test_anatomy_records_drawn_uncertainty_artists() -> None:
     )
     band = by_kind["band_edge"]
     assert isinstance(band, list) and len(band) >= 1
+
+
+@pytest.mark.parametrize("kind", ["logit", "power"])
+def test_new_axis_scales_roundtrip(kind: str) -> None:
+    from synth_plot.config import load_config
+
+    generator = load_config(
+        settings=(
+            f'space.x_scales=[{{kind="{kind}"}}]',
+            f'space.y_scales=[{{kind="{kind}"}}]',
+            "space.observation_domain=[0.05,0.95]",
+            "space.sizes=[[192,128]]",
+        )
+    ).generator(seed="axis-extension")
+    sample = generator[0]
+    for item in sample.instances:
+        np.testing.assert_allclose(
+            sample.to_data(item.path_image), item.path_data, atol=1e-9
+        )
+        np.testing.assert_allclose(
+            sample.to_image(item.path_data), item.path_image, atol=1e-6
+        )
+
+
+def test_expression_analysis_reports_known_extrema_and_roots() -> None:
+    from synth_plot.sampling import Expression
+
+    expression = Expression("quadratic", (1.0, 0.4))
+    np.testing.assert_allclose(expression.derivative(np.array([0.4, 0.9])), [0, 4])
+    analysis = expression.analysis()
+    np.testing.assert_allclose(
+        np.asarray(analysis["extrema"], dtype=float), [0.4], atol=1e-3
+    )
+    np.testing.assert_allclose(
+        np.asarray(analysis["roots"], dtype=float),
+        [0.4 - np.sqrt(0.1), 0.4 + np.sqrt(0.1)],
+        atol=1e-3,
+    )
+    assert Expression("reciprocal", (1.2,)).analysis()["asymptotes"] == [1.2]
+
+
+@pytest.mark.parametrize("case", ["crossing", "overlap", "narrow_peak"])
+def test_constructed_geometry_has_requested_relation(case: str) -> None:
+    from synth_plot.config import load_config
+
+    source = load_config(
+        settings=(
+            f"space.scene_case={case}",
+            "space.sizes=[[256,192]]",
+            "space.instances=[2,2]",
+            "space.sampling=['regular']",
+            "space.missing_rate=0",
+            "space.clip_rate=0",
+            "space.overlap_rate=0",
+            "space.y_scales=[{kind='linear'}]",
+            "space.x_scales=[{kind='linear'}]",
+        )
+    ).generator(seed="constructed")
+    sample = source[0]
+    assert sample.metadata["font_asset"] in (
+        "DejaVuSans.ttf",
+        "DejaVuSerif.ttf",
+        "DejaVuSansMono.ttf",
+    )
+    if case == "narrow_peak":
+        for item in sample.instances:
+            values = item.observations_data
+            peak = values[np.argmax(values[:, 1])]
+            assert peak[0] == pytest.approx(0.55)
+            assert np.max(np.diff(values[:, 1])) > 0.1
+    else:
+        relations = sample.metadata["relationships"]
+        assert isinstance(relations, list)
+        kinds = {
+            str(relation["kind"])
+            for relation in relations
+            if isinstance(relation, dict)
+        }
+        assert ("crosses" if case == "crossing" else "coincident_segment") in kinds
+
+
+def test_complexity_uses_versioned_training_calibration() -> None:
+    sample = Generator("complexity", space=SplitSpace(sizes=((192, 128),)))[0]
+    difficulty = sample.metadata["difficulty"]
+    assert isinstance(difficulty, dict)
+    assert difficulty["calibration"] == 1
+    assert difficulty["level"] in range(1, 6)
+    assert all(
+        isinstance(difficulty[key], (float, int))
+        for key in ("mathematical", "geometric", "visual")
+    )
+
+
+def test_aliased_peak_records_missing_sample_peak() -> None:
+    from synth_plot.config import load_config
+
+    source = load_config(
+        settings=(
+            "space.scene_case=aliased_peak",
+            "space.sizes=[[192,128]]",
+            "space.observations=[6,6]",
+            "space.instances=[1,1]",
+            "space.missing_rate=0",
+            "space.y_scales=[{kind='linear'}]",
+        )
+    ).generator(seed="alias")
+    spec = source.spec(0)
+    curve = spec.content.curves[0].build()
+    assert np.max(curve.values()) < curve.evaluate(np.array([0.55]))[0] - 0.1
+    assert source[0].metadata["intentional_aliasing"] is True
+
+
+def test_agg_import_uses_private_config_directory(tmp_path: object) -> None:
+    import subprocess
+    import sys
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os,sys; os.environ['MPLCONFIGDIR']=sys.argv[1]; import synth_plot;"
+            "import matplotlib; assert matplotlib.get_configdir()!=sys.argv[1];"
+            "assert os.environ['MPLCONFIGDIR']==sys.argv[1];"
+            "from matplotlib import font_manager as fm;"
+            "from pathlib import Path;"
+            "assert all(Path(entry.fname).is_relative_to(matplotlib.get_data_path()) "
+            "for entry in fm.fontManager.ttflist)",
+            str(tmp_path),
+        ],
+        check=True,
+    )

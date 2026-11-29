@@ -16,6 +16,7 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 | Configuration, defaults, and validation | `config.py`, `configs/default/generation.toml`, `model.py`, `tests/test_splits.py` |
 | Resolved specs, canonical encoding, and replay | `spec.py`, `tests/test_splits.py` |
 | Seeds, expression trees, observations, and holdouts | `sampling.py`, `tests/test_splits.py` |
+| Difficulty measures and training calibration | `complexity.py`, `tools/calibrate.py` |
 | Native drawing, transforms, clipping, and artist layers | `render.py`, `tests/test_geometry.py` |
 | Path resampling, landmarks, crossings, and masks | `fields.py`, `tests/test_geometry.py` |
 | Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `tests/test_acceptance.py` |

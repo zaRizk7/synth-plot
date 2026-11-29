@@ -10,7 +10,16 @@ import msgspec
 
 from .dataset import Generator
 from .defaults import GENERATION_DEFAULTS
-from .model import AxisScale, Choice, Drawing, Holdout, Profile, SplitSpace
+from .model import (
+    AxisScale,
+    Choice,
+    Drawing,
+    Holdout,
+    Observation,
+    Profile,
+    QualityTier,
+    SplitSpace,
+)
 
 type Table = dict[str, object]
 
@@ -88,6 +97,7 @@ def decode_space(table: Table, path: str) -> SplitSpace:
         ("choices", Choice),
         ("require", Holdout),
         ("exclude", Holdout),
+        ("quality", QualityTier),
     ):
         if key not in values:
             continue
@@ -98,14 +108,14 @@ def decode_space(table: Table, path: str) -> SplitSpace:
             decode_record(record, item, f"{path}.{key}[{index}]")
             for index, item in enumerate(items)
         ]
-    if "drawing" in values:
-        drawing = values["drawing"]
-        if not isinstance(drawing, dict):
-            raise ValueError(f"{path}.drawing must be a table")
-        values["drawing"] = decode_record(
-            Drawing,
-            GENERATION_DEFAULTS["space"]["drawing"] | drawing,
-            f"{path}.drawing",
+    for key, record in (("drawing", Drawing), ("observation", Observation)):
+        if key not in values:
+            continue
+        options = values[key]
+        if not isinstance(options, dict):
+            raise ValueError(f"{path}.{key} must be a table")
+        values[key] = decode_record(
+            record, GENERATION_DEFAULTS["space"][key] | options, f"{path}.{key}"
         )
     return decode_record(SplitSpace, values, path)
 

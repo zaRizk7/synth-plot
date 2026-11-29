@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,9 +24,13 @@ FAMILIES = (
     "peak",
     "stochastic",
     "chaotic",
+    "damped",
+    "sawtooth",
+    "reciprocal",
+    "growth",
 )
 OPERATORS = ("sum", "product", "compose")
-SAMPLING = ("regular", "irregular", "clustered", "adaptive")
+SAMPLING = ("regular", "irregular", "clustered", "adaptive", "jittered", "log")
 STYLES = (
     "matplotlib",
     "seaborn",
@@ -42,16 +46,29 @@ STYLES = (
 
 @dataclass(frozen=True)
 class AxisScale:
-    kind: Literal["linear", "log", "exponential", "symlog", "custom"] = "linear"
+    kind: Literal[
+        "linear", "log", "exponential", "symlog", "custom", "logit", "power"
+    ] = "linear"
     knots: tuple[tuple[float, float], ...] = ()
     # A signed logarithm above this linear threshold, with base 10.
     linthresh: float = 0.2
+    power: float = 1.5
 
     def __post_init__(self) -> None:
-        if self.kind not in ("linear", "log", "exponential", "symlog", "custom"):
+        if self.kind not in (
+            "linear",
+            "log",
+            "exponential",
+            "symlog",
+            "custom",
+            "logit",
+            "power",
+        ):
             raise ValueError("Unknown scale")
         if not np.isfinite(self.linthresh) or self.linthresh <= 0:
             raise ValueError("linthresh must be positive and finite")
+        if not 0.1 <= self.power <= 8:
+            raise ValueError("power must be between 0.1 and 8")
         if self.kind == "custom":
             knots = np.asarray(self.knots)
             if (
@@ -73,6 +90,11 @@ class AxisScale:
         )
 
     def forward(self, values: Points) -> Points:
+        if self.kind == "power":
+            return np.sign(values) * np.abs(values) ** self.power
+        if self.kind == "logit":
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return np.log(values / (1 - values))
         if self.kind == "log":
             with np.errstate(divide="ignore", invalid="ignore"):
                 return np.log10(values)
@@ -93,6 +115,10 @@ class AxisScale:
         return values
 
     def inverse(self, values: Points) -> Points:
+        if self.kind == "power":
+            return np.sign(values) * np.abs(values) ** (1 / self.power)
+        if self.kind == "logit":
+            return (1 + np.tanh(values / 2)) / 2
         if self.kind == "log":
             return 10.0**values
         if self.kind == "exponential":
@@ -257,6 +283,11 @@ class Drawing:
         for key in ("fonts", "labels", "line_styles", "markers", "legend_locations"):
             if not getattr(self, key):
                 raise ValueError(f"{key} must have at least one value")
+        if any(
+            font not in ("", "DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono")
+            for font in self.fonts
+        ):
+            raise ValueError("fonts must use packaged DejaVu families")
         if not self.line_alpha or any(not 0 <= alpha <= 1 for alpha in self.line_alpha):
             raise ValueError("line_alpha must contain values between zero and one")
         if self.errorbar_stride < 1:
@@ -269,6 +300,57 @@ class Drawing:
             raise ValueError("clip_left must be less than clip_right")
         if any(not 0 <= value <= 1 for value in self.annotation_position):
             raise ValueError("annotation_position must be between zero and one")
+
+
+@dataclass(frozen=True)
+class QualityTier:
+    name: Literal["low", "medium", "high"]
+    weight: float
+    long_side: tuple[int, int]
+    dpi: tuple[float, float]
+    jpeg: tuple[int, int]
+    blur: tuple[float, float]
+    noise: tuple[float, float]
+
+    def __post_init__(self) -> None:
+        if not 0 < self.weight < float("inf"):
+            raise ValueError("weight must be positive and finite")
+        if not 224 <= self.long_side[0] <= self.long_side[1] <= 1920:
+            raise ValueError(
+                "long_side must have ordered bounds from 224 to 1920 pixels"
+            )
+        if not 1 <= self.jpeg[0] <= self.jpeg[1] <= 100:
+            raise ValueError("jpeg must have ordered bounds from 1 to 100")
+        for low, high in (self.dpi, self.blur, self.noise):
+            if not 0 <= low <= high < float("inf"):
+                raise ValueError("Quality ranges require ordered nonnegative bounds")
+        if not self.dpi[0]:
+            raise ValueError("dpi must be positive")
+
+
+@dataclass(frozen=True)
+class Observation:
+    shared_grid: bool
+    noise_std: float
+    heteroscedasticity: float
+    dropout_bias: float
+    outlier_rate: float
+    outlier_scale: float
+    uncertainty_asymmetry: float
+
+    def __post_init__(self) -> None:
+        if any(
+            not 0 <= value < float("inf")
+            for value in (self.noise_std, self.heteroscedasticity, self.outlier_scale)
+        ):
+            raise ValueError("Noise settings must be nonnegative and finite")
+        if not 0 <= self.outlier_rate <= 1 or not 0 <= self.dropout_bias <= 1:
+            raise ValueError("Observation rates must be between zero and one")
+        if not 0 < self.uncertainty_asymmetry < float("inf"):
+            raise ValueError("uncertainty_asymmetry must be positive and finite")
+
+
+SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
 
 
 @dataclass(frozen=True)
@@ -325,6 +407,17 @@ class SplitSpace:
     drawing: Drawing = generation_default("space", "drawing", Drawing)
     reverse_x: bool = generation_default("space", "reverse_x", bool)
     reverse_y: bool = generation_default("space", "reverse_y", bool)
+    node_budget: int = generation_default("space", "node_budget", int)
+    scene_case: SceneCase = cast(
+        SceneCase, generation_default("space", "scene_case", str)
+    )
+    quality: tuple[QualityTier, ...] = generation_default(
+        "space", "quality", tuple[QualityTier, ...]
+    )
+    aspect_ratios: tuple[tuple[int, int], ...] = generation_default(
+        "space", "aspect_ratios", tuple[tuple[int, int], ...]
+    )
+    observation: Observation = generation_default("space", "observation", Observation)
 
     def __post_init__(self) -> None:
         low, high = self.observation_domain
@@ -338,6 +431,21 @@ class SplitSpace:
             raise ValueError(
                 "observation_domain must be within ±700 for exponential x scales"
             )
+        if (
+            any(scale.kind == "logit" for scale in self.x_scales)
+            and not 0 < low < high < 1
+        ):
+            raise ValueError(
+                "observation_domain must be inside (0, 1) for logit x scales"
+            )
+        if "log" in self.sampling and low <= 0:
+            raise ValueError("observation_domain must be positive for a log grid")
+        if not 1 <= self.node_budget <= 511:
+            raise ValueError("node_budget must be between 1 and 511")
+        if not self.aspect_ratios or any(min(pair) <= 0 for pair in self.aspect_ratios):
+            raise ValueError("aspect_ratios must contain positive integer pairs")
+        if len({tier.name for tier in self.quality}) != len(self.quality):
+            raise ValueError("Quality tier names must be unique")
         for pair in (self.instances, self.observations, self.depth, *self.sizes):
             if len(pair) != 2 or any(type(value) is not int for value in pair):
                 raise ValueError(

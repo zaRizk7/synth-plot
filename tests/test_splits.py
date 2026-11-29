@@ -495,3 +495,74 @@ def test_spec_schema_matches_published_file() -> None:
     assert json.loads(schema.read_text(encoding="utf-8")) == json.loads(
         json.dumps(msgspec.json.schema(SampleSpec))
     )
+
+
+def test_quality_tiers_resolve_size_and_dpi() -> None:
+    ranges = {
+        "low": ((224, 480), (50, 80)),
+        "medium": ((480, 1024), (72, 120)),
+        "high": ((1024, 1920), (100, 200)),
+    }
+    counts = dict.fromkeys(ranges, 0)
+    source = Generator("quality-mix")
+    for index in range(160):
+        spec = source.spec(index)
+        name = spec.content.quality
+        assert name in ranges
+        counts[name] += 1
+        size, dpi = ranges[name]
+        assert size[0] <= max(spec.content.size) <= size[1]
+        assert dpi[0] <= spec.appearance.dpi <= dpi[1]
+        if name == "high":
+            assert min(spec.content.size) <= 1080
+    assert 30 < counts["low"] < 65
+    assert 60 < counts["medium"] < 100
+    assert 15 < counts["high"] < 50
+
+
+def test_shared_noisy_observations_keep_latent_values(tmp_path: Path) -> None:
+    import numpy as np
+
+    from synth_plot.config import load_config
+
+    path = tmp_path / "observations.toml"
+    path.write_text(
+        """
+[space]
+sizes = [[192, 128]]
+instances = [2, 2]
+sampling = ["log"]
+[space.observation]
+shared_grid = true
+noise_std = 0.03
+heteroscedasticity = 0.5
+outlier_rate = 0.1
+outlier_scale = 0.1
+uncertainty_asymmetry = 2.0
+""",
+        encoding="utf-8",
+    )
+    source = load_config(path).generator(seed="observation")
+    spec = source.spec(0)
+    first, second = spec.content.curves
+    assert first.x == second.x
+    assert first.noise is not None and first.noise != second.noise
+    assert first.uncertainty_upper == 2 * first.uncertainty
+    curve = first.build()
+    sample = source[0]
+    np.testing.assert_allclose(
+        sample.instances[0].observations_data[:, 1],
+        curve.evaluate(curve.x) + first.noise,
+    )
+    assert np.any(np.asarray(first.noise) != 0)
+
+
+def test_curriculum_adds_indices_in_sample_order() -> None:
+    from synth_plot.complexity import curriculum_indices
+
+    source = Generator("curriculum")
+    first = curriculum_indices(source, 40, max_level=1)
+    later = curriculum_indices(source, 40, max_level=3)
+    assert first and set(first) < set(later)
+    assert later == sorted(later)
+    assert curriculum_indices(source, 40, max_level=5) == list(range(40))
