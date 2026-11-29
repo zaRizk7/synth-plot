@@ -113,6 +113,20 @@ Later files override earlier values. Tables merge and arrays are
 replaced as a unit. Set `replace = true` in a table to discard earlier
 overrides for that table. Unspecified settings use the packaged defaults.
 
+Keep project settings in your workspace. Create the output directory before
+you export a config. The export command refuses to overwrite a file.
+
+```sh
+mkdir -p /path/to/workspace/configs
+synth-plot config export /path/to/workspace/configs/project.json
+synth-plot config validate --config /path/to/workspace/configs/project.json
+synth-plot generate /path/to/workspace/data --seed trial --count 1 --config /path/to/workspace/configs/project.json
+```
+
+In Python, use `load_config(path)` from `synth_plot.config`. Pass more paths
+to apply overlays in order. Each relative font path is relative to the
+config file that declares it.
+
 ```toml
 # common.toml
 [space]
@@ -316,6 +330,29 @@ uses the same gate for the core, science and PyTorch environments.
 Run `git config --local core.hooksPath .githooks` to enable the staged,
 commit-message and pre-push checks. The pre-push check writes the audit
 marker only after it verifies the history and passes the complete gate.
+
+## Use a local font
+
+Register a TrueType (TTF) or OpenType (OTF) file under a name in your drawing
+settings. Use the name in the font list.
+
+```toml
+[space.drawing]
+fonts = ["workspace-serif"]
+
+[space.drawing.font_files]
+workspace-serif = "../assets/fonts/ExampleSerif.otf"
+```
+
+The resolved specification stores the name and a SHA-256 digest of the
+font file. For replay, pass the corresponding file to
+`make_sample(spec, font_assets={"workspace-serif": font_path})` or
+`Dataset.offline(archive, font_assets={"workspace-serif": font_path})`.
+The file can move. Keep the original font bytes.
+
+For a release rebuild, supply those same font files. Apply a local overlay
+after the candidate config to set their current paths. The release candidate
+does not contain the font files.
 
 ## Prepare and reproduce a release
 

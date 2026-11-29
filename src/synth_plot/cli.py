@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import tracemalloc
-from dataclasses import asdict
 from pathlib import Path
 from statistics import median
 from time import perf_counter
@@ -108,7 +107,13 @@ def sample(
         seed=seed, split=split
     )
     spec = source.spec(index)
-    write_sample_files(out, spec, make_sample(spec, profile=source.profile))
+    write_sample_files(
+        out,
+        spec,
+        make_sample(
+            spec, profile=source.profile, font_assets=source.space.drawing.font_files
+        ),
+    )
 
 
 @app.command()
@@ -320,7 +325,9 @@ def manifest_select(
 def show(config: ConfigPaths = None, settings: Settings = None) -> None:
     """Show the effective config as JSON."""
     resolved = load_config(*(config or ()), settings=settings or ())
-    typer.echo(json.dumps(asdict(resolved), indent=2, sort_keys=True, allow_nan=False))
+    typer.echo(
+        json.dumps(resolved.document(), indent=2, sort_keys=True, allow_nan=False)
+    )
 
 
 @config_app.command()
@@ -329,7 +336,7 @@ def export(output: Path, config: ConfigPaths = None, settings: Settings = None) 
     if output.suffix.lower() != ".json":
         raise ValueError("The config export path must end in .json")
     resolved = load_config(*(config or ()), settings=settings or ())
-    payload = json.dumps(asdict(resolved), indent=2, sort_keys=True, allow_nan=False)
+    payload = json.dumps(resolved.document(), indent=2, sort_keys=True, allow_nan=False)
     with output.open("x", encoding="utf-8") as file:
         file.write(payload + "\n")
 

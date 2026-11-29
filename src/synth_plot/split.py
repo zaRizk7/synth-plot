@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 from .defaults import resource
-from .model import JSON, Sample, SplitSpace
+from .model import JSON, Sample, SplitSpace, space_settings
 from .sampling import digest
 from .spec import SampleSpec, canonical_bytes, make_sample
 
@@ -132,7 +132,7 @@ def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpac
     release = definition()
     bounds = {"train": (0, 70), "validation": (70, 80), "test": (80, 100)}
     bucket_low, bucket_high = bounds[subset.split]
-    options = msgspec.json.decode(msgspec.json.encode(asdict(space)))
+    options = msgspec.json.decode(msgspec.json.encode(space_settings(space)))
     options["provenance"] = [bucket_low, bucket_high, release.buckets]
     options["provenance_salt"] = release.salt
     if not subset.axes:
@@ -404,7 +404,9 @@ def _record_sample(source: Generator, index: int) -> ManifestSample:
     if source.subset is None:
         raise ValueError("Manifest samples require a named subset")
     spec = source.spec(index)
-    sample = make_sample(spec, profile=source.profile)
+    sample = make_sample(
+        spec, profile=source.profile, font_assets=source.space.drawing.font_files
+    )
     array_digest = hashlib.sha256(
         canonical_bytes([sample.metadata, asdict(sample.coordinates)])
     )

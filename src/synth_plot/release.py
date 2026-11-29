@@ -7,7 +7,7 @@ import shutil
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, replace
+from dataclasses import replace
 from http.client import HTTPSConnection
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
@@ -40,7 +40,9 @@ class ReleaseKey(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
 
 def _config_hash(config: Config) -> str:
-    return hashlib.sha256(canonical_bytes(asdict(config))).hexdigest()
+    return hashlib.sha256(
+        canonical_bytes(config.document(include_font_paths=False))
+    ).hexdigest()
 
 
 def _file_hash(path: Path) -> str:
@@ -84,7 +86,7 @@ def prepare_release(
             manifest.merkle_root,
         )
         _write_json(root / "rebuild-key.json", key)
-        _write_json(root / "config.json", asdict(config))
+        _write_json(root / "config.json", config.document())
         shutil.copyfile(lock, root / "uv.lock")
         count_by_subset: dict[str, int] = {}
         for record in manifest.samples:

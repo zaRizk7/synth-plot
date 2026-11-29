@@ -3,7 +3,7 @@
 import json
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 import msgspec
@@ -20,6 +20,7 @@ from .model import (
     Profile,
     QualityTier,
     SplitSpace,
+    space_settings,
 )
 
 type Table = dict[str, object]
@@ -34,6 +35,18 @@ class Config:
     profile: Profile
     seed: str
     quotas: dict[str, int] = field(default_factory=dict)
+
+    def document(self, *, include_font_paths: bool = True) -> Table:
+        """Return the effective config in the overlay format."""
+        values = asdict(self)
+        values["space"] = space_settings(
+            self.space, include_font_paths=include_font_paths
+        )
+        values["splits"] = {
+            name: space_settings(space, include_font_paths=include_font_paths)
+            for name, space in self.splits.items()
+        }
+        return values
 
     def space_for(self, split: str) -> SplitSpace:
         """Return the generation settings for one split."""
@@ -149,6 +162,18 @@ def decode_space(table: Table, path: str) -> SplitSpace:
     return decode_record(SplitSpace, values, path)
 
 
+def _resolve_overlay_fonts(document: Table, directory: Path) -> None:
+    splits = document.get("splits")
+    spaces = splits.values() if isinstance(splits, dict) else ()
+    for space in (document.get("space"), *spaces):
+        drawing = space.get("drawing") if isinstance(space, dict) else None
+        files = drawing.get("font_files") if isinstance(drawing, dict) else None
+        if isinstance(files, dict):
+            for name, filename in files.items():
+                if name != "replace" and isinstance(filename, str):
+                    files[name] = str((directory / filename).resolve())
+
+
 def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     """Read ordered configuration overlays on top of the packaged defaults."""
     document: Table = {}
@@ -162,6 +187,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         )
         if not isinstance(overlay, dict):
             raise ValueError(f"{path} must contain a configuration table")
+        _resolve_overlay_fonts(overlay, path.absolute().parent)
         document = merge_tables(document, overlay, str(path))
     for setting in settings:
         key, equals, raw = setting.partition("=")
@@ -178,6 +204,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         option: Table = {keys[-1]: value}
         for name in reversed(keys[:-1]):
             option = {name: option}
+        _resolve_overlay_fonts(option, Path.cwd())
         document = merge_tables(document, option, "--set")
     if extra := document.keys() - {"space", "splits", "profile", "seed", "quotas"}:
         raise ValueError(f"Unknown configuration key {sorted(extra)[0]}")

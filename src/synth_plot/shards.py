@@ -8,7 +8,7 @@ import tarfile
 import zlib
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from io import BytesIO
 from itertools import chain
 from math import prod
@@ -23,6 +23,7 @@ from PIL import Image
 
 from .dataset import Generator
 from .fields import nearest_segments, segmentation
+from .font_assets import FontRegistry
 from .model import Array, Coordinates, Instance, Profile, Sample
 from .sampling import digest
 from .spec import SEMANTICS_VERSION, SampleSpec, make_sample
@@ -315,7 +316,11 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
                         image = None
                         record = Record(spec.encode(), generator.profile)
                         if not spec_only:
-                            sample = make_sample(spec, profile=generator.profile)
+                            sample = make_sample(
+                                spec,
+                                profile=generator.profile,
+                                font_assets=generator.space.drawing.font_files,
+                            )
                             with BytesIO() as encoded:
                                 Image.fromarray(sample.image).save(
                                     encoded, format="PNG"
@@ -403,7 +408,7 @@ def write_shards(
             SHARD_SCHEMA,
             SEMANTICS_VERSION,
             RENDERER,
-            asdict(generator),
+            generator.settings(),
             shard_size,
             format_name,
         ]
@@ -472,7 +477,8 @@ def _read_member(stream: BinaryIO, member: Member) -> bytes:
 
 
 class ShardArchive:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, font_assets: FontRegistry | None = None) -> None:
+        self.font_assets = dict(font_assets or {})
         self.root = root.resolve()
         self.manifest = msgspec.json.decode(
             (root / "manifest.json").read_bytes(), type=ShardManifest
@@ -514,7 +520,9 @@ class ShardArchive:
             ):
                 raise ValueError(f"Shard sample identity mismatch at {index}")
             if entry.image is None:
-                return make_sample(spec, profile=record.profile)
+                return make_sample(
+                    spec, profile=record.profile, font_assets=self.font_assets
+                )
             if (
                 record.metadata is None
                 or record.coordinates is None

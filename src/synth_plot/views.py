@@ -15,8 +15,15 @@ from PIL import Image
 from .defaults import resource
 from .effects import photometric
 from .fields import nearest_segments, segmentation
+from .font_assets import FontRegistry
 from .model import JSON, Array, Instance, Points, Profile, Sample
-from .spec import SPEC_SCHEMA_VERSION, SampleSpec, canonical_bytes, make_sample
+from .spec import (
+    BASE_SCHEMA_VERSION,
+    SPEC_SCHEMA_VERSION,
+    SampleSpec,
+    canonical_bytes,
+    make_sample,
+)
 
 Kind = Literal["blur", "noise", "brightness", "shift", "jpeg", "occlusion", "thumbnail"]
 _DENSE = ("distance", "offset", "tangent", "field_instance", "affinity")
@@ -360,6 +367,7 @@ def counterfactual(
     draw_order: tuple[int, ...] | None = None,
     legend_order: tuple[int, ...] | None = None,
     profile: Profile | None = None,
+    font_assets: FontRegistry | None = None,
 ) -> Sample:
     """Change series paint while retaining observations and instance IDs."""
     strokes = tuple(
@@ -379,11 +387,14 @@ def counterfactual(
     changed = make_sample(
         msgspec.structs.replace(
             spec,
-            schema_version=SPEC_SCHEMA_VERSION,
+            schema_version=SPEC_SCHEMA_VERSION
+            if spec.font_asset
+            else BASE_SCHEMA_VERSION,
             semantics_version="0.3",
             appearance=appearance,
         ),
         profile=profile,
+        font_assets=font_assets,
     )
     changed.metadata["base_sample_id"] = spec.sample_id
     return changed

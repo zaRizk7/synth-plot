@@ -23,6 +23,7 @@ from PIL import Image
 from PIL import __version__ as pillow_version
 
 from .dataset import SCHEMA, Generator
+from .font_assets import FontRegistry
 from .model import AxisScale, Coordinates, Instance, Sample
 from .render import renderer_versions
 from .sampling import digest
@@ -123,7 +124,7 @@ def write_sample_files(output: Path, spec: SampleSpec, sample: Sample) -> None:
     output.mkdir(parents=True)
     _write_bundle(output / "sample.zip", sample, spec.config_hash)
     (output / "spec.json").write_bytes(
-        msgspec.json.format(msgspec.json.encode(spec), indent=2) + b"\n"
+        msgspec.json.format(msgspec.json.encode(spec.document()), indent=2) + b"\n"
     )
 
 
@@ -208,7 +209,7 @@ def write_dataset(
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     manifest = root / "manifest.json"
-    configuration = digest([SCHEMA, SEMANTICS_VERSION, RENDERER, asdict(generator)])
+    configuration = digest([SCHEMA, SEMANTICS_VERSION, RENDERER, generator.settings()])
     identity = root / "configuration.json"
     # A directory lock covers manifest updates and rejects simultaneous writers.
     lock = root / ".writer.lock"
@@ -295,13 +296,15 @@ class Archive:
         )
 
 
-def open_archive(root: Path) -> Archive | ShardArchive:
+def open_archive(
+    root: Path, *, font_assets: FontRegistry | None = None
+) -> Archive | ShardArchive:
     """Open an indexed shard directory or a legacy ZIP archive."""
     header = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     if header.get("format") in ("shard", "spec"):
         from .shards import ShardArchive
 
-        return ShardArchive(root)
+        return ShardArchive(root, font_assets=font_assets)
     return Archive(root)
 
 

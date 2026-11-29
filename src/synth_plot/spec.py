@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import asdict
 from typing import TYPE_CHECKING, Literal
 
 import msgspec
 import numpy as np
 
 from .defaults import GENERATION_DEFAULTS
+from .font_assets import FontAsset, FontRegistry, identify_font
 from .model import (
     JSON,
     AxisScale,
@@ -19,13 +19,15 @@ from .model import (
     Profile,
     Sample,
     SplitSpace,
+    space_settings,
 )
 from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_scene
 
 if TYPE_CHECKING:
     from .config import Config
 
-SPEC_SCHEMA_VERSION: Literal["0.6"] = "0.6"
+BASE_SCHEMA_VERSION: Literal["0.6"] = "0.6"
+SPEC_SCHEMA_VERSION: Literal["0.7"] = "0.7"
 SEMANTICS_VERSION = "0.3"
 ARCHIVE_SCHEMA = 1
 _SUPPORTED_VERSIONS = {
@@ -34,6 +36,7 @@ _SUPPORTED_VERSIONS = {
     "0.3": "0.3",
     "0.4": "0.3",
     "0.5": "0.3",
+    BASE_SCHEMA_VERSION: SEMANTICS_VERSION,
     SPEC_SCHEMA_VERSION: SEMANTICS_VERSION,
 }
 
@@ -165,16 +168,29 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     effects: Effects
     sample_step: float
     chart_type: Literal["line"] = "line"
-    schema_version: Literal["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"] = (
-        SPEC_SCHEMA_VERSION
+    schema_version: Literal["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"] = (
+        BASE_SCHEMA_VERSION
     )
     semantics_version: str = SEMANTICS_VERSION
+    font_asset: FontAsset | None = None
+
+    def document(self) -> dict[str, object]:
+        """Return the specification fields without an unused font reference."""
+        fields: dict[str, object] = msgspec.to_builtins(self)
+        if self.font_asset is None:
+            del fields["font_asset"]
+        return fields
 
     def encode(self) -> bytes:
         """Return deterministic MessagePack with finite floating-point values."""
         if self.schema_version == SPEC_SCHEMA_VERSION:
             return canonical_bytes(self)
+        if self.font_asset is not None:
+            raise ValueError("Custom font references require specification 1.6")
         legacy = msgspec.to_builtins(self)
+        del legacy["font_asset"]
+        if self.schema_version == BASE_SCHEMA_VERSION:
+            return canonical_bytes(legacy)
         content = legacy["content"]
         del content["presentation"]
         if self.schema_version != "0.5":
@@ -217,7 +233,11 @@ def canonical_bytes(value: object) -> bytes:
             for child in item:
                 require_finite(child)
 
-    built = msgspec.to_builtins(value)
+    built = (
+        value.document()
+        if isinstance(value, SampleSpec)
+        else msgspec.to_builtins(value)
+    )
     require_finite(built)
     return msgspec.msgpack.encode(built, order="deterministic")
 
@@ -372,7 +392,12 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         if jpeg_range is None
         else int(key.rng("effects", "jpeg").integers(jpeg_range[0], jpeg_range[1] + 1)),
     )
-    settings = asdict(space)
+    font_asset = (
+        identify_font(appearance.font, drawing.font_files)
+        if appearance.font in drawing.font_files
+        else None
+    )
+    settings = space_settings(space, include_font_paths=False)
     if not space.provenance_salt:
         settings.pop("provenance_salt")
     if not space.draws:
@@ -391,6 +416,8 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         appearance,
         effects,
         space.sample_step,
+        schema_version=SPEC_SCHEMA_VERSION if font_asset else BASE_SCHEMA_VERSION,
+        font_asset=font_asset,
     )
 
 
@@ -401,7 +428,12 @@ def resolve_sample(
     return config.generator(split=split, subset=subset).spec(index)
 
 
-def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
+def make_sample(
+    spec: SampleSpec,
+    *,
+    profile: Profile | None = None,
+    font_assets: FontRegistry | None = None,
+) -> Sample:
     """Build a chart and requested targets from a resolved specification."""
     from .complexity import difficulty
     from .fields import derive_targets, select_fields
@@ -430,6 +462,7 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
         unclipped="unclipped" in requested,
         geometric="geometric_coverage" in requested,
         anatomy="anatomy" in requested,
+        font_assets=font_assets,
     )
     instances, maps, metadata = derive_targets(
         scene, spec, rendered, profile, requested, dependencies
@@ -471,7 +504,7 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
     if spec.semantics_version >= "0.3":
         metadata["difficulty"] = difficulty(spec)
         metadata["quality"] = content.quality
-        if spec.schema_version == SPEC_SCHEMA_VERSION:
+        if spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION):
             metadata["presentation"] = content.presentation
         metadata["scene_case"] = content.scene_case
         metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
@@ -482,10 +515,10 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
             from .split import get_subset, training_distance
 
             reservation = get_subset(spec.split, spec.subset)
-            if spec.schema_version == SPEC_SCHEMA_VERSION:
+            if spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION):
                 reservation = reservation.for_index(spec.index)
             metadata.update(reservation.metadata())
-            if spec.schema_version == SPEC_SCHEMA_VERSION:
+            if spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION):
                 metadata["ood_distance"] = training_distance(spec)
             else:
                 metadata["ood_distance"] = float(len(reservation.axes)) * (

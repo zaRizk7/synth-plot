@@ -27,7 +27,13 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 
 Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. Update this map when ownership or entry points change.
 
-Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation, drawing, theme, and profile defaults. Use the Typer commands `config show`, `config export`, and `config validate` to check effective settings. The CLI uses the same loader for file overlays and `--set`. Use `render.py` to capture native paths, coverage, and chart geometry in `RenderResult`. Use `fields.py` to resolve field prerequisites and derive targets. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
+Keep runtime defaults and references in root `configs/default/`. Keep
+benchmarks in `configs/development/` and the Agg seed and font notice in
+`assets/fonts/`. The build maps required assets into the wheel. Read them
+through `defaults.resource`. Write generated calibration reports under ignored
+`reports/calibration/`.
+
+Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation, drawing, theme, and profile defaults. Use the Typer commands `config show`, `config export`, and `config validate` to check effective settings. The CLI uses the same loader for file overlays and `--set`. Resolve custom font references in `font_assets.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render.py` to capture native paths, coverage, and chart geometry in `RenderResult`. Use `fields.py` to resolve field prerequisites and derive targets. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
 
 For a sample defect, reproduce with the seed, split, index, config, and profile. Compare the sampled observations, native display geometry, and extracted targets in that order. Use the smallest fixture that exposes the difference. For example, check plotted geometry and the artist alpha separately when a dashed or translucent stroke has an unexpected mask.
 

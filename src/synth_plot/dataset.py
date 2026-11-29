@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar, overload
+from typing import TYPE_CHECKING, Any, TypeVar, overload
 
-from .model import Profile, Sample, SplitSpace
+from .font_assets import FontRegistry, identify_font
+from .model import Profile, Sample, SplitSpace, space_settings
 from .sampling import SampleKey, Scene, sample_scene, validate_rules
 from .spec import ARCHIVE_SCHEMA, SampleSpec, make_sample, resolve
 
@@ -78,8 +79,24 @@ class Generator:
             )
         return resolve(key, space)
 
+    def settings(self) -> dict[str, Any]:
+        """Return archive settings with custom font digests in place of paths."""
+        settings = asdict(self)
+        space = space_settings(self.space, include_font_paths=False)
+        registry = self.space.drawing.font_files
+        if registry:
+            space["drawing"]["font_files"] = {
+                name: identify_font(name, registry).sha256 for name in registry
+            }
+        settings["space"] = space
+        return settings
+
     def __getitem__(self, index: int) -> Sample:
-        return make_sample(self.spec(index), profile=self.profile)
+        return make_sample(
+            self.spec(index),
+            profile=self.profile,
+            font_assets=self.space.drawing.font_files,
+        )
 
 
 class Dataset[T]:
@@ -119,19 +136,32 @@ class Dataset[T]:
 
     @overload
     @staticmethod
-    def offline(root: str | Path, transform: None = None) -> Dataset[Sample]: ...
+    def offline(
+        root: str | Path,
+        transform: None = None,
+        *,
+        font_assets: FontRegistry | None = None,
+    ) -> Dataset[Sample]: ...
 
     @overload
     @staticmethod
-    def offline(root: str | Path, transform: Callable[[Sample], T]) -> Dataset[T]: ...
+    def offline(
+        root: str | Path,
+        transform: Callable[[Sample], T],
+        *,
+        font_assets: FontRegistry | None = None,
+    ) -> Dataset[T]: ...
 
     @staticmethod
     def offline(
-        root: str | Path, transform: Callable[[Sample], T] | None = None
+        root: str | Path,
+        transform: Callable[[Sample], T] | None = None,
+        *,
+        font_assets: FontRegistry | None = None,
     ) -> Dataset[Sample] | Dataset[T]:
         from .storage import open_archive
 
-        archive = open_archive(Path(root))
+        archive = open_archive(Path(root), font_assets=font_assets)
         if transform is None:
             return Dataset(archive, len(archive), _identity)
         return Dataset(archive, len(archive), transform)

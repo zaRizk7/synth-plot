@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .defaults import generation_default
+from .font_assets import DEFAULT_FONTS
 
 Array = NDArray[Any]
 Points = NDArray[np.float64]
@@ -270,6 +271,7 @@ class Drawing:
     annotation_rate: float
     annotation_position: tuple[float, float]
     annotation_text: str
+    font_files: dict[str, str] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         for key in ("font_size", "marker_size", "line_width"):
@@ -307,11 +309,13 @@ class Drawing:
         for key in ("fonts", "labels", "line_styles", "markers", "legend_locations"):
             if not getattr(self, key):
                 raise ValueError(f"{key} must have at least one value")
-        if any(
-            font not in ("", "DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono")
-            for font in self.fonts
-        ):
-            raise ValueError("fonts must use packaged DejaVu families")
+        if set(self.font_files) & ({"", "replace"} | DEFAULT_FONTS.keys()):
+            raise ValueError(
+                "Custom font names must be nonempty and distinct from built-in names"
+            )
+        for font in self.fonts:
+            if font and font not in DEFAULT_FONTS and font not in self.font_files:
+                raise ValueError(f"Register a local file for custom font {font!r}")
         if not self.line_alpha or any(not 0 <= alpha <= 1 for alpha in self.line_alpha):
             raise ValueError("line_alpha must contain values between zero and one")
         if self.errorbar_stride < 1:
@@ -540,6 +544,19 @@ class SplitSpace:
             lower, upper, buckets = self.provenance
             if not 0 <= lower < upper <= buckets:
                 raise ValueError("Invalid provenance buckets")
+
+
+def space_settings(
+    space: SplitSpace, *, include_font_paths: bool = True
+) -> dict[str, Any]:
+    """Return settings without an empty registry or machine paths, as requested."""
+    values = asdict(space)
+    files = values["drawing"].pop("font_files")
+    if files and include_font_paths:
+        values["drawing"]["font_files"] = files
+    elif files:
+        values["drawing"]["font_files"] = sorted(files)
+    return values
 
 
 @dataclass

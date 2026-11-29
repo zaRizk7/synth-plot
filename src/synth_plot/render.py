@@ -7,7 +7,8 @@ import os
 import sys
 from copy import copy
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
@@ -16,6 +17,7 @@ import numpy as np
 
 from .defaults import resource
 from .effects import photometric
+from .font_assets import DEFAULT_FONTS, FontAsset, FontRegistry, font_bytes
 from .model import JSON, AxisScale, Coordinates, Points
 from .sampling import Curve, Scene
 from .spec import Effects, SampleSpec
@@ -42,7 +44,7 @@ try:
     from matplotlib.collections import Collection
     from matplotlib.colors import to_hex
     from matplotlib.figure import Figure
-    from matplotlib.font_manager import FontProperties, fontManager
+    from matplotlib.font_manager import FontProperties
     from matplotlib.legend import Legend
     from matplotlib.lines import Line2D
     from matplotlib.patches import Rectangle
@@ -80,17 +82,34 @@ class RenderResult:
     unclipped: np.ndarray | None = None
 
 
-@lru_cache(maxsize=3)
 def _packaged_font(name: str) -> Path:
-    filename = {
-        "DejaVu Sans": "DejaVuSans.ttf",
-        "DejaVu Serif": "DejaVuSerif.ttf",
-        "DejaVu Sans Mono": "DejaVuSansMono.ttf",
-    }.get(name)
+    filename = DEFAULT_FONTS.get(name)
     if filename is None:
         raise ValueError(f"Unknown packaged font {name!r}")
-    path = resource(f"assets/fonts/{filename}")
-    fontManager.addfont(path)
+    return Path(mpl.get_data_path()) / "fonts" / "ttf" / filename
+
+
+@cache
+def _custom_font_directory() -> Path:
+    directory = TemporaryDirectory(prefix="synth-plot-fonts-")
+    atexit.register(directory.cleanup)
+    return Path(directory.name)
+
+
+def _custom_font(asset: FontAsset, registry: FontRegistry | None) -> Path:
+    data = font_bytes(asset.name, registry or {})
+    digest = sha256(data).hexdigest()
+    if digest != asset.sha256:
+        raise ValueError(f"File digest does not match custom font {asset.name!r}")
+    # FreeType caches faces by filename. Use an immutable copy per digest.
+    path = _custom_font_directory() / digest
+    if not path.exists():
+        path.write_bytes(data)
+        try:
+            ft2font.FT2Font(path)
+        except RuntimeError as exc:
+            path.unlink(missing_ok=True)
+            raise ValueError(f"Invalid font file for {asset.name!r}") from exc
     return path
 
 
@@ -254,6 +273,7 @@ def _render(
     unclipped: bool,
     geometric: bool,
     anatomy: bool,
+    font_assets: FontRegistry | None = None,
 ) -> RenderResult:
     width, height = scene.size
     paint = spec.appearance
@@ -293,7 +313,13 @@ def _render(
         else:
             setter("function", functions=(scale.forward, scale.inverse))
     font, font_size = paint.font, paint.font_size
-    font_file = _packaged_font(font) if spec.semantics_version >= "0.3" else None
+    font_file: Path | None
+    if spec.font_asset is not None:
+        if spec.font_asset.name != font:
+            raise ValueError("Custom font name does not match its reference")
+        font_file = _custom_font(spec.font_asset, font_assets)
+    else:
+        font_file = _packaged_font(font) if spec.semantics_version >= "0.3" else None
     font_settings = (
         {"fontfamily": font}
         if font_file is None
@@ -483,7 +509,11 @@ def _render(
     metadata: dict[str, JSON] = {
         "style": scene.style,
         "dpi": dpi,
-        **({"font_asset": font_file.name} if font_file is not None else {}),
+        **(
+            {"font_asset": spec.font_asset.name if spec.font_asset else font_file.name}
+            if font_file is not None
+            else {}
+        ),
         "size": [width, height],
         "complexity": scene.complexity,
     }
@@ -580,6 +610,7 @@ def render(
     unclipped: bool,
     geometric: bool,
     anatomy: bool,
+    font_assets: FontRegistry | None = None,
 ) -> RenderResult:
     """Draw a resolved chart and extract native geometry and requested layers."""
     settings = dict(mpl.rcParamsDefault)
@@ -594,4 +625,5 @@ def render(
             unclipped=unclipped,
             geometric=geometric,
             anatomy=anatomy,
+            font_assets=font_assets,
         )

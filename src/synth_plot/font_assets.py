@@ -1,0 +1,39 @@
+"""Identify and verify user-supplied fonts."""
+
+from collections.abc import Mapping
+from hashlib import sha256
+from pathlib import Path
+
+import msgspec
+
+DEFAULT_FONTS = {
+    "DejaVu Sans": "DejaVuSans.ttf",
+    "DejaVu Serif": "DejaVuSerif.ttf",
+    "DejaVu Sans Mono": "DejaVuSansMono.ttf",
+}
+type FontRegistry = Mapping[str, str | Path]
+
+
+class FontAsset(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """Identify a custom font by name and content."""
+
+    name: str
+    sha256: str
+
+
+def font_bytes(name: str, registry: FontRegistry) -> bytes:
+    """Read a registered TrueType or OpenType file."""
+    if name not in registry:
+        raise ValueError(f"Register a local file for custom font {name!r}")
+    path = Path(registry[name])
+    if path.suffix.lower() not in (".ttf", ".otf"):
+        raise ValueError(f"Custom font {name!r} must use a TTF or OTF file")
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"Cannot read custom font {name!r} at {path}") from exc
+
+
+def identify_font(name: str, registry: FontRegistry) -> FontAsset:
+    """Create a portable reference for the registered file."""
+    return FontAsset(name, sha256(font_bytes(name, registry)).hexdigest())

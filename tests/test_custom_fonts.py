@@ -1,0 +1,75 @@
+from hashlib import sha256
+from pathlib import Path
+
+import matplotlib as mpl
+import msgspec
+import numpy as np
+import pytest
+
+from synth_plot import Dataset, SampleSpec, make_sample
+from synth_plot.cli import main
+from synth_plot.config import load_config
+from synth_plot.shards import write_shards
+
+BUILTIN_FONTS = Path(mpl.get_data_path()) / "fonts" / "ttf"
+
+
+def test_custom_font_replays_after_relocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    settings = workspace / "settings.toml"
+    settings.write_text(
+        "[space]\nsizes = [[192, 128]]\n"
+        '[space.drawing]\nfonts = ["workspace-serif"]\n'
+        "legend_rate = 1\nannotation_rate = 1\n"
+        '[space.drawing.font_files]\nworkspace-serif = "original.ttf"\n',
+        encoding="utf-8",
+    )
+    original = workspace / "original.ttf"
+    original.write_bytes((BUILTIN_FONTS / "DejaVuSerif.ttf").read_bytes())
+    monkeypatch.chdir(tmp_path)
+    source = load_config(settings).generator(seed="custom-font")
+    spec = source.spec(0)
+    assert spec.schema_version == "0.7"
+    assert spec.font_asset is not None
+    assert spec.font_asset.sha256 == sha256(original.read_bytes()).hexdigest()
+    assert b"original.ttf" not in spec.encode()
+
+    output = workspace / "export.json"
+    assert main(["config", "export", str(output), "--config", str(settings)]) == 0
+    assert main(["config", "export", str(output), "--config", str(settings)]) == 2
+    assert load_config(output) == load_config(settings)
+
+    chart = tmp_path / "chart"
+    assert (
+        main(["sample", "--index", "0", "--out", str(chart), "--config", str(output)])
+        == 0
+    )
+    assert (
+        msgspec.json.decode(
+            (chart / "spec.json").read_bytes(), type=SampleSpec
+        ).font_asset
+        == spec.font_asset
+    )
+
+    expected = source[0]
+    archive = tmp_path / "spec-archive"
+    write_shards(source, archive, 2, workers=2, shard_size=1, spec_only=True)
+    moved = workspace / "moved.ttf"
+    original.rename(moved)
+    registry = {"workspace-serif": moved}
+    replayed = make_sample(spec, profile=source.profile, font_assets=registry)
+    np.testing.assert_array_equal(replayed.image, expected.image)
+    offline = Dataset.offline(archive, font_assets=registry)
+    np.testing.assert_array_equal(offline[0].image, expected.image)
+
+    with pytest.raises(ValueError, match="workspace-serif"):
+        make_sample(spec)
+    original.write_bytes((BUILTIN_FONTS / "DejaVuSansMono.ttf").read_bytes())
+    with pytest.raises(ValueError, match="digest"):
+        make_sample(spec, font_assets={"workspace-serif": original})
+    changed = source[0]
+    assert changed.metadata["sample_id"] != expected.metadata["sample_id"]
+    assert not np.array_equal(changed.image, expected.image)
