@@ -17,7 +17,7 @@ from .sampling.rules import validate_rules
 from .spec import ARCHIVE_SCHEMA, SampleSpec, make_sample, resolve
 
 if TYPE_CHECKING:
-    from .shards import ShardArchive
+    from .shards.reader import ShardArchive
     from .storage import Archive
 
 SCHEMA = ARCHIVE_SCHEMA

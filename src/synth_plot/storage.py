@@ -29,7 +29,7 @@ from .serialization import legacy_json, write_json
 from .spec import SEMANTICS_VERSION, SampleSpec
 
 if TYPE_CHECKING:
-    from .shards import ShardArchive
+    from .shards.reader import ShardArchive
 
 INSTANCE_ARRAYS = (
     "observations_data",
@@ -264,7 +264,7 @@ def open_archive(
     """Open an indexed shard directory or a legacy ZIP archive."""
     header = msgspec.json.decode((root / "manifest.json").read_bytes())
     if header.get("format") in ("shard", "spec"):
-        from .shards import ShardArchive
+        from .shards.reader import ShardArchive
 
         return ShardArchive(root, font_assets=font_assets)
     return Archive(root)

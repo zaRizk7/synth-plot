@@ -20,7 +20,7 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 | Difficulty measures and training calibration | `complexity.py`, `tools/calibrate.py` |
 | Native drawing, transforms, clipping, and artist layers | `render/`, `tests/test_geometry.py` |
 | Path resampling, landmarks, crossings, and masks | `fields/`, `tests/test_geometry.py` |
-| Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `shards.py`, `tests/test_acceptance.py`, `tests/test_shards.py` |
+| Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `shards/`, `tests/test_acceptance.py`, `tests/test_shards.py` |
 | Warps, corruptions, metrics, and inspections | `views.py`, `effects.py`, `eval.py`, `inspection.py`, `tests/test_views.py` |
 | JSON encoding and archive file operations | `serialization.py`, `archive_files.py`, `tests/test_shards.py` |
 | Release preparation and verification | `release.py`, `tools/verify.py`, `tools/commit_rules.py`, `tests/test_release.py` |
@@ -34,7 +34,7 @@ benchmarks in `configs/development/` and the Agg seed and font notice in
 through `defaults.resource`. Write generated calibration reports under ignored
 `reports/calibration/`.
 
-Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation, drawing, theme, and profile defaults. Use the Typer commands `config show`, `config export`, and `config validate` to check effective settings. The CLI uses the same loader for file overlays and `--set`. Resolve custom font references in `font_assets.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render/` to draw axes and artists, then capture native paths and raster layers in `RenderResult`. Use `fields/` to resolve field prerequisites and derive targets. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
+Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation, drawing, theme, and profile defaults. Use the Typer commands `config show`, `config export`, and `config validate` to check effective settings. The CLI uses the same loader for file overlays and `--set`. Resolve custom font references in `font_assets.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render/` to draw axes and artists, then capture native paths and raster layers in `RenderResult`. Use `fields/` to resolve target prerequisites and assemble maps. Read per-instance paths, dense maps, masks, and landmarks in their owning submodules. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
 
 For a sample defect, reproduce with the seed, split, index, config, and profile. Compare the sampled observations, native display geometry, and extracted targets in that order. Use the smallest fixture that exposes the difference. For example, check plotted geometry and the artist alpha separately when a dashed or translucent stroke has an unexpected mask.
 

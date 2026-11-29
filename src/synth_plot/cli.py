@@ -81,7 +81,7 @@ def generate(
     if archive_format == "zip":
         write_dataset(source, output, count, workers=workers)
     else:
-        from .shards import write_shards
+        from .shards.writer import write_shards
 
         write_shards(
             source,

@@ -18,7 +18,8 @@ import msgspec
 from .archive_files import byte_sha256, file_sha256
 from .config import Config, load_config
 from .serialization import write_json
-from .shards import ShardArchive, write_shards
+from .shards.reader import ShardArchive
+from .shards.writer import write_shards
 from .spec import canonical_bytes
 from .split.manifest import Manifest, build_manifest, verify_manifest
 from .split.quotas import check_capacity, subset_selection
