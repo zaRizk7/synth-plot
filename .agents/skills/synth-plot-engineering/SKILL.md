@@ -20,7 +20,7 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 | Difficulty measures and training calibration | `complexity.py`, `tools/calibrate.py` |
 | Native drawing, transforms, clipping, and artist layers | `render.py`, `tests/test_geometry.py` |
 | Path resampling, landmarks, crossings, and masks | `fields.py`, `tests/test_geometry.py` |
-| Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `tests/test_acceptance.py` |
+| Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `shards.py`, `tests/test_acceptance.py`, `tests/test_shards.py` |
 | Command-line interface and optional PyTorch adapter | `cli.py`, `torch.py`, `tests/test_torch.py` |
 
 Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. Update this map when ownership or entry points change.

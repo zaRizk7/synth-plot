@@ -41,6 +41,13 @@ and JSON metadata. The writer publishes the manifest after it completes the
 requested range. The image in the bundle includes any sampled blur, noise, or
 Joint Photographic Experts Group (JPEG) compression.
 
+Use `generate --format shard --shard-size 64` to write indexed tar
+shards. Each entry has PNG pixels and a typed MessagePack record. The
+reader calculates dense distance and tangent targets on first access when
+the record contains their base paths. Use `--format spec` to store only the
+resolved specification and profile. A spec archive requires the recorded
+renderer environment. Open all archive formats with `Dataset.offline`.
+
 ## Set up splits
 
 Give every split its own `SplitSpace`. Reuse a space with different split names

@@ -12,6 +12,7 @@ from .sampling import SampleKey, Scene, sample_scene, validate_rules
 from .spec import ARCHIVE_SCHEMA, SampleSpec, make_sample, resolve
 
 if TYPE_CHECKING:
+    from .shards import ShardArchive
     from .storage import Archive
 
 SCHEMA = ARCHIVE_SCHEMA
@@ -67,7 +68,10 @@ class Dataset[T]:
     """A finite, indexable dataset with an optional whole-sample transform."""
 
     def __init__(
-        self, source: Generator | Archive, count: int, transform: Callable[[Sample], T]
+        self,
+        source: Generator | Archive | ShardArchive,
+        count: int,
+        transform: Callable[[Sample], T],
     ):
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             raise ValueError("Count must be a nonnegative integer")
@@ -107,9 +111,9 @@ class Dataset[T]:
     def offline(
         root: str | Path, transform: Callable[[Sample], T] | None = None
     ) -> Dataset[Sample] | Dataset[T]:
-        from .storage import Archive
+        from .storage import open_archive
 
-        archive = Archive(Path(root))
+        archive = open_archive(Path(root))
         if transform is None:
             return Dataset(archive, len(archive), _identity)
         return Dataset(archive, len(archive), transform)

@@ -14,7 +14,7 @@ from io import BytesIO
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
 import numpy as np
@@ -26,6 +26,9 @@ from .model import AxisScale, Coordinates, Instance, Sample
 from .render import renderer_versions
 from .sampling import digest
 from .spec import SEMANTICS_VERSION, SampleSpec
+
+if TYPE_CHECKING:
+    from .shards import ShardArchive
 
 INSTANCE_ARRAYS = (
     "observations_data",
@@ -208,6 +211,8 @@ def write_dataset(
     lock = root / ".writer.lock"
     with lock.open("a+b") as handle:
         _lock_writer(handle)
+        if (root / "shard-configuration.json").exists():
+            raise ValueError("This directory contains an indexed shard archive")
         if identity.exists():
             if (
                 json.loads(identity.read_text(encoding="utf-8"))["configuration"]
@@ -287,12 +292,22 @@ class Archive:
         )
 
 
+def open_archive(root: Path) -> Archive | ShardArchive:
+    """Open an indexed shard directory or a legacy ZIP archive."""
+    header = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if header.get("format") in ("shard", "spec"):
+        from .shards import ShardArchive
+
+        return ShardArchive(root)
+    return Archive(root)
+
+
 def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
     """Report duplicate geometry or images and provenance shared across splits."""
     seen: dict[tuple[str, str], tuple[str, int, str]] = {}
     findings = []
     for root in roots:
-        archive = Archive(Path(root))
+        archive = open_archive(Path(root))
         for index in range(len(archive)):
             sample = archive[index]
             metadata = sample.metadata

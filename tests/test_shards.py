@@ -1,0 +1,106 @@
+from pathlib import Path
+from tarfile import open as open_tar
+
+import numpy as np
+import pytest
+
+from synth_plot import Dataset, Generator, SplitSpace
+
+
+def test_shard_formats_match_online_and_resume(tmp_path: Path) -> None:
+    from synth_plot.shards import write_shards
+
+    generator = Generator("indexed-shards", space=SplitSpace(sizes=((192, 128),)))
+    roots = [tmp_path / item for item in ("serial", "parallel", "spec")]
+    write_shards(generator, roots[0], 3, shard_size=2)
+    write_shards(generator, roots[1], 3, shard_size=2, workers=2)
+    write_shards(generator, roots[2], 3, shard_size=2, spec_only=True)
+    with open_tar(roots[0] / "000000.tar") as bundle:
+        names = bundle.getnames()
+        assert len(names) == 4
+        assert names[0].endswith(".png") and names[1].endswith(".gt.msgpack")
+    for root in roots:
+        result = Dataset.offline(root)
+        assert len(result) == 3
+        for index in range(3):
+            expected = generator[index]
+            item = result[index]
+            np.testing.assert_array_equal(item.image, expected.image)
+            assert item.metadata == expected.metadata
+            assert item.maps.keys() == expected.maps.keys()
+            for name in item.maps:
+                np.testing.assert_array_equal(item.maps[name], expected.maps[name])
+    bad = roots[0] / "000000.tar"
+    original = bad.read_bytes()
+    with bad.open("r+b") as file:
+        file.seek(512)
+        file.write(b"broken")
+    good = roots[0] / "000001.tar"
+    unaffected = good.stat().st_mtime_ns
+    with pytest.raises(ValueError, match="checksum"):
+        Dataset.offline(roots[0])[0]
+    write_shards(generator, roots[0], 3, shard_size=2)
+    assert bad.read_bytes() == original
+    assert good.stat().st_mtime_ns == unaffected
+
+
+def test_indexed_archive_can_expand_partial_shard(tmp_path: Path) -> None:
+    from synth_plot.cli import main
+
+    args = [
+        "generate",
+        str(tmp_path),
+        "--seed",
+        "append",
+        "--format",
+        "shard",
+        "--shard-size",
+        "2",
+        "--set",
+        "space.sizes=[[192,128]]",
+    ]
+    assert main([*args, "--count", "1"]) == 0
+    first = Dataset.offline(tmp_path)[0]
+    assert main([*args, "--count", "3"]) == 0
+    result = Dataset.offline(tmp_path)
+    assert len(result) == 3
+    assert first.metadata == result[0].metadata
+    assert main([*args, "--count", "1"]) == 2
+
+
+def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
+    import json
+
+    from synth_plot.shards import LazyMaps, write_shards
+
+    generator = Generator("partial", space=SplitSpace(sizes=((192, 128),)))
+    write_shards(generator, tmp_path, 1)
+    first = Dataset.offline(tmp_path)[0]
+    assert isinstance(first.maps, LazyMaps)
+    assert "distance" in first.maps and first.maps.cache is None
+    assert first.maps["distance"].shape == (128, 192)
+    assert first.maps.cache is not None
+    index = tmp_path / "000000.json"
+    good = index.read_bytes()
+    payload = json.loads(good)
+    payload["entries"][0]["record"]["offset"] += 1
+    index.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="checksum"):
+        Dataset.offline(tmp_path)[0]
+    write_shards(generator, tmp_path, 1)
+    assert index.read_bytes() == good
+    assert Dataset.offline(tmp_path)[0].metadata == first.metadata
+
+
+def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
+    import json
+
+    from synth_plot import Holdout
+    from synth_plot.shards import write_shards
+
+    generator = Generator("fails", space=SplitSpace(exclude=(Holdout(),), attempts=1))
+    with pytest.raises(ValueError, match=r"Sample train/default\[0\]"):
+        write_shards(generator, tmp_path, 1)
+    report = json.loads((tmp_path / "failure.json").read_text(encoding="utf-8"))
+    assert report["error"].startswith("Sample train/default[0]")
+    assert not (tmp_path / "manifest.json").exists()

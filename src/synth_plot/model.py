@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -596,7 +597,7 @@ class Coordinates:
 class Sample:
     image: NDArray[np.uint8]
     instances: list[Instance]
-    maps: dict[str, Array]
+    maps: Mapping[str, Array]
     metadata: dict[str, JSON]
     coordinates: Coordinates
 

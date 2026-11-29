@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from statistics import median
 from time import perf_counter
-from typing import Annotated
+from typing import Annotated, Literal
 
 import msgspec
 import typer
@@ -64,15 +64,34 @@ def generate(
     seed: Seed,
     count: Count,
     workers: int = 1,
+    archive_format: Annotated[
+        Literal["zip", "shard", "spec"], typer.Option("--format")
+    ] = "zip",
+    shard_size: Annotated[int, typer.Option(min=1)] = 64,
+    subset: str | None = None,
     split: str = "train",
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
     """Write or resume an offline split."""
     source = load_config(*(config or ()), settings=settings or ()).generator(
-        seed=seed, split=split
+        seed=seed,
+        split=split,
+        subset=subset,
     )
-    write_dataset(source, output, count, workers=workers)
+    if archive_format == "zip":
+        write_dataset(source, output, count, workers=workers)
+    else:
+        from .shards import write_shards
+
+        write_shards(
+            source,
+            output,
+            count,
+            workers=workers,
+            shard_size=shard_size,
+            spec_only=archive_format == "spec",
+        )
 
 
 @app.command()
