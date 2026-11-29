@@ -54,13 +54,16 @@ class Config(msgspec.Struct, frozen=True):
                 names otherwise.
         """
         values: Table = msgspec.to_builtins(self)
-        values["space"] = space_settings(
-            self.space, include_font_paths=include_font_paths
-        )
-        values["splits"] = {
-            name: space_settings(space, include_font_paths=include_font_paths)
-            for name, space in self.splits.items()
-        }
+        common = space_settings(self.space, include_font_paths=include_font_paths)
+        splits = {}
+        for name, space in self.splits.items():
+            settings = space_settings(space, include_font_paths=include_font_paths)
+            if "distributions" in common and "distributions" not in settings:
+                # The split resets the common settings to the packaged bounds.
+                settings["distributions"] = msgspec.to_builtins(space.distributions)
+            splits[name] = settings
+        values["space"] = common
+        values["splits"] = splits
         return values
 
     def space_for(self, split: str) -> SplitSpace:

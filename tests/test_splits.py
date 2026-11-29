@@ -677,3 +677,23 @@ def test_config_rejects_invalid_expression_bounds(
     )
     with pytest.raises(ValueError, match=message):
         load_config(path)
+
+
+def test_export_preserves_split_with_default_sampling_bounds(tmp_path: Path) -> None:
+    from synth_plot.config import load_config
+
+    path = tmp_path / "split.toml"
+    path.write_text(
+        '[space]\nfamilies = ["linear"]\ndepth = [0, 0]\n'
+        "[space.distributions.parameters.linear]\nslope_factor = [1.25, 1.25]\n"
+        "[splits.train.distributions.parameters.linear]\nslope_factor = [0.5, 1.6]\n",
+        encoding="utf-8",
+    )
+    config = load_config(path)
+    assert config.space_for("train").distributions == SplitSpace().distributions
+    assert config.space.distributions != config.space_for("train").distributions
+    output = tmp_path / "exported.json"
+    assert main(["config", "export", str(output), "--config", str(path)]) == 0
+    restored = load_config(output)
+    assert restored.space_for("train") == config.space_for("train")
+    assert restored.generator().spec(0) == config.generator().spec(0)
