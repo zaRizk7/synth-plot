@@ -11,9 +11,18 @@ import msgspec
 import numpy as np
 from PIL import Image
 
-from .model import JSON, Array, Points, Sample
+from .model import JSON, Array, Points, Profile, Sample
 from .sampling.keys import SampleKey
-from .views import Kind, Step, Warp, catalogue, view_pair, warp_sample
+from .views import (
+    Catalogue,
+    Kind,
+    ReportSettings,
+    Step,
+    Warp,
+    catalogue,
+    view_pair,
+    warp_sample,
+)
 
 if TYPE_CHECKING:
     from .dataset import Generator
@@ -208,20 +217,22 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
     return [float(value) for value in np.quantile(means, [0.025, 0.975])]
 
 
-def robustness_report(
-    source: Generator,
-    *,
-    count: int = 500,
-    score: Callable[[Sample], float] = darkest_score,
-    measure_similarity: Callable[[Sample, Sample], float] = similarity,
-    interactions: bool = False,
-    scenarios: bool = False,
-    severity_curves: bool = True,
-) -> dict[str, JSON]:
-    """Measure ordered paired views from a fixed evaluation prefix."""
-    if count < 1:
-        raise ValueError("Evaluation count must be positive")
-    settings = catalogue()
+class _ConditionStats(msgspec.Struct):
+    pairs: list[JSON] = msgspec.field(default_factory=list)
+    relative: list[float] = msgspec.field(default_factory=list)
+    deltas: list[float] = msgspec.field(default_factory=list)
+    consistency: list[float] = msgspec.field(default_factory=list)
+    flips: int = 0
+    destroyed: int = 0
+
+
+type _Conditions = dict[str, tuple[Step, ...]]
+type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
+
+
+def _report_conditions(
+    settings: Catalogue, *, severity_curves: bool, interactions: bool, scenarios: bool
+) -> tuple[list[Kind], _Conditions, _ScenarioGroups]:
     family_names: list[Kind] = [
         name for name, family in settings.family.items() if family.split == "test"
     ]
@@ -252,59 +263,68 @@ def robustness_report(
                         Step(families[index], 3) for index in members
                     )
             scenario_subsets[name] = subsets
-    pairs: dict[str, list[JSON]] = {name: [] for name in conditions}
-    relative: dict[str, list[float]] = {name: [] for name in conditions}
-    deltas: dict[str, list[float]] = {name: [] for name in conditions}
-    consistency: dict[str, list[float]] = {name: [] for name in conditions}
-    flips: dict[str, int] = dict.fromkeys(conditions, 0)
-    destroyed: dict[str, int] = dict.fromkeys(conditions, 0)
-    for index in range(count):
-        base = source[index]
-        initial = score(base)
-        visible = sum(np.count_nonzero(item.visible) for item in base.instances)
-        for name, steps in conditions.items():
-            _, derived = view_pair(base, steps, profile=source.profile)
-            ssim = measure_similarity(base, derived)
-            final = score(derived)
-            remaining = sum(
-                np.count_nonzero(item.visible) for item in derived.instances
-            )
-            weak = ssim < settings.report.image_floor or (
-                visible and remaining / visible < settings.report.visibility_floor
-            )
-            pairs[name].append(
-                {
-                    "sample_id": base.metadata["sample_id"],
-                    "view_id": derived.metadata["sample_id"],
-                    "image_digest": derived.metadata["image_digest"],
-                    "ssim": ssim,
-                    "base_score": initial,
-                    "view_score": final,
-                    "evidence_floor": bool(weak),
-                }
-            )
-            if weak:
-                destroyed[name] += 1
-                continue
-            deltas[name].append(final - initial)
-            if initial > 0:
-                relative[name].append(final / initial)
-            elif final == 0:
-                relative[name].append(1.0)
-            flips[name] += int((initial >= 0.5) != (final >= 0.5))
-            value = derived.metadata.get("warp")
-            if isinstance(value, dict) and len(steps) == 1:
-                warp = msgspec.convert(value, type=Warp)
-                old_size = (base.image.shape[1], base.image.shape[0])
-                restored = warp_sample(
-                    derived, warp.inverse(old_size), profile=source.profile
-                )
-                consistency[name].append(
-                    _iou(base.maps["binary"], restored.maps["binary"])
-                )
+    return family_names, conditions, scenario_subsets
+
+
+def _measure_sample(
+    base: Sample,
+    profile: Profile,
+    conditions: _Conditions,
+    settings: ReportSettings,
+    score: Callable[[Sample], float],
+    measure_similarity: Callable[[Sample, Sample], float],
+    results: dict[str, _ConditionStats],
+) -> None:
+    initial = score(base)
+    visible = sum(np.count_nonzero(item.visible) for item in base.instances)
+    for name, steps in conditions.items():
+        _, derived = view_pair(base, steps, profile=profile)
+        ssim = measure_similarity(base, derived)
+        final = score(derived)
+        remaining = sum(np.count_nonzero(item.visible) for item in derived.instances)
+        weak = ssim < settings.image_floor or (
+            visible and remaining / visible < settings.visibility_floor
+        )
+        stats = results[name]
+        stats.pairs.append(
+            {
+                "sample_id": base.metadata["sample_id"],
+                "view_id": derived.metadata["sample_id"],
+                "image_digest": derived.metadata["image_digest"],
+                "ssim": ssim,
+                "base_score": initial,
+                "view_score": final,
+                "evidence_floor": bool(weak),
+            }
+        )
+        if weak:
+            stats.destroyed += 1
+            continue
+        stats.deltas.append(final - initial)
+        if initial > 0:
+            stats.relative.append(final / initial)
+        elif final == 0:
+            stats.relative.append(1.0)
+        stats.flips += int((initial >= 0.5) != (final >= 0.5))
+        value = derived.metadata.get("warp")
+        if isinstance(value, dict) and len(steps) == 1:
+            warp = msgspec.convert(value, type=Warp)
+            old_size = (base.image.shape[1], base.image.shape[0])
+            restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
+            stats.consistency.append(_iou(base.maps["binary"], restored.maps["binary"]))
+
+
+def _summarize_conditions(
+    results: dict[str, _ConditionStats],
+    conditions: _Conditions,
+    settings: ReportSettings,
+    *,
+    seed: str,
+) -> tuple[dict[str, JSON], dict[str, float]]:
     summaries: dict[str, JSON] = {}
     means: dict[str, float] = {}
-    for name, values in relative.items():
+    for name, stats in results.items():
+        values = stats.relative
         means[name] = float(np.mean(values)) if values else 0.0
         ordered: list[JSON] = [
             {"kind": step.kind, "severity": step.severity} for step in conditions[name]
@@ -319,21 +339,29 @@ def robustness_report(
             if values
             else None,
             "paired_confidence_interval": _paired(
-                deltas[name],
-                seed=source.seed,
+                stats.deltas,
+                seed=seed,
                 name=name,
-                draws=settings.report.bootstrap_draws,
+                draws=settings.bootstrap_draws,
             ),
-            "evidence_floor_count": destroyed[name],
-            "flip_rate": flips[name] / len(deltas[name]) if deltas[name] else None,
-            "inverse_warp_consistency": float(np.mean(consistency[name]))
-            if consistency[name]
+            "evidence_floor_count": stats.destroyed,
+            "flip_rate": stats.flips / len(stats.deltas) if stats.deltas else None,
+            "inverse_warp_consistency": float(np.mean(stats.consistency))
+            if stats.consistency
             else None,
-            "pairs": pairs[name],
+            "pairs": stats.pairs,
         }
+    return summaries, means
+
+
+def _scenario_stress(
+    catalogue_settings: Catalogue,
+    scenario_subsets: _ScenarioGroups,
+    means: dict[str, float],
+) -> dict[str, JSON]:
     stress: dict[str, JSON] = {}
     for scenario, groups in scenario_subsets.items():
-        nodes = settings.scenarios[scenario]
+        nodes = catalogue_settings.scenarios[scenario]
         n = len(nodes)
         baseline = 1.0
         attribution: dict[str, JSON] = {}
@@ -366,21 +394,71 @@ def robustness_report(
                 for size in range(1, n + 1)
             ],
         }
+    return stress
+
+
+def _pairwise_interactions(
+    family_names: list[Kind], means: dict[str, float]
+) -> dict[str, JSON]:
     pairwise: dict[str, JSON] = {}
-    if interactions:
-        for left, right in combinations(family_names, 2):
-            first, second = means[f"{left}+{right}"], means[f"{right}+{left}"]
-            independent = means[f"{left}/3"] * means[f"{right}/3"]
-            pairwise[f"{left}+{right}"] = {
-                "independent": independent,
-                "interaction": first - independent,
-                "order_difference": first - second,
-            }
+    for left, right in combinations(family_names, 2):
+        first, second = means[f"{left}+{right}"], means[f"{right}+{left}"]
+        independent = means[f"{left}/3"] * means[f"{right}/3"]
+        pairwise[f"{left}+{right}"] = {
+            "independent": independent,
+            "interaction": first - independent,
+            "order_difference": first - second,
+        }
+    return pairwise
+
+
+def _severity_areas(
+    family_names: list[Kind], means: dict[str, float]
+) -> dict[str, float]:
     areas: dict[str, float] = {}
-    if severity_curves:
-        for family_name in family_names:
-            values = [1.0, *(means[f"{family_name}/{level}"] for level in range(1, 6))]
-            areas[family_name] = float(np.trapezoid(values, dx=0.2))
+    for family_name in family_names:
+        values = [1.0, *(means[f"{family_name}/{level}"] for level in range(1, 6))]
+        areas[family_name] = float(np.trapezoid(values, dx=0.2))
+    return areas
+
+
+def robustness_report(
+    source: Generator,
+    *,
+    count: int = 500,
+    score: Callable[[Sample], float] = darkest_score,
+    measure_similarity: Callable[[Sample, Sample], float] = similarity,
+    interactions: bool = False,
+    scenarios: bool = False,
+    severity_curves: bool = True,
+) -> dict[str, JSON]:
+    """Measure ordered paired views from a fixed evaluation prefix."""
+    if count < 1:
+        raise ValueError("Evaluation count must be positive")
+    settings = catalogue()
+    families, conditions, groups = _report_conditions(
+        settings,
+        severity_curves=severity_curves,
+        interactions=interactions,
+        scenarios=scenarios,
+    )
+    results = {name: _ConditionStats() for name in conditions}
+    for index in range(count):
+        _measure_sample(
+            source[index],
+            source.profile,
+            conditions,
+            settings.report,
+            score,
+            measure_similarity,
+            results,
+        )
+    summaries, means = _summarize_conditions(
+        results, conditions, settings.report, seed=source.seed
+    )
+    areas = _severity_areas(families, means) if severity_curves else {}
+    pairwise = _pairwise_interactions(families, means) if interactions else {}
+    stress = _scenario_stress(settings, groups, means)
     return {
         "count": count,
         "split": source.split,
