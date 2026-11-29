@@ -151,6 +151,56 @@ def benchmark(
         raise typer.Exit(1)
 
 
+@app.command(name="release-prep")
+def release_prep(
+    out: Annotated[Path, typer.Option()],
+    lock: Annotated[Path, typer.Option()] = Path("uv.lock"),
+    subset: Annotated[list[str] | None, typer.Option()] = None,
+    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    workers: Annotated[int, typer.Option(min=1)] = 1,
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Prepare and verify a release candidate on disk."""
+    from .release import prepare_release
+
+    resolved = load_config(*(config or ()), settings=settings or ())
+    key = prepare_release(
+        resolved, out, lock=lock, selectors=subset or (), limit=limit, workers=workers
+    )
+    typer.echo(key.manifest_root)
+
+
+@app.command()
+def fetch(source: str, out: Annotated[Path, typer.Option()]) -> None:
+    """Fetch a release directory and verify its checksums."""
+    from .release import fetch_release
+
+    typer.echo(fetch_release(source, out).manifest_root)
+
+
+@app.command(name="rebuild")
+def rebuild_release(
+    key: Annotated[Path, typer.Option()],
+    out: Annotated[Path, typer.Option()],
+    reference: Annotated[Path | None, typer.Option()] = None,
+    subset: Annotated[list[str] | None, typer.Option()] = None,
+    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Rebuild a manifest and compare it with a release key."""
+    from .release import rebuild
+
+    resolved = load_config(*(config or ()), settings=settings or ())
+    canonical = rebuild(
+        resolved, key, out, reference=reference, selectors=subset or (), limit=limit
+    )
+    typer.echo("canonical" if canonical else "non-canonical")
+    if not canonical:
+        raise typer.Exit(1)
+
+
 @app.command()
 def inspect(
     archive: Path,

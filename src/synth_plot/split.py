@@ -123,7 +123,7 @@ def subset_space(space: SplitSpace, subset: Subset) -> SplitSpace:
     release = definition()
     bounds = {"train": (0, 70), "validation": (70, 80), "test": (80, 100)}
     bucket_low, bucket_high = bounds[subset.split]
-    options = msgspec.json.decode(msgspec.json.encode(space))
+    options = msgspec.json.decode(msgspec.json.encode(asdict(space)))
     options["provenance"] = [bucket_low, bucket_high, release.buckets]
     options["provenance_salt"] = release.salt
     if not subset.axes:
@@ -416,12 +416,12 @@ def audit_manifest(manifest: Manifest) -> dict[str, JSON]:
             # At most four differing bits leave at least one identical band.
             bits = (row.perceptual_hash >> (13 * band)) & ((1 << 13) - 1)
             candidates = neighbors.setdefault((band, bits), {})
-            for (split, value), identifier in candidates.items():
+            for (split, fingerprint), identifier in candidates.items():
                 pair = (identifier, row.sample_id)
                 if (
                     split != row.split
                     and pair not in observed
-                    and (value ^ row.perceptual_hash).bit_count() <= 4
+                    and (fingerprint ^ row.perceptual_hash).bit_count() <= 4
                 ):
                     duplicates.append(
                         {

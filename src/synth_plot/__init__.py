@@ -1,5 +1,6 @@
 """Synthetic scientific line plots and spatial training annotations."""
 
+from importlib.metadata import version
 from importlib.util import find_spec
 
 from .dataset import SCHEMA, Dataset, Generator
@@ -15,6 +16,8 @@ from .model import (
 )
 from .spec import SampleSpec, make_sample, resolve_sample
 from .storage import audit_splits, write_dataset
+
+__version__ = version("synth-plot")
 
 __all__ = [
     "SCHEMA",
