@@ -68,3 +68,29 @@ def test_exponential_axis_limits_include_observations() -> None:
             curve.observed
         ]
         assert np.all((0 <= points[:, 1]) & (points[:, 1] < sample.image.shape[0]))
+
+
+def test_resume_repairs_bundle_with_corrupt_deflate_data(tmp_path: Path) -> None:
+    from io import BytesIO
+    from struct import unpack_from
+    from zipfile import ZipFile
+
+    source = synth_plot.Generator(
+        "deflate repair", profile=synth_plot.Profile(targets=("points",))
+    )
+    synth_plot.write_dataset(source, tmp_path, 1)
+    path = tmp_path / "000000000.zip"
+    with ZipFile(path) as bundle:
+        members = {name: bundle.read(name) for name in bundle.namelist()}
+    arrays = bytearray(members["arrays.npz"])
+    with ZipFile(BytesIO(arrays)) as bundle:
+        member = bundle.infolist()[0]
+    name_size, extra_size = unpack_from("<HH", arrays, member.header_offset + 26)
+    payload_offset = member.header_offset + 30 + name_size + extra_size
+    arrays[payload_offset] = 0b111  # Reserved deflate block type.
+    members["arrays.npz"] = bytes(arrays)
+    with ZipFile(path, "w") as bundle:
+        for name, payload in members.items():
+            bundle.writestr(name, payload)
+    synth_plot.write_dataset(source, tmp_path, 1)
+    assert synth_plot.Dataset.offline(tmp_path)[0].metadata == source[0].metadata

@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
+from zlib import error as DeflateError
 
 import msgspec
 import numpy as np
@@ -213,7 +214,16 @@ def _valid_sample(path: Path, configuration: str, split: str, index: int) -> boo
         return False
     try:
         _read_bundle(path, configuration, split, index)
-    except (BadZipFile, ValueError, KeyError, IndexError, TypeError, EOFError, OSError):
+    except (
+        BadZipFile,
+        DeflateError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        EOFError,
+        OSError,
+    ):
         return False
     return True
 
