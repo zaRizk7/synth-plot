@@ -1,4 +1,8 @@
-"""Initialize Agg and resolve explicit font files."""
+"""Initialize Agg and resolve explicit font files.
+
+Initialize the renderer before drawing any chart. Resolve a custom font by its
+digest before handing its local path to Matplotlib.
+"""
 
 import atexit
 import os
@@ -62,6 +66,14 @@ def renderer_versions() -> tuple[str, str]:
 
 
 def _packaged_font(name: str) -> Path:
+    """Return the path to a supported packaged font.
+
+    Args:
+        name: Supported packaged font family name.
+
+    Raises:
+        ValueError: The name does not identify a packaged font.
+    """
     filename = DEFAULT_FONTS.get(name)
     if filename is None:
         raise ValueError(f"Unknown packaged font {name!r}")
@@ -70,12 +82,26 @@ def _packaged_font(name: str) -> Path:
 
 @cache
 def _custom_font_directory() -> Path:
+    """Return the directory used for copies of custom fonts."""
     directory = TemporaryDirectory(prefix="synth-plot-fonts-")
     atexit.register(directory.cleanup)
     return Path(directory.name)
 
 
 def _custom_font(asset: FontAsset, registry: FontRegistry | None) -> Path:
+    """Verify the registry entry and return its digest-named cached path.
+
+    Args:
+        asset: Stored custom font name and digest.
+        registry: Mapping of registered font names to local font paths.
+
+    Returns:
+        Path to the local digest-named copy of the font file.
+
+    Raises:
+        ValueError: The supplied font bytes differ from the digest or are
+            invalid.
+    """
     data = font_bytes(asset.name, registry or {})
     digest = byte_sha256(data)
     if digest != asset.sha256:
@@ -93,7 +119,19 @@ def _custom_font(asset: FontAsset, registry: FontRegistry | None) -> Path:
 
 
 def font_path(spec: SampleSpec, registry: FontRegistry | None) -> Path | None:
-    """Find the explicit font file for the resolved specification."""
+    """Find the explicit font file for the resolved specification.
+
+    Args:
+        spec: Resolved specification for one chart.
+        registry: Mapping of registered font names to local font paths.
+
+    Returns:
+        Explicit packaged or custom font path, or None for ordinary font lookup.
+
+    Raises:
+        ValueError: A resolved custom font does not match its stored name or
+            digest.
+    """
     name = spec.appearance.font
     if spec.font_asset is not None:
         if spec.font_asset.name != name:
@@ -103,13 +141,27 @@ def font_path(spec: SampleSpec, registry: FontRegistry | None) -> Path | None:
 
 
 def font_properties(name: str, path: Path | None) -> dict[str, Any]:
-    """Return Matplotlib properties for one chart label."""
+    """Return Matplotlib properties for one chart label.
+
+    Args:
+        name: Resolved font family name.
+        path: Explicit font path, or None to use the default font lookup.
+    """
     if path is None:
         return {"fontfamily": name}
     return {"fontproperties": FontProperties(fname=path)}
 
 
 def chart_image(canvas: FigureCanvasAgg, effects: Effects) -> np.ndarray:
+    """Read the Agg canvas and apply the resolved pixel effects.
+
+    Args:
+        canvas: Agg canvas that owns the chart.
+        effects: Resolved blur, noise, and JPEG settings.
+
+    Returns:
+        RGB pixels with the requested photometric effects applied.
+    """
     image = np.asarray(canvas.buffer_rgba())[:, :, :3].copy()
     return photometric(
         image,

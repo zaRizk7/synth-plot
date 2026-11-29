@@ -1,4 +1,8 @@
-"""Place landmarks and rasterize their heatmaps."""
+"""Place landmarks and rasterize their heatmaps.
+
+Use landmark_fields to identify endpoints and extrema. Pass its raster to
+landmark_heatmaps to obtain Gaussian responses.
+"""
 
 import numpy as np
 
@@ -8,7 +12,15 @@ from ..model import JSON, Array, Instance
 def landmark_fields(
     instances: list[Instance], shape: tuple[int, int]
 ) -> tuple[list[JSON], np.ndarray]:
-    """Mark visible endpoints and global extrema on the pixel grid."""
+    """Mark visible endpoints and global extrema on the pixel grid.
+
+    Args:
+        instances: Chart series or the requested number of series.
+        shape: Raster height and width, in array order.
+
+    Returns:
+        A tuple of landmark records and a raster of landmark class positions.
+    """
     height, width = shape
     labels: list[JSON] = []
     raster = np.zeros((len(instances), height, width), dtype=np.uint8)
@@ -38,7 +50,16 @@ def landmark_fields(
 
 
 def landmark_heatmaps(raster: Array, shape: tuple[int, int], sigma: float) -> Array:
-    """Encode a Gaussian heatmap for each landmark class."""
+    """Encode a Gaussian heatmap for each landmark class.
+
+    Args:
+        raster: Landmark class positions used to place heatmap responses.
+        shape: Raster height and width, in array order.
+        sigma: Gaussian standard deviation in pixels.
+
+    Returns:
+        Gaussian heatmaps on the input pixel grid.
+    """
     height, width = shape
     heatmaps = np.zeros((len(raster), 4, height, width), dtype=np.float32)
     radius = min(int(np.ceil(3 * sigma)), max(height, width))

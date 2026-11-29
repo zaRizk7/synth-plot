@@ -1,4 +1,8 @@
-"""Prepare and check portable dataset release candidates."""
+"""Prepare and check portable dataset release candidates.
+
+Use prepare_release to create a local candidate. Use verify_release or
+fetch_release to check its declared files before use.
+"""
 
 from __future__ import annotations
 
@@ -28,6 +32,16 @@ DATASET_VERSION = "1.0.0"
 
 
 class ReleaseKey(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """Hashes and versions needed to reconstruct a dataset release.
+
+    Attributes:
+        dataset_version: Version of the generated dataset release.
+        package_version: Version of the package that generated the release.
+        config_hash: Digest of the effective generation settings.
+        root_seed: Root seed used to resolve samples in the manifest.
+        manifest_root: Merkle root of the release manifest.
+    """
+
     dataset_version: str
     package_version: str
     config_hash: str
@@ -36,6 +50,12 @@ class ReleaseKey(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
 
 def _config_hash(config: Config) -> str:
+    """Return the hash of the effective config without local font paths.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+    """
     return byte_sha256(canonical_bytes(config.document(include_font_paths=False)))
 
 
@@ -48,7 +68,24 @@ def prepare_release(
     limit: int | None = None,
     workers: int = 1,
 ) -> ReleaseKey:
-    """Prepare a local release candidate with an immutable checksum list."""
+    """Prepare a local release candidate with an immutable checksum list.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        output: Path at which to write the result.
+        lock: Path to the dependency lock file copied into the release.
+        selectors: Evaluation namespace selectors in the requested order.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        workers: Number of worker processes. Use one for serial execution.
+
+    Returns:
+        The key required to reproduce the release manifest.
+
+    Raises:
+        FileExistsError: The output directory already exists.
+    """
     if output.exists():
         raise FileExistsError(output)
     with TemporaryDirectory(
@@ -111,6 +148,18 @@ def prepare_release(
 
 
 def _checksums(text: str) -> dict[str, str]:
+    """Parse and validate the checksum list for a release.
+
+    Args:
+        text: Input text to parse.
+
+    Returns:
+        Expected SHA-256 digests keyed by safe relative paths.
+
+    Raises:
+        ValueError: A checksum line has an invalid digest or unsafe or repeated
+            path.
+    """
     result = {}
     for row in text.splitlines():
         expected, sep, name = row.partition("  ")
@@ -135,7 +184,17 @@ def _checksums(text: str) -> dict[str, str]:
 
 
 def verify_release(root: Path) -> ReleaseKey:
-    """Verify file checksums, configuration identity and manifest identity."""
+    """Verify file checksums, configuration identity and manifest identity.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+
+    Returns:
+        The verified key for the release.
+
+    Raises:
+        ValueError: A release member is missing, unsafe, corrupt, or mismatched.
+    """
     checksums = _checksums((root / "SHA256SUMS").read_text(encoding="utf-8"))
     required = {
         "config.json",
@@ -183,11 +242,30 @@ def verify_release(root: Path) -> ReleaseKey:
 
 
 class _Readable(Protocol):
-    def read(self, size: int = -1, /) -> bytes: ...
+    """Common read interface for local files and HTTPS responses."""
+
+    def read(self, size: int = -1, /) -> bytes:
+        """Return up to size bytes, or read to the end when size is negative."""
+        ...
 
 
 @contextmanager
 def _release_file(source: str, name: str) -> Iterator[_Readable]:
+    """Open a local or HTTPS release file for streaming.
+
+    Args:
+        source: Local release directory or HTTPS release URL.
+        name: Safe path to a member relative to the release root.
+
+    Yields:
+        An open binary reader for one release file.
+
+    Raises:
+        OSError: The remote response length does not match the expected file
+            size.
+        ValueError: The member path is unsafe or the source is neither local nor
+            HTTPS.
+    """
     folder = Path(source)
     if folder.is_dir():
         path = folder / name
@@ -220,7 +298,19 @@ def _release_file(source: str, name: str) -> Iterator[_Readable]:
 
 
 def fetch_release(source: str, output: Path) -> ReleaseKey:
-    """Download or copy files, then publish the verified directory locally."""
+    """Download or copy files, then publish the verified directory locally.
+
+    Args:
+        source: Local release directory or HTTPS release URL.
+        output: Path at which to write the result.
+
+    Returns:
+        The verified key for the copied release.
+
+    Raises:
+        FileExistsError: The output directory already exists.
+        ValueError: The source or its checksums fail validation.
+    """
     if output.exists():
         raise FileExistsError(output)
     with TemporaryDirectory(
@@ -254,7 +344,25 @@ def rebuild(
     limit: int | None = None,
     workers: int = 1,
 ) -> bool:
-    """Regenerate manifest rows and record whether they match the rebuild key."""
+    """Regenerate manifest rows and record whether they match the rebuild key.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        key_file: Path to the stored rebuild key.
+        output: Path at which to write the result.
+        reference: Optional path to a manifest for comparison.
+        selectors: Evaluation namespace selectors in the requested order.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        workers: Number of worker processes. Use one for serial execution.
+
+    Returns:
+        True if the rebuilt manifest agrees with the stored release identity.
+
+    Raises:
+        ValueError: The reference manifest does not match the supplied key.
+    """
     key = msgspec.json.decode(key_file.read_bytes(), type=ReleaseKey)
     config = msgspec.structs.replace(config, seed=key.root_seed)
     expected: Manifest | None = (

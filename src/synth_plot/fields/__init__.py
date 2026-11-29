@@ -1,4 +1,8 @@
-"""Select spatial targets and assemble the requested maps and metadata."""
+"""Select spatial targets and assemble the requested maps and metadata.
+
+Use derive_targets after rendering a resolved chart. It uses the profile to
+select outputs and the renderer's native paths and coverage to build them.
+"""
 
 from __future__ import annotations
 
@@ -61,7 +65,18 @@ FIELD_DEPENDENCIES = {
 def select_fields(
     profile: Profile, *, legacy: bool = False
 ) -> tuple[set[str], set[str]]:
-    """Select output fields and resolve their prerequisites."""
+    """Select output fields and resolve their prerequisites.
+
+    Args:
+        profile: Controls which targets to compute and return.
+        legacy: Use the legacy target set for an older specification when true.
+
+    Returns:
+        A tuple of requested fields and their full dependency set.
+
+    Raises:
+        ValueError: A selected target or annotation tier is invalid.
+    """
     requested = (
         set(profile.targets)
         if profile.targets is not None
@@ -89,6 +104,11 @@ def select_fields(
     visiting: set[str] = set()
 
     def visit(name: str) -> None:
+        """Add a field and its prerequisites to the resolved set.
+
+        Raises:
+            ValueError: The dependencies for the field contain a cycle.
+        """
         if name in visiting:
             raise ValueError(f"Target dependency cycle at {name}")
         if name in resolved:
@@ -113,6 +133,21 @@ def _composite_instances(
     requested: set[str],
     dependencies: set[str],
 ) -> tuple[list[Instance], Array | None]:
+    """Derive instances against foreground coverage in paint order.
+
+    Args:
+        scene: Chart layout and sampled curves.
+        spec: Resolved specification for one chart.
+        render: Native image, coordinate mapping, and raster layers.
+        ink: Per-instance visible artist coverage in image space.
+        front: Foreground occluder coverage indexed by image position.
+        requested: Names of the requested output fields.
+        dependencies: Additional intermediate targets required by the requested
+            fields.
+
+    Returns:
+        The instance list and optional visible coverage layers.
+    """
     paths = "paths" in dependencies
     transmittance = front
     visible_ink = (
@@ -162,6 +197,15 @@ def _describe_scene(
     instances: list[Instance],
     metadata: dict[str, JSON],
 ) -> None:
+    """Add scene relationships and native anatomy to the metadata in place.
+
+    Args:
+        spec: Resolved specification for one chart.
+        render: Native image, coordinate mapping, and raster layers.
+        ink: Per-instance visible artist coverage in image space.
+        instances: Chart series or the requested number of series.
+        metadata: Metadata dictionary to update in place.
+    """
     vertical = spec.content.presentation == "vertical_time"
     paint = spec.appearance
     _, x_quantity, x_unit, y_quantity, y_unit = paint.axis_labels(vertical=vertical)
@@ -204,7 +248,20 @@ def derive_targets(
     requested: set[str],
     dependencies: set[str],
 ) -> tuple[list[Instance], dict[str, Array], dict[str, JSON]]:
-    """Derive requested targets from native paths and isolated artist alpha."""
+    """Derive requested targets from native paths and isolated artist alpha.
+
+    Args:
+        scene: Chart layout and sampled curves.
+        spec: Resolved specification for one chart.
+        render: Native image, coordinate mapping, and raster layers.
+        profile: Annotation profile that controls field radii and offsets.
+        requested: Names of the requested output fields.
+        dependencies: Additional intermediate targets required by the requested
+            fields.
+
+    Returns:
+        A tuple of instances, target maps keyed by name, and chart metadata.
+    """
     metadata = render.metadata
     if spec.semantics_version > "0.1":
         metadata["field_tiers"] = {

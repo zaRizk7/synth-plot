@@ -1,4 +1,8 @@
-"""Measure declared workloads and process memory on POSIX hosts."""
+"""Measure declared workloads and process memory on POSIX hosts.
+
+Run this tool with uv to measure latency, memory, and throughput for the
+workloads in configs/development/benchmarks.toml.
+"""
 
 from __future__ import annotations
 
@@ -33,6 +37,16 @@ DENSE = msgspec.structs.replace(SEGMENTATION, fields=True)
 
 
 def generator(size: tuple[int, int], instances: int, profile: Profile) -> Generator:
+    """Build the benchmark generator for one size, count, and profile.
+
+    Args:
+        size: Dimensions as (width, height) unless specified otherwise.
+        instances: Chart series or the requested number of series.
+        profile: Controls which targets to compute and return.
+
+    Returns:
+        Generator restricted to the requested benchmark workload.
+    """
     return Generator(
         WORK["seed"],
         space=SplitSpace(sizes=(size,), instances=(instances, instances)),
@@ -41,11 +55,21 @@ def generator(size: tuple[int, int], instances: int, profile: Profile) -> Genera
 
 
 def peak_mib() -> float:
+    """Return the process high-water resident memory in mebibytes."""
     units = 1024**2 if platform.system() == "Darwin" else 1024
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / units
 
 
 def latency(job: tuple[tuple[int, int], int, Profile, int]) -> dict[str, object]:
+    """Measure resolved chart generation time and allocations for one workload.
+
+    Args:
+        job: Args and settings for one worker operation.
+
+    Returns:
+        Workload dimensions, sample count, median time, and peak resident
+        memory.
+    """
     size, instances, profile, count = job
     source = generator(size, instances, profile)
     warmup = WORK["warmup"]
@@ -66,13 +90,25 @@ def latency(job: tuple[tuple[int, int], int, Profile, int]) -> dict[str, object]
 
 
 def draw(args: tuple[Generator, int]) -> float:
+    """Generate one chart in a worker and measure its peak resident memory.
+
+    Args:
+        args: Positional arguments or a tuple for one job.
+
+    Returns:
+        The process high-water resident memory in mebibytes.
+    """
     source, index = args
     source[index]
     return peak_mib()
 
 
 def resident_mib() -> float:
-    """Read current resident memory instead of the process high-water mark."""
+    """Read current resident memory instead of the process high-water mark.
+
+    Returns:
+        Current resident memory in mebibytes.
+    """
     rss = subprocess.check_output(
         ["ps", "-o", "rss=", "-p", str(os.getpid())], text=True
     )
@@ -80,6 +116,14 @@ def resident_mib() -> float:
 
 
 def drift(count: int) -> dict[str, object]:
+    """Measure resident memory over a fixed sequence of generated charts.
+
+    Args:
+        count: Number of samples or observations to process.
+
+    Returns:
+        Before, after, and peak memory measurements for the sampled workload.
+    """
     source = generator(tuple(WORK["canvas"]), 1, LEAN)
     warmup = WORK["drift_warmup"]
     for index in range(warmup):
@@ -104,6 +148,14 @@ def drift(count: int) -> dict[str, object]:
 
 
 def timed_scaling(count: int) -> list[dict[str, float]]:
+    """Measure sample throughput for supported process counts.
+
+    Args:
+        count: Number of samples or observations to process.
+
+    Returns:
+        Throughput measurements for the configured worker counts.
+    """
     source = generator(tuple(WORK["canvas"]), 1, LEAN)
     results = []
     baseline = 0.0
@@ -140,6 +192,17 @@ def main(
     full: Annotated[bool, typer.Option("--full")] = False,
     drift_only: Annotated[bool, typer.Option("--drift-only")] = False,
 ) -> None:
+    """Run the requested benchmarks and write the measurements as JSON.
+
+    Args:
+        out: Path at which to write the result.
+        count: Number of samples or observations to process.
+        drift_count: Number of charts to generate for the memory drift
+            measurement.
+        scaling_count: Number of charts per worker-count measurement.
+        full: Run the configured full workload when true.
+        drift_only: Run only the resident memory drift benchmark when true.
+    """
     context = get_context("spawn")
     cases = [
         (name, tuple(WORK["canvas"]), count, profile)

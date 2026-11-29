@@ -1,4 +1,8 @@
-"""Provide indexed access to materialized and spec-only samples."""
+"""Provide indexed access to materialized and spec-only samples.
+
+Use ShardArchive for random sample access. A spec-only archive needs the
+renderer and any custom fonts required for replay.
+"""
 
 from io import BytesIO
 from pathlib import Path
@@ -16,7 +20,27 @@ from .records import Record, unpack_sample
 
 
 class ShardArchive:
+    """Indexed samples backed by tar shards and lazy target decoding.
+
+    Attributes:
+        font_assets: Local font registry for replay.
+        root: Resolved archive directory.
+        manifest: Parsed shard manifest that defines the archive.
+        split: Split name stored in the manifest.
+    """
+
     def __init__(self, root: Path, *, font_assets: FontRegistry | None = None) -> None:
+        """Read the shard manifest and validate the archive environment.
+
+        Args:
+            root: Root directory of the source tree, archive, or release.
+            font_assets: Registry that maps custom font names to local TTF or
+                OTF files.
+
+        Raises:
+            ValueError: The manifest is invalid or spec replay requires another
+                renderer.
+        """
         self.font_assets = dict(font_assets or {})
         self.root = root.resolve()
         self.manifest = msgspec.json.decode(
@@ -29,9 +53,23 @@ class ShardArchive:
             raise ValueError("Spec archive requires its original renderer environment")
 
     def __len__(self) -> int:
+        """Return the number of samples declared by the manifest."""
         return self.manifest.count
 
     def __getitem__(self, index: int) -> Sample:
+        """Read or replay the indexed sample and verify its identity.
+
+        Args:
+            index: Zero-based sample index.
+
+        Returns:
+            The rendered or reconstructed sample.
+
+        Raises:
+            IndexError: The requested index is outside the archive.
+            ValueError: The requested entry is missing, inconsistent, or
+                corrupt.
+        """
         if not 0 <= index < len(self):
             raise IndexError(index)
         ordinal, slot = divmod(index, self.manifest.shard_size)

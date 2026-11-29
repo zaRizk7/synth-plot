@@ -1,3 +1,5 @@
+"""Check PyTorch datasets, collation, and distributed epoch sampling."""
+
 import importlib.util
 import sys
 from pathlib import Path

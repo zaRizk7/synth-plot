@@ -1,4 +1,8 @@
-"""Build the fixed render and target reference for the lock in use."""
+"""Build the fixed render and target reference for the lock in use.
+
+Run uv run --locked poe golden-update on the reference environment after an
+intentional renderer or target change.
+"""
 
 import hashlib
 import platform
@@ -17,6 +21,17 @@ from synth_plot.spec import SEMANTICS_VERSION
 
 
 class RenderReference(TypedDict):
+    """Platform identifiers and hashes for the fixed renderer fixture.
+
+    Attributes:
+        platform: Operating system and machine architecture of the reference.
+        renderer: Renderer version information required for replay.
+        versions: Render semantics version and NumPy version.
+        sample_id: Digest of the canonical resolved sample specification.
+        image: Rendered RGB image, or member that stores it in an archive index.
+        maps: Target arrays keyed by name.
+    """
+
     platform: list[str]
     renderer: list[str]
     versions: tuple[int, str]
@@ -26,6 +41,11 @@ class RenderReference(TypedDict):
 
 
 def reference() -> RenderReference:
+    """Render the fixed fixture and return its identity and target hashes.
+
+    Returns:
+        Renderer versions and hashes of the fixed fixture.
+    """
     source = Generator("render-reference", space=SplitSpace(sizes=((192, 128),)))
     sample = source[0]
     sample_id = sample.metadata["sample_id"]

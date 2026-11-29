@@ -1,4 +1,8 @@
-"""Check staged changes and commit history with one set of repository rules."""
+"""Check staged changes and commit history with one set of repository rules.
+
+The local Git hooks invoke this tool for staged work and commit messages. The
+history command checks all branch and tag commits.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +16,26 @@ from typing import Any
 
 
 def git(*args: str, check: bool = True) -> str:
+    """Return the standard output of a repository Git command.
+
+    Args:
+        check: Raise on a nonzero Git exit status when true.
+        *args: Positional arguments passed to the underlying command or
+            constructor.
+    """
     result = subprocess.run(["git", *args], text=True, capture_output=True, check=check)
     return result.stdout
 
 
 def _dependency_fields(text: str) -> object:
+    """Extract the project settings that affect dependency resolution.
+
+    Args:
+        text: Input text to parse.
+
+    Returns:
+        Project values that affect dependency resolution.
+    """
     if not text:
         return None
     data = tomllib.loads(text)
@@ -31,6 +50,15 @@ def _dependency_fields(text: str) -> object:
 
 
 def _scopes(paths: list[str], rules: dict[str, Any]) -> set[str]:
+    """Find the commit scopes that own the changed paths.
+
+    Args:
+        paths: Paths in series index order.
+        rules: Commit validation rules loaded from the project configuration.
+
+    Returns:
+        Scope names accepted for the set of changed paths.
+    """
     owners: set[str] = set()
     for path in paths:
         owner = next(
@@ -57,6 +85,17 @@ def _scopes(paths: list[str], rules: dict[str, Any]) -> set[str]:
 def _require_trailers(
     paths: list[str], before: str, after: str, changes: str
 ) -> set[str]:
+    """Find additional trailers required by the changes.
+
+    Args:
+        paths: Paths in series index order.
+        before: Contents of the preceding project configuration.
+        after: Contents of the new project configuration.
+        changes: Unified diff to inspect for relevant edits.
+
+    Returns:
+        Names of required change trailers other than contributor credit.
+    """
     trailers: set[str] = set()
     if "uv.lock" in paths or (
         "pyproject.toml" in paths
@@ -77,6 +116,18 @@ def _require_trailers(
 def validate(
     message: str, paths: list[str], required: set[str], rules: dict[str, Any]
 ) -> None:
+    """Check the commit subject, body, and trailers against the project rules.
+
+    Args:
+        message: Text to include in an error or the full commit message under
+            review.
+        paths: Paths in series index order.
+        required: Extra trailers required by the observed change.
+        rules: Commit validation rules loaded from the project configuration.
+
+    Raises:
+        ValueError: The subject, body, scope, or trailers fail validation.
+    """
     lines = [line for line in message.strip().splitlines() if not line.startswith("#")]
     subject = lines[0] if lines else ""
     match = re.fullmatch(r"([a-z]+)\(([a-z][a-z0-9_-]*)\)(!)?: ([a-z0-9].*)", subject)
@@ -151,6 +202,14 @@ def validate(
 
 
 def _diff_context(revision: str | None) -> tuple[list[str], str, str, str]:
+    """Read the changed paths, settings, and diff needed to validate a commit.
+
+    Args:
+        revision: Commit to examine. Omit to use the staged changes.
+
+    Returns:
+        Changed file paths, old and new TOML, and the relevant diff text.
+    """
     if revision is None:
         return (
             git("diff", "--cached", "--name-only", "-z").split("\0")[:-1],
@@ -192,6 +251,14 @@ def _diff_context(revision: str | None) -> tuple[list[str], str, str, str]:
 
 
 def check_history(rules: dict[str, Any]) -> None:
+    """Validate every commit reachable from local branches and tags.
+
+    Args:
+        rules: Commit validation rules loaded from the project configuration.
+
+    Raises:
+        ValueError: A reachable commit fails the message or trailer rules.
+    """
     for revision in git("rev-list", "--branches", "--tags", "HEAD").splitlines():
         paths, before, after, changes = _diff_context(revision)
         try:
@@ -206,6 +273,7 @@ def check_history(rules: dict[str, Any]) -> None:
 
 
 def staged() -> None:
+    """Check staged Python files and whitespace before committing."""
     subprocess.run(["git", "diff", "--cached", "--check"], check=True)
     paths = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").split(
         "\0"
@@ -231,6 +299,11 @@ def staged() -> None:
 
 
 def main() -> int:
+    """Run the requested commit check and return its exit status.
+
+    Returns:
+        Zero when checks pass and one when validation fails.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=Path("pyproject.toml"))
     sub = parser.add_subparsers(dest="command", required=True)

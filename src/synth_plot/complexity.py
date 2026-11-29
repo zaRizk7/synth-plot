@@ -1,4 +1,8 @@
-"""Measure chart complexity against a frozen training reference pool."""
+"""Measure chart complexity against a frozen training reference pool.
+
+Use difficulty to assign the calibrated level of a resolved spec without
+rendering it. The same scale selects curriculum indices.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +22,14 @@ if TYPE_CHECKING:
 
 
 def components(spec: SampleSpec) -> tuple[int, float, int]:
-    """Measure tree size, normalized path length, and visual elements."""
+    """Measure tree size, normalized path length, and visual elements.
+
+    Args:
+        spec: Resolved specification for one chart.
+
+    Returns:
+        Tree node count, normalized path length, and count of visual elements.
+    """
     mathematical = max(len(curve.expression.nodes()) for curve in spec.content.curves)
     geometric = 0.0
     for resolved in spec.content.curves:
@@ -48,14 +59,25 @@ def components(spec: SampleSpec) -> tuple[int, float, int]:
 
 
 def score(values: tuple[int, float, int]) -> float:
-    """Combine the three dimensionless complexity measures."""
+    """Combine the three dimensionless complexity measures.
+
+    Args:
+        values: Values to process in their input order.
+
+    Returns:
+        The dimensionless score before calibration.
+    """
     mathematical, geometric, visual = values
     return mathematical + geometric + visual / 2
 
 
 @cache
 def calibration() -> tuple[int, tuple[float, ...]]:
-    """Load the version and cutoffs for the training reference."""
+    """Load the version and cutoffs for the training reference.
+
+    Returns:
+        The calibration version and four ascending score cutoffs.
+    """
     data = msgspec.json.decode(
         resource("assets/references/complexity.json").read_bytes()
     )
@@ -63,7 +85,15 @@ def calibration() -> tuple[int, tuple[float, ...]]:
 
 
 def difficulty(spec: SampleSpec) -> dict[str, JSON]:
-    """Describe difficulty on the calibrated five-level scale."""
+    """Describe difficulty on the calibrated five-level scale.
+
+    Args:
+        spec: Resolved specification for one chart.
+
+    Returns:
+        Component values, combined score, and calibrated level in a JSON
+        dictionary.
+    """
     values = components(spec)
     mathematical, geometric, visual = values
     combined = score(values)
@@ -79,7 +109,19 @@ def difficulty(spec: SampleSpec) -> dict[str, JSON]:
 
 
 def curriculum_indices(source: Generator, count: int, *, max_level: int) -> list[int]:
-    """Select the prefix indices up to one calibrated difficulty level."""
+    """Select the prefix indices up to one calibrated difficulty level.
+
+    Args:
+        source: Generator that resolves the training prefix.
+        count: Number of prefix indices to consider.
+        max_level: Maximum calibrated difficulty level to accept.
+
+    Returns:
+        Sample indices from the requested prefix in ascending order.
+
+    Raises:
+        ValueError: The count or maximum difficulty level is invalid.
+    """
     if count < 0 or not 1 <= max_level <= 5:
         raise ValueError("Count must be nonnegative and max_level must be from 1 to 5")
     thresholds = calibration()[1]

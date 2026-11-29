@@ -1,4 +1,8 @@
-"""Load typed generation settings from TOML and JSON overlays."""
+"""Load typed generation settings from TOML and JSON overlays.
+
+Use load_config to apply workspace overlays and command-line overrides. Use
+write_starter to copy the documented packaged defaults into a new TOML file.
+"""
 
 import tomllib
 from collections.abc import Sequence
@@ -26,7 +30,15 @@ type Table = dict[str, object]
 
 
 class Config(msgspec.Struct, frozen=True):
-    """Common generation settings with overrides for named splits."""
+    """Common generation settings with overrides for named splits.
+
+    Attributes:
+        space: Common sampling and drawing settings.
+        splits: Effective sampling spaces keyed by split name.
+        profile: Annotation profile used to select generated targets.
+        seed: Root seed string for deterministic samples.
+        quotas: Explicit sample count overrides keyed by subset.
+    """
 
     space: SplitSpace
     splits: dict[str, SplitSpace]
@@ -35,7 +47,12 @@ class Config(msgspec.Struct, frozen=True):
     quotas: dict[str, int] = msgspec.field(default_factory=dict)
 
     def document(self, *, include_font_paths: bool = True) -> Table:
-        """Return the effective config in the overlay format."""
+        """Return the effective config in the overlay format.
+
+        Args:
+            include_font_paths: Keep local font paths when true. Keep only their
+                names otherwise.
+        """
         values: Table = msgspec.to_builtins(self)
         values["space"] = space_settings(
             self.space, include_font_paths=include_font_paths
@@ -47,7 +64,15 @@ class Config(msgspec.Struct, frozen=True):
         return values
 
     def space_for(self, split: str) -> SplitSpace:
-        """Return the generation settings for one split."""
+        """Return the generation settings for one split.
+
+        Args:
+            split: Name of the generation or evaluation split.
+
+        Raises:
+            ValueError: The named split is absent from a config with explicit
+                splits.
+        """
         if self.splits and split not in self.splits:
             raise ValueError(f"Configuration does not define split {split!r}")
         return self.splits.get(split, self.space)
@@ -59,7 +84,19 @@ class Config(msgspec.Struct, frozen=True):
         split: str = "train",
         subset: str | None = None,
     ) -> Generator:
-        """Build a generator for a split in the resolved configuration."""
+        """Build a generator for a split in the resolved configuration.
+
+        Args:
+            seed: Root seed string. Omit to use the loaded config seed.
+            split: Name of the generation or evaluation split.
+            subset: Named evaluation reservation or selector.
+
+        Returns:
+            An indexed generator for the selected split and profile.
+
+        Raises:
+            ValueError: The split, subset, or sampling rules are invalid.
+        """
         space = self.space_for(split)
         if subset is not None:
             from .split.quotas import get_subset
@@ -72,7 +109,19 @@ class Config(msgspec.Struct, frozen=True):
 
 
 def merge_tables(base: Table, overlay: Table, path: str) -> Table:
-    """Merge tables in order and replace arrays as a unit."""
+    """Merge tables in order and replace arrays as a unit.
+
+    Args:
+        base: Existing data to which the change applies.
+        overlay: Values to apply after the base values.
+        path: Dotted location used for errors in nested tables.
+
+    Returns:
+        A new table with the merged options.
+
+    Raises:
+        ValueError: A table uses a non-Boolean replace flag.
+    """
     replace = overlay.get("replace", False)
     if not isinstance(replace, bool):
         raise ValueError(f"{path}.replace must be a boolean")
@@ -92,7 +141,20 @@ def merge_tables(base: Table, overlay: Table, path: str) -> Table:
 
 
 def decode_record[T](record: type[T], value: object, path: str) -> T:
-    """Validate the keys and types of a configuration record."""
+    """Validate the keys and types of a configuration record.
+
+    Args:
+        record: Msgspec struct type to construct.
+        value: Table with the values for the struct fields.
+        path: Dotted location to include in validation errors.
+
+    Returns:
+        A validated instance of the requested struct type.
+
+    Raises:
+        TypeError: The requested type is not a msgspec struct.
+        ValueError: An unknown, missing, or invalid value prevents decoding.
+    """
     if not isinstance(value, dict):
         raise ValueError(f"{path} must be a table")
     if not issubclass(record, msgspec.Struct):
@@ -111,7 +173,18 @@ def decode_record[T](record: type[T], value: object, path: str) -> T:
 
 
 def decode_space(table: Table, path: str) -> SplitSpace:
-    """Validate split options, including nested scale and holdout records."""
+    """Validate split options, including nested scale and holdout records.
+
+    Args:
+        table: Generation options for one split.
+        path: Dotted location of this split in the configuration.
+
+    Returns:
+        Typed settings with packaged defaults for omitted fields.
+
+    Raises:
+        ValueError: The table contains unsupported or invalid split settings.
+    """
     values = table.copy()
     joint = values.pop("joint", None)
     if joint is not None:
@@ -174,6 +247,12 @@ def decode_space(table: Table, path: str) -> SplitSpace:
 
 
 def _resolve_overlay_fonts(document: Table, directory: Path) -> None:
+    """Resolve registered font paths in place against the declaring file.
+
+    Args:
+        document: Configuration table to read or update.
+        directory: Directory in which to resolve relative paths.
+    """
     splits = document.get("splits")
     spaces = splits.values() if isinstance(splits, dict) else ()
     for space in (document.get("space"), *spaces):
@@ -186,7 +265,21 @@ def _resolve_overlay_fonts(document: Table, directory: Path) -> None:
 
 
 def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
-    """Read ordered configuration overlays on top of the packaged defaults."""
+    """Read ordered configuration overlays on top of the packaged defaults.
+
+    Args:
+        settings: Ordered dotted key=value overrides applied after the files.
+        *overlays: Paths of TOML or JSON overlays, from lowest to highest
+            priority.
+
+    Returns:
+        The effective configuration for all named splits and the common space.
+
+    Raises:
+        ValueError: An overlay or command-line override contains invalid
+            settings.
+        OSError: A configuration file cannot be read.
+    """
     document: Table = {}
     for filename in overlays:
         path = Path(filename)
@@ -254,7 +347,15 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
 
 
 def write_starter(path: Path) -> None:
-    """Write an editable overlay from the same TOML that supplies loader defaults."""
+    """Write an editable overlay from the same TOML that supplies loader defaults.
+
+    Args:
+        path: New path with a .toml suffix.
+
+    Raises:
+        ValueError: The output path does not have a .toml suffix.
+        FileExistsError: The output file already exists.
+    """
     if path.suffix.lower() != ".toml":
         raise ValueError("The starter config path must end in .toml")
     with path.open("x", encoding="utf-8") as stream:
@@ -262,7 +363,19 @@ def write_starter(path: Path) -> None:
 
 
 def generator_from_json(path: str | Path, *, seed: str, split: str) -> Generator:
-    """Build a generator from an existing JSON configuration file."""
+    """Build a generator from an existing JSON configuration file.
+
+    Args:
+        path: Path to the JSON configuration file.
+        seed: Root seed string.
+        split: Name of the generation or evaluation split.
+
+    Returns:
+        A generator for the named split and explicit root seed.
+
+    Raises:
+        ValueError: The requested split is missing or the settings are invalid.
+    """
     config = load_config(path)
     if split not in config.splits:
         raise ValueError(f"Configuration does not define split {split!r}")

@@ -1,3 +1,5 @@
+"""Compare shard storage and replay with the online generator."""
+
 from pathlib import Path
 from tarfile import open as open_tar
 

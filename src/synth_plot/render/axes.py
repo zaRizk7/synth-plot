@@ -1,4 +1,8 @@
-"""Set axis scales, limits, labels, and chart framing."""
+"""Set axis scales, limits, labels, and chart framing.
+
+Set scales and limits before drawing. Use draw_fitted to account for text
+outside the image.
+"""
 
 from pathlib import Path
 from typing import Any
@@ -12,7 +16,13 @@ from .agg import FigureCanvasAgg, FontProperties
 
 
 def set_scales(ax: Axes, x_scale: AxisScale, y_scale: AxisScale) -> None:
-    """Use the selected Matplotlib or native axis scale."""
+    """Use the selected Matplotlib or native axis scale.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        x_scale: Transform for the data x axis.
+        y_scale: Transform for the data y axis.
+    """
     for name, scale in (("x", x_scale), ("y", y_scale)):
         setter = getattr(ax, f"set_{name}scale")
         if scale.kind == "date":
@@ -34,7 +44,17 @@ def style_axes(
     font_file: Path | None,
     font_settings: dict[str, Any],
 ) -> None:
-    """Apply the frame, grid, and text settings."""
+    """Apply the frame, grid, and text settings.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        paint: Resolved layout, style, and artist options.
+        vertical: Use the vertical-time axis orientation when true.
+        sparkline: Use the simplified sparkline presentation when true.
+        font_file: Explicit Matplotlib font file, if the resolved font needs
+            one.
+        font_settings: Matplotlib keyword arguments for the label font.
+    """
     font_size = paint.font_size
     title, x_quantity, x_unit, y_quantity, y_unit = paint.axis_labels(vertical=vertical)
     x_label = x_quantity if x_unit == "1" else f"{x_quantity} ({x_unit})"
@@ -73,7 +93,17 @@ def set_limits(
     reverse_x: bool,
     reverse_y: bool,
 ) -> None:
-    """Set domain-aware bounds and apply clipping and axis reversal."""
+    """Set domain-aware bounds and apply clipping and axis reversal.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        x_scale: Transform for the data x axis.
+        y_scale: Transform for the data y axis.
+        x_limits: Lower and upper x data limits before reversal.
+        vertical: Use the vertical-time axis orientation when true.
+        reverse_x: Reverse the x data axis when true.
+        reverse_y: Reverse the y data axis when true.
+    """
     # A function scale has no domain-aware autoscaling. The inverse of exp
     # requires positive input even when Matplotlib adds a margin.
     for name, scale, limits in (
@@ -102,6 +132,14 @@ def set_limits(
 
 
 def draw_fitted(canvas: FigureCanvasAgg, ax: Axes, width: int, height: int) -> None:
+    """Draw the canvas and fit text inside the image.
+
+    Args:
+        canvas: Agg canvas that owns the chart.
+        ax: Matplotlib axes for the chart panel.
+        width: Image width in pixels.
+        height: Image height in pixels.
+    """
     canvas.draw()
     pixels = ax.get_tightbbox(canvas.get_renderer())
     if pixels is None:

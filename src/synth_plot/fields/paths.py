@@ -1,4 +1,8 @@
-"""Sample native paths and measure their nearest segments and intersections."""
+"""Sample native paths and measure their nearest segments and intersections.
+
+Use densify_path to preserve disconnected runs. Use nearest_segments to project
+pixel centers onto those runs.
+"""
 
 from itertools import combinations
 
@@ -21,6 +25,16 @@ def nearest_segments(
 
     A segment is eligible when both endpoints are visible. A visible point
     with no eligible edge remains eligible as a point.
+
+    Args:
+        instances: Chart series or the requested number of series.
+        shape: Raster height and width, in array order.
+        radius: Maximum distance from a path in pixels.
+        steps: Affinity displacements as (dx, dy) pixel offsets.
+        exact: Use the exact geometry path when true.
+
+    Returns:
+        Requested geometric fields on the image grid.
     """
     height, width = shape
     distance = np.full(shape, np.inf, dtype=np.float32)
@@ -119,7 +133,16 @@ def nearest_segments(
 
 
 def densify_path(vertices: Points, step: float) -> tuple[Points, np.ndarray]:
-    """Resample a display-space path without linking its separate runs."""
+    """Resample a display-space path without linking its separate runs.
+
+    Args:
+        vertices: Path coordinates, including separators between disconnected
+            runs.
+        step: Spacing in pixels between resampled path points.
+
+    Returns:
+        A tuple of resampled points and index pairs for connected segments.
+    """
     runs = []
     edges = []
     previous = None
@@ -145,7 +168,11 @@ def densify_path(vertices: Points, step: float) -> tuple[Points, np.ndarray]:
 
 
 def path_segments(path: Points) -> tuple[Points, Points]:
-    """Return paired endpoints of consecutive finite vertices."""
+    """Return paired endpoints of consecutive finite vertices.
+
+    Args:
+        path: Path vertices with non-finite separators between runs.
+    """
     finite = np.all(np.isfinite(path), axis=1)
     valid = finite[:-1] & finite[1:]
     return path[:-1][valid], path[1:][valid]
@@ -154,7 +181,16 @@ def path_segments(path: Points) -> tuple[Points, Points]:
 def path_relationships(
     paths: list[Points], masks: np.ndarray, *, vertical: bool = False
 ) -> list[JSON]:
-    """Describe overlap, crossings, and touches between series in image space."""
+    """Describe overlap, crossings, and touches between series in image space.
+
+    Args:
+        paths: Paths in series index order.
+        masks: Pixel masks in series index order.
+        vertical: Use the vertical-time axis orientation when true.
+
+    Returns:
+        JSON records of series overlaps, touches, and crossings.
+    """
     segments = []
     for path in paths:
         first, last = path_segments(path[:, ::-1] if vertical else path)

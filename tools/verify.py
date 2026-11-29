@@ -1,4 +1,8 @@
-"""Run the same verification checks on local and hosted environments."""
+"""Run the same verification checks on local and hosted environments.
+
+Use the Poe verify task with core, science, torch, or all to select the
+verification environment.
+"""
 
 from __future__ import annotations
 
@@ -24,12 +28,30 @@ STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
+    """Run a verification command in the repository and propagate failures.
+
+    Args:
+        env: Environment for the subprocess. Omit to inherit the current
+            environment.
+        *args: Positional arguments passed to the underlying command or
+            constructor.
+    """
     print("+", " ".join(args), flush=True)
     subprocess.run(args, cwd=ROOT, check=True, env=env)
 
 
 def layering(root: Path) -> set[str]:
-    """Check import ownership and return the external modules in use."""
+    """Check import ownership and return the external modules in use.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+
+    Returns:
+        The set of top-level imports observed under the source root.
+
+    Raises:
+        ValueError: An import crosses a restricted layer boundary.
+    """
     imports = set()
     for path in sorted(root.rglob("*.py")):
         owner = path.relative_to(root).parts[0].removesuffix(".py")
@@ -55,7 +77,14 @@ def layering(root: Path) -> set[str]:
 
 
 def check_project_references(imports: set[str]) -> None:
-    """Check installed runtime declarations and test fixture references."""
+    """Check installed runtime declarations and test fixture references.
+
+    Args:
+        imports: Top-level import names observed in the source.
+
+    Raises:
+        ValueError: A declared dependency or fixture is unused.
+    """
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]
@@ -89,6 +118,15 @@ def check_project_references(imports: set[str]) -> None:
 
 
 def coverage_report(path: Path) -> None:
+    """Check the coverage report and print statement and branch percentages.
+
+    Args:
+        path: Path to the JSON report produced by coverage.
+
+    Raises:
+        ValueError: Coverage does not meet the statement and branch-reporting
+            gate.
+    """
     totals = msgspec.json.decode(path.read_bytes())["totals"]
     statements = 100 * totals["covered_lines"] / max(1, totals["num_statements"])
     branches = 100 * totals["covered_branches"] / max(1, totals["num_branches"])
@@ -103,6 +141,13 @@ def coverage_report(path: Path) -> None:
 
 
 def audit(mode: str, temporary: Path) -> None:
+    """Check locked dependencies for vulnerabilities in the selected environment.
+
+    Args:
+        mode: Dependency environment to verify.
+        temporary: Temporary directory available for the check's intermediate
+            files.
+    """
     exported = temporary / "requirements.txt"
     options = ("--extra", mode) if mode != "core" else ()
     use_upstream_names = mode in ("torch", "all")
@@ -143,6 +188,11 @@ def audit(mode: str, temporary: Path) -> None:
 
 
 def verify(mode: str) -> None:
+    """Run the prescribed tests and checks for one dependency environment.
+
+    Args:
+        mode: Dependency environment to verify.
+    """
     command("uv", "lock", "--check")
     with TemporaryDirectory(prefix="synth-plot-verify-") as directory:
         temporary = Path(directory)
@@ -200,7 +250,11 @@ def verify(mode: str) -> None:
 def main(
     mode: Literal["core", "science", "torch", "all"] = typer.Argument("all"),
 ) -> None:
-    """Verify one dependency environment."""
+    """Verify one dependency environment.
+
+    Args:
+        mode: Dependency environment to verify.
+    """
     verify(mode)
 
 

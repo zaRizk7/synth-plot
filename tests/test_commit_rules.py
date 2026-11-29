@@ -1,3 +1,5 @@
+"""Check commit messages and required trailers against the project rules."""
+
 import subprocess
 import sys
 from pathlib import Path

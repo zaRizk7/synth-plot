@@ -1,4 +1,8 @@
-"""Atomic, resumable sample bundles and split audits."""
+"""Atomic, resumable sample bundles and split audits.
+
+Use open_archive for indexed read access to either archive format. Use
+write_dataset to create or repair legacy ZIP archives.
+"""
 
 from __future__ import annotations
 
@@ -55,10 +59,24 @@ RENDERER = [
 
 
 def _file(root: Path, index: int) -> Path:
+    """Return the expected ZIP bundle path for an index.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+        index: Zero-based sample index.
+    """
     return root / f"{index:09d}.zip"
 
 
 def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
+    """Write a sample and its configuration identity to a legacy ZIP bundle.
+
+    Args:
+        path: Destination ZIP bundle path.
+        sample: Chart image and its aligned annotations.
+        configuration: Digest of the generation settings expected by the reader
+            or writer.
+    """
     arrays = dict(sample.maps)
     records = []
     for item in sample.instances:
@@ -100,13 +118,27 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
 
 
 def write_sample_files(output: Path, spec: SampleSpec, sample: Sample) -> None:
-    """Write a chart, targets, and specification to a new directory."""
+    """Write a chart, targets, and specification to a new directory.
+
+    Args:
+        output: Path at which to write the result.
+        spec: Resolved specification for one chart.
+        sample: Chart image and its aligned annotations.
+    """
     output.mkdir(parents=True)
     _write_bundle(output / "sample.zip", sample, spec.config_hash)
     write_json(output / "spec.json", spec.document())
 
 
 def _header(bundle: ZipFile) -> Any:
+    """Return the decoded archive header.
+
+    Args:
+        bundle: Open ZIP file containing the sample.
+
+    Raises:
+        ValueError: The ZIP bundle has unsupported schema settings.
+    """
     info = msgspec.json.decode(bundle.read("sample.json"))
     if info["sample"]["schema"] != SCHEMA:
         raise ValueError(f"Unsupported sample schema {info['sample']['schema']}")
@@ -114,6 +146,22 @@ def _header(bundle: ZipFile) -> Any:
 
 
 def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Sample:
+    """Read a legacy ZIP bundle and check its index and configuration identity.
+
+    Args:
+        path: Path to the stored ZIP sample bundle.
+        configuration: Digest of the generation settings expected by the reader
+            or writer.
+        split: Name of the generation or evaluation split.
+        index: Zero-based sample index.
+
+    Returns:
+        An RGB sample and its stored targets.
+
+    Raises:
+        ValueError: The bundle identity or stored payload does not match its
+            header.
+    """
     with ZipFile(path) as bundle:
         info = _header(bundle)
         if (
@@ -152,6 +200,15 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
 
 
 def _valid_sample(path: Path, configuration: str, split: str, index: int) -> bool:
+    """Return whether a bundle can be read under the expected settings.
+
+    Args:
+        path: Expected path to the ZIP bundle.
+        configuration: Digest of the generation settings expected by the reader
+            or writer.
+        split: Name of the generation or evaluation split.
+        index: Zero-based sample index.
+    """
     if not path.is_file():
         return False
     try:
@@ -162,19 +219,44 @@ def _valid_sample(path: Path, configuration: str, split: str, index: int) -> boo
 
 
 def _generate(index: int, generator: Generator, root: Path, configuration: str) -> None:
+    """Generate and write one legacy archive bundle.
+
+    Args:
+        index: Zero-based sample index.
+        generator: Source that resolves and renders charts by sample index.
+        root: Root directory of the source tree, archive, or release.
+        configuration: Digest of the generation settings expected by the reader
+            or writer.
+    """
     path = _file(root, index)
     if not _valid_sample(path, configuration, generator.split, index):
         _write_bundle(path, generator[index], configuration)
 
 
 def _generate_with_arguments(args: tuple[int, Generator, Path, str]) -> None:
+    """Unpack a legacy archive write job for a worker process.
+
+    Args:
+        args: Positional arguments or a tuple for one job.
+    """
     _generate(*args)
 
 
 def write_dataset(
     generator: Generator, root: str | Path, count: int, *, workers: int = 1
 ) -> None:
-    """Write or resume an archive. Publish the manifest after all bundles exist."""
+    """Write or resume an archive. Publish the manifest after all bundles exist.
+
+    Args:
+        generator: Source that resolves and renders charts by sample index.
+        root: Root directory of the source tree, archive, or release.
+        count: Number of samples or observations to process.
+        workers: Number of worker processes. Use one for serial execution.
+
+    Raises:
+        ValueError: Existing archive settings differ or the requested count is
+            invalid.
+    """
     if (
         not isinstance(count, int)
         or isinstance(count, bool)
@@ -223,7 +305,24 @@ def write_dataset(
 
 
 class Archive:
+    """Read-only index over legacy ZIP sample bundles.
+
+    Attributes:
+        root: Resolved archive directory.
+        count: Sample count stored in the manifest.
+        split: Split name stored in the manifest.
+        configuration: Generation settings digest stored in the manifest.
+    """
+
     def __init__(self, root: Path):
+        """Read the legacy manifest and retain its archive directory.
+
+        Args:
+            root: Root directory of the source tree, archive, or release.
+
+        Raises:
+            ValueError: The manifest does not identify a supported ZIP archive.
+        """
         self.root = root.resolve()
         manifest = msgspec.json.decode((root / "manifest.json").read_bytes())
         if manifest["schema"] != SCHEMA:
@@ -233,9 +332,21 @@ class Archive:
         self.configuration: str = manifest["configuration"]
 
     def __len__(self) -> int:
+        """Return the number of samples declared in the legacy manifest."""
         return self.count
 
     def __getitem__(self, index: int) -> Sample:
+        """Load the indexed ZIP sample and verify its configuration.
+
+        Args:
+            index: Zero-based sample index.
+
+        Returns:
+            The sample from the indexed archive bundle.
+
+        Raises:
+            IndexError: The requested index is outside the stored sample range.
+        """
         if not 0 <= index < self.count:
             raise IndexError(index)
         return _read_bundle(
@@ -246,7 +357,16 @@ class Archive:
 def open_archive(
     root: Path, *, font_assets: FontRegistry | None = None
 ) -> Archive | ShardArchive:
-    """Open an indexed shard directory or a legacy ZIP archive."""
+    """Open an indexed shard directory or a legacy ZIP archive.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+        font_assets: Registry that maps custom font names to local TTF or OTF
+            files.
+
+    Returns:
+        The reader appropriate to the archive's stored format.
+    """
     header = msgspec.json.decode((root / "manifest.json").read_bytes())
     if header.get("format") in ("shard", "spec"):
         from .shards.reader import ShardArchive
@@ -256,7 +376,17 @@ def open_archive(
 
 
 def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
-    """Report duplicate geometry or images and provenance shared across splits."""
+    """Report duplicate geometry or images and provenance shared across splits.
+
+    Args:
+        roots: Paths to the archives to compare.
+
+    Returns:
+        Details of shared provenance, geometry, or pixels across splits.
+
+    Raises:
+        ValueError: An archive declares an unexpected number of samples.
+    """
     seen: dict[tuple[str, str], tuple[str, int, str]] = {}
     findings = []
     for root in roots:

@@ -1,4 +1,8 @@
-"""Read native chart geometry from the final Agg drawing."""
+"""Read native chart geometry from the final Agg drawing.
+
+Call these functions after drawing the chart. They convert Matplotlib's display
+coordinates to image coordinates with a top-left origin.
+"""
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -13,6 +17,13 @@ from ..model import JSON, AxisScale, Coordinates, Points
 
 
 def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:
+    """Return one artist's bounding box in top-left image coordinates.
+
+    Args:
+        artist: Matplotlib artist to measure or draw.
+        renderer: Agg renderer used to measure the native artist geometry.
+        height: Image height in pixels.
+    """
     bounds = artist.get_window_extent(renderer)
     return [
         float(bounds.x0),
@@ -23,6 +34,16 @@ def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:
 
 
 def native_points(data: Points, transform: Transform, height: int) -> Points:
+    """Map data through a native transform and flip the image y axis.
+
+    Args:
+        data: Array of data-coordinate (x, y) pairs.
+        transform: Mapping or callable applied to the supplied data or sample.
+        height: Image height in pixels.
+
+    Returns:
+        Transformed pixel positions with the origin at the top left.
+    """
     points = transform.transform(data)
     points[:, 1] = height - points[:, 1]
     return points
@@ -31,6 +52,17 @@ def native_points(data: Points, transform: Transform, height: int) -> Points:
 def coordinates_from_axes(
     x_scale: AxisScale, y_scale: AxisScale, ax: Axes, height: int
 ) -> Coordinates:
+    """Compute the coordinate mapping from the drawn axes.
+
+    Args:
+        x_scale: Transform for the data x axis.
+        y_scale: Transform for the data y axis.
+        ax: Matplotlib axes for the chart panel.
+        height: Image height in pixels.
+
+    Returns:
+        The scale and offset mapping into top-left image coordinates.
+    """
     display = ax.transData.get_affine().get_matrix()
     return Coordinates(
         x_scale,
@@ -47,6 +79,17 @@ def coordinates_from_axes(
 
 
 def _tick(text: Text, location: float, renderer: RendererAgg, height: int) -> JSON:
+    """Describe one tick and its text extent.
+
+    Args:
+        text: Input text to parse.
+        location: Tick position in data coordinates.
+        renderer: Agg renderer used to measure the native artist geometry.
+        height: Image height in pixels.
+
+    Returns:
+        A tick record with the data value, label text, and image bounds.
+    """
     return {
         "value": float(location),
         "text": text.get_text(),
@@ -63,6 +106,20 @@ def _anatomy(
     height: int,
     legend_order: tuple[int, ...],
 ) -> dict[str, JSON]:
+    """Collect plot, tick, label, and legend geometry from artists.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        legend: Rendered legend, if the chart has one.
+        annotation: Foreground annotation artist, if present.
+        coordinates: Mapping between axis data and image pixels.
+        renderer: Agg renderer used to measure the native artist geometry.
+        height: Image height in pixels.
+        legend_order: Desired legend order as one-based instance IDs.
+
+    Returns:
+        Axes, labels, ticks, legend, and annotation geometry in image pixels.
+    """
     labels = {
         "title": ax.title,
         "x_label": ax.xaxis.label,
@@ -121,7 +178,22 @@ def capture_anatomy(
     *,
     include_distractors: bool,
 ) -> dict[str, JSON]:
-    """Capture native label, legend, and distractor geometry."""
+    """Capture native label, legend, and distractor geometry.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        legend: Rendered legend, if the chart has one.
+        annotation: Foreground annotation artist, if present.
+        coordinates: Mapping between axis data and image pixels.
+        renderer: Agg renderer used to measure the native artist geometry.
+        height: Image height in pixels.
+        legend_indices: Zero-based curve indices in legend display order.
+        distractors: Foreground artists that can hide the chart.
+        include_distractors: Include the foreground artist bounds when true.
+
+    Returns:
+        JSON descriptions of the axes, text, and requested foreground artists.
+    """
     chart = _anatomy(
         ax, legend, annotation, coordinates, renderer, height, legend_indices
     )

@@ -1,4 +1,8 @@
-"""Create chart series, uncertainty artists, and foreground decorations."""
+"""Create chart series, uncertainty artists, and foreground decorations.
+
+Use draw_series to create artists in scene order. Draw legends, annotations, and
+foreground occluders from resolved settings.
+"""
 
 from pathlib import Path
 from typing import Any
@@ -20,6 +24,15 @@ from .agg import FontProperties
 
 
 class SeriesArtists(msgspec.Struct):
+    """Matplotlib artists grouped by series and by role.
+
+    Attributes:
+        lines: Rendered line artists in series order.
+        original: Original observation coordinates in data units.
+        vertices: Plotted path vertices in data units, including breaks.
+        distractors: Foreground artists such as legends, labels, and occluders.
+    """
+
     lines: list[Line2D]
     original: list[Points]
     vertices: list[Points]
@@ -27,6 +40,14 @@ class SeriesArtists(msgspec.Struct):
 
 
 def _line_data(curve: Curve) -> tuple[Points, Points]:
+    """Build plotted coordinates with breaks between disconnected observations.
+
+    Args:
+        curve: One sampled expression and its observation data.
+
+    Returns:
+        A tuple of x and y data values with missing observations marked by NaN.
+    """
     observations = np.column_stack((curve.x, curve.values()))
     path = []
     for k, point in enumerate(observations):
@@ -42,6 +63,17 @@ def _line_data(curve: Curve) -> tuple[Points, Points]:
 def _uncertainty(
     values: Points, curve: Curve, scale: AxisScale, paint: Appearance
 ) -> tuple[Points, Points]:
+    """Compute lower and upper uncertainty values for each observation.
+
+    Args:
+        values: Values to process in their input order.
+        curve: One sampled expression and its observation data.
+        scale: Axis scale that constrains valid data values.
+        paint: Resolved layout, style, and artist options.
+
+    Returns:
+        Lower and upper error distances for each data value.
+    """
     lower = np.full(len(values), curve.uncertainty)
     upper = np.full(len(values), curve.uncertainty_upper or curve.uncertainty)
     if scale.kind in ("log", "logit"):
@@ -59,7 +91,18 @@ def draw_series(
     *,
     vertical: bool,
 ) -> SeriesArtists:
-    """Draw each curve and its uncertainty artists."""
+    """Draw each curve and its uncertainty artists.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        scene: Chart layout and sampled curves.
+        paint: Resolved layout, style, and artist options.
+        zorders: Mapping of zero-based series indices to draw orders.
+        vertical: Use the vertical-time axis orientation when true.
+
+    Returns:
+        The lines and layers of their supporting artists, in series index order.
+    """
     lines: list[Line2D] = []
     original: list[Points] = []
     vertices: list[Points] = []
@@ -126,7 +169,20 @@ def draw_legend(
     *,
     sparkline: bool,
 ) -> Legend | None:
-    """Draw the legend in the requested order."""
+    """Draw the legend in the requested order.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        lines: Line artists in series index order.
+        legend_indices: Zero-based curve indices in legend display order.
+        paint: Resolved layout, style, and artist options.
+        font_file: Explicit Matplotlib font file, if the resolved font needs
+            one.
+        sparkline: Use the simplified sparkline presentation when true.
+
+    Returns:
+        The legend artist, or None if the chart has no legend.
+    """
     font_size = paint.font_size
     if paint.legend_location is not None and not sparkline:
         legend = ax.legend(
@@ -148,7 +204,15 @@ def draw_legend(
 
 
 def draw_occluder(ax: Axes, paint: Appearance) -> Rectangle | None:
-    """Draw the optional foreground rectangle."""
+    """Draw the optional foreground rectangle.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        paint: Resolved layout, style, and artist options.
+
+    Returns:
+        The occluder artist, or None if the chart has no occluder.
+    """
     if paint.occluder is not None:
         left, bottom, width_fraction, height_fraction = paint.occluder
         rect = Rectangle(
@@ -168,7 +232,17 @@ def draw_occluder(ax: Axes, paint: Appearance) -> Rectangle | None:
 def draw_annotation(
     ax: Axes, paint: Appearance, font_settings: dict[str, Any], *, sparkline: bool
 ) -> Text | None:
-    """Draw the optional foreground label."""
+    """Draw the optional foreground label.
+
+    Args:
+        ax: Matplotlib axes for the chart panel.
+        paint: Resolved layout, style, and artist options.
+        font_settings: Matplotlib keyword arguments for the label font.
+        sparkline: Use the simplified sparkline presentation when true.
+
+    Returns:
+        The label artist, or None if the chart has no foreground label.
+    """
     font_size = paint.font_size
     if paint.annotation is not None and not sparkline:
         annotation = ax.text(

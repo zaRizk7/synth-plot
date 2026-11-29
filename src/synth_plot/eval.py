@@ -1,4 +1,8 @@
-"""Measure chart predictions and run paired corruption experiments."""
+"""Measure chart predictions and run paired corruption experiments.
+
+Use evaluate_sample for per-chart predictions and robustness_report for paired
+measurements on indexed samples.
+"""
 
 from __future__ import annotations
 
@@ -34,7 +38,22 @@ if TYPE_CHECKING:
 def mask_matches(
     truth: Array, prediction: Array, *, minimum_iou: float = 0.5, optimal: bool = False
 ) -> list[tuple[int, int, float]]:
-    """Match each true and predicted instance at most once."""
+    """Match each true and predicted instance at most once.
+
+    Args:
+        truth: Ground truth for the comparison.
+        prediction: Predicted counterpart to the ground truth.
+        minimum_iou: Minimum intersection over union for matching masks.
+        optimal: Use the SciPy assignment solver when true.
+
+    Returns:
+        Tuples of (ground truth ID, predicted ID, intersection over union).
+
+    Raises:
+        ValueError: The masks do not align or the threshold is outside the valid
+            range.
+        ImportError: Optimal matching was requested without SciPy.
+    """
     if (
         truth.ndim != 3
         or prediction.ndim != 3
@@ -86,7 +105,17 @@ def mask_matches(
 def evaluate_masks(
     truth: Array, prediction: Array, *, minimum_iou: float = 0.5, optimal: bool = False
 ) -> dict[str, float]:
-    """Report instance precision, recall and matched mask intersection over union."""
+    """Report instance precision, recall and matched mask intersection over union.
+
+    Args:
+        truth: Ground truth for the comparison.
+        prediction: Predicted counterpart to the ground truth.
+        minimum_iou: Minimum intersection over union for matching masks.
+        optimal: Use the SciPy assignment solver when true.
+
+    Returns:
+        A dictionary of instance precision, recall, and mean matched overlap.
+    """
     matches = mask_matches(truth, prediction, minimum_iou=minimum_iou, optimal=optimal)
     return {
         "instance_precision": len(matches) / len(prediction)
@@ -100,7 +129,18 @@ def evaluate_masks(
 
 
 def _curve_distance(first: Points, second: Points) -> float:
+    """Measure the mean symmetric nearest-point distance between paths.
+
+    Args:
+        first: Image-coordinate points on the first path.
+        second: Image-coordinate points on the second path.
+
+    Returns:
+        A path distance in image pixels.
+    """
+
     def nearest(source: Points, target: Points) -> float:
+        """Return the mean distance from source points to their closest targets."""
         total = 0.0
         for start in range(0, len(source), 128):
             delta = source[start : start + 128, None, :] - target[None, :, :]
@@ -113,7 +153,16 @@ def _curve_distance(first: Points, second: Points) -> float:
 def evaluate_sample(
     truth: Sample, prediction: Sample, *, optimal: bool = False
 ) -> dict[str, JSON]:
-    """Compare matching masks, centerlines, point paths, landmarks and axes."""
+    """Compare matching masks, centerlines, point paths, landmarks and axes.
+
+    Args:
+        truth: Ground truth for the comparison.
+        prediction: Predicted counterpart to the ground truth.
+        optimal: Use the SciPy assignment solver when true.
+
+    Returns:
+        A JSON dictionary of metrics for the available chart targets.
+    """
     true_masks = truth.maps["amodal"]
     predicted_masks = prediction.maps["amodal"]
     matches = mask_matches(true_masks, predicted_masks, optimal=optimal)
@@ -174,13 +223,32 @@ def evaluate_sample(
 
 
 def darkest_score(sample: Sample) -> float:
-    """Score a simple image-only foreground prediction."""
+    """Score a simple image-only foreground prediction.
+
+    Args:
+        sample: Chart image and its aligned annotations.
+
+    Returns:
+        Intersection over union between thresholded dark pixels and foreground.
+    """
     gray = np.asarray(Image.fromarray(sample.image).convert("L"))
     return mask_iou(gray < np.quantile(gray, 0.05), sample.maps["binary"])
 
 
 def similarity(base: Sample, candidate: Sample) -> float:
-    """Measure structural similarity using the science extra."""
+    """Measure structural similarity using the science extra.
+
+    Args:
+        base: Sample whose image defines the comparison grid.
+        candidate: Sample to resize to the base dimensions for comparison.
+
+    Returns:
+        The structural similarity score. A score of one means identical images.
+
+    Raises:
+        ImportError: The optional scikit-image package is unavailable.
+        ValueError: The base image is less than three pixels wide or high.
+    """
     try:
         from skimage.metrics import structural_similarity
     except ImportError as exc:
@@ -208,6 +276,17 @@ def similarity(base: Sample, candidate: Sample) -> float:
 
 
 def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JSON]:
+    """Estimate a 95 percent interval for a paired mean by resampling.
+
+    Args:
+        values: Paired score differences in sample order.
+        seed: Root seed string.
+        name: Condition name used to derive its bootstrap stream.
+        draws: Number of bootstrap resamples.
+
+    Returns:
+        The lower and upper interval bounds, or an empty list for no values.
+    """
     if not values:
         return []
     rng = SampleKey(seed, "evaluation", 0).rng("bootstrap", name)
@@ -216,6 +295,17 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
 
 
 class _ConditionStats(msgspec.Struct):
+    """Paired scores and diagnostics accumulated for one condition.
+
+    Attributes:
+        pairs: Ordered paired measurement records.
+        relative: Scores relative to each sample's clean score.
+        deltas: Paired score differences from the clean chart.
+        consistency: Per-sample structural similarity values where measured.
+        flips: Count of paired decisions that changed.
+        destroyed: Number of views that failed the visibility floor.
+    """
+
     pairs: list[JSON] = msgspec.field(default_factory=list)
     relative: list[float] = msgspec.field(default_factory=list)
     deltas: list[float] = msgspec.field(default_factory=list)
@@ -224,6 +314,11 @@ class _ConditionStats(msgspec.Struct):
     destroyed: int = 0
 
     def extend(self, other: _ConditionStats) -> None:
+        """Append another condition's scores in sample order.
+
+        Args:
+            other: Another instance for the comparison or accumulation.
+        """
         self.pairs.extend(other.pairs)
         self.relative.extend(other.relative)
         self.deltas.extend(other.deltas)
@@ -239,6 +334,18 @@ type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
 def _report_conditions(
     settings: Catalogue, *, severity_curves: bool, interactions: bool, scenarios: bool
 ) -> tuple[list[Kind], _Conditions, _ScenarioGroups]:
+    """Select clean, single-factor, and requested combined conditions.
+
+    Args:
+        settings: Ordered dotted key=value overrides applied after the files.
+        severity_curves: Evaluate every severity for the selected families when
+            true.
+        interactions: Include two-factor corruption interactions when true.
+        scenarios: Include named capture scenarios when requested.
+
+    Returns:
+        Selected families, ordered condition definitions, and scenario groups.
+    """
     family_names: list[Kind] = [
         name for name, family in settings.family.items() if family.split == "test"
     ]
@@ -281,6 +388,19 @@ def _measure_sample(
     score: Callable[[Sample], float],
     measure_similarity: Callable[[Sample, Sample], float],
 ) -> dict[str, _ConditionStats]:
+    """Collect paired measurements for the selected conditions on one sample.
+
+    Args:
+        index: Zero-based sample index.
+        source: Generator for the paired evaluation prefix.
+        conditions: Conditions keyed by their ordered corruption specification.
+        settings: Ordered dotted key=value overrides applied after the files.
+        score: A callable that returns a scalar score for a sample.
+        measure_similarity: Include structural image similarity when true.
+
+    Returns:
+        Measurements keyed by condition.
+    """
     profile = source.profile
     base = source[index]
     results = {name: _ConditionStats() for name in conditions}
@@ -333,6 +453,17 @@ def _summarize_conditions(
     *,
     seed: str,
 ) -> tuple[dict[str, JSON], dict[str, float]]:
+    """Aggregate paired measurements and compute per-condition means.
+
+    Args:
+        results: Per-condition measurements in sample order.
+        conditions: Conditions keyed by their ordered corruption specification.
+        settings: Ordered dotted key=value overrides applied after the files.
+        seed: Root seed string.
+
+    Returns:
+        A tuple of condition reports and mean scores by condition.
+    """
     summaries: dict[str, JSON] = {}
     means: dict[str, float] = {}
     for name, stats in results.items():
@@ -371,6 +502,17 @@ def _scenario_stress(
     scenario_subsets: _ScenarioGroups,
     means: dict[str, float],
 ) -> dict[str, JSON]:
+    """Summarize stress by named capture scenario.
+
+    Args:
+        catalogue_settings: Image and visibility criteria from the evaluation
+            protocol.
+        scenario_subsets: Named capture scenarios and their ordered conditions.
+        means: Mean score by condition.
+
+    Returns:
+        Aggregated results keyed by capture scenario.
+    """
     stress: dict[str, JSON] = {}
     for scenario, groups in scenario_subsets.items():
         nodes = catalogue_settings.scenarios[scenario]
@@ -412,6 +554,15 @@ def _scenario_stress(
 def _pairwise_interactions(
     family_names: list[Kind], means: dict[str, float]
 ) -> dict[str, JSON]:
+    """Report combined effects relative to the individual effects.
+
+    Args:
+        family_names: Corruption families included in the report.
+        means: Mean score by condition.
+
+    Returns:
+        Interaction estimates for eligible family pairs.
+    """
     pairwise: dict[str, JSON] = {}
     for left, right in combinations(family_names, 2):
         first, second = means[f"{left}+{right}"], means[f"{right}+{left}"]
@@ -427,6 +578,15 @@ def _pairwise_interactions(
 def _severity_areas(
     family_names: list[Kind], means: dict[str, float]
 ) -> dict[str, float]:
+    """Summarize severity curves by their area.
+
+    Args:
+        family_names: Corruption families included in the report.
+        means: Mean score by condition.
+
+    Returns:
+        Areas keyed by corruption family.
+    """
     areas: dict[str, float] = {}
     for family_name in family_names:
         values = [1.0, *(means[f"{family_name}/{level}"] for level in range(1, 6))]
@@ -445,7 +605,25 @@ def robustness_report(
     severity_curves: bool = True,
     workers: int = 1,
 ) -> dict[str, JSON]:
-    """Measure ordered paired views from a fixed evaluation prefix."""
+    """Measure ordered paired views from a fixed evaluation prefix.
+
+    Args:
+        source: Generator for the fixed evaluation prefix.
+        count: Number of samples or observations to process.
+        score: A callable that returns a scalar score for a sample.
+        measure_similarity: Include structural image similarity when true.
+        interactions: Include two-factor corruption interactions when true.
+        scenarios: Include named capture scenarios when requested.
+        severity_curves: Evaluate every severity for the selected families when
+            true.
+        workers: Number of worker processes. Use one for serial execution.
+
+    Returns:
+        Per-condition paired measurements and aggregate stress metrics.
+
+    Raises:
+        ValueError: The sample count or worker count is invalid.
+    """
     if count < 1:
         raise ValueError("Evaluation count must be positive")
     settings = catalogue()

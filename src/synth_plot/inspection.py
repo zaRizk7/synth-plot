@@ -1,4 +1,8 @@
-"""Write a standalone report with image-space annotation overlays."""
+"""Write a standalone report with image-space annotation overlays.
+
+Use inspect_samples to write a self-contained gallery of filtered samples with
+native paths drawn over their images.
+"""
 
 import base64
 from collections.abc import Iterable
@@ -21,7 +25,25 @@ def inspect_samples(
     difficulty: int | None = None,
     reason: str | None = None,
 ) -> int:
-    """Write a compact gallery of charts with matching metadata."""
+    """Write a compact gallery of charts with matching metadata.
+
+    Args:
+        samples: Samples in the order consumed by the operation.
+        output: Path at which to write the result.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        style: Plot style name or filter.
+        split: Name of the generation or evaluation split.
+        difficulty: Filter on the calibrated difficulty level when supplied.
+        reason: Rejection reason to include in the inspection filter when
+            supplied.
+
+    Returns:
+        Number of matching samples written to the gallery.
+
+    Raises:
+        ValueError: The maximum gallery size is less than one.
+    """
     if limit < 1:
         raise ValueError("Inspection limit must be positive")
     cards = []

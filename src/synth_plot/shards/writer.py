@@ -1,4 +1,8 @@
-"""Verify and atomically publish complete indexed shards."""
+"""Verify and atomically publish complete indexed shards.
+
+Use write_shards to create or resume a dataset. The manifest is ready after all
+required shard files have been published.
+"""
 
 import os
 import tarfile
@@ -29,6 +33,16 @@ from .records import Record, pack_sample
 
 
 def _add(archive: tarfile.TarFile, name: str, data: bytes) -> Member:
+    """Append a member to the shard and return its indexed byte range.
+
+    Args:
+        archive: Path or open archive object to read.
+        name: Name of the member inside the tar archive.
+        data: Data to transform or write.
+
+    Returns:
+        Offset, size, and digest of the written member.
+    """
     info = tarfile.TarInfo(name)
     info.size = len(data)
     offset = archive.offset + tarfile.BLOCKSIZE
@@ -39,6 +53,18 @@ def _add(archive: tarfile.TarFile, name: str, data: bytes) -> Member:
 def _current_shard(
     tar: Path, idx: Path, manifest: ShardManifest, first: int, stop: int
 ) -> bool:
+    """Return whether both shard files match the expected index range.
+
+    Args:
+        tar: Path to the shard's tar archive.
+        idx: Path to the shard's JSON index.
+        manifest: Typed sample manifest or shard archive metadata.
+        first: First input, or inclusive first index for a shard range.
+        stop: Exclusive end of the shard's sample index range.
+
+    Raises:
+        ValueError: Incorrect shard image mode.
+    """
     spec_only = manifest.format == "spec"
     try:
         previous = msgspec.json.decode(idx.read_bytes(), type=ShardIndex)
@@ -64,6 +90,18 @@ def _current_shard(
 def _write_entry(
     archive: tarfile.TarFile, generator: Generator, index: int, *, spec_only: bool
 ) -> Entry:
+    """Write the stored components of one sample and return its index entry.
+
+    Args:
+        archive: Path or open archive object to read.
+        generator: Source that resolves and renders charts by sample index.
+        index: Zero-based sample index.
+        spec_only: Store replay specs without image and target payloads when
+            true.
+
+    Returns:
+        Offset records and stable identity of the written sample.
+    """
     spec = generator.spec(index)
     identifier = spec.sample_id
     encoded_spec = spec.encode()
@@ -87,6 +125,14 @@ def _write_entry(
 
 
 def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
+    """Write one tar shard and publish its index after validating both files.
+
+    Args:
+        job: Args and settings for one worker operation.
+
+    Raises:
+        ValueError: The encoded shard exceeds the supported archive limits.
+    """
     generator, root, number, manifest = job
     tar, idx = shard_paths(root, number)
     first = number * manifest.shard_size
@@ -133,7 +179,22 @@ def write_shards(
     shard_size: int = 64,
     spec_only: bool = False,
 ) -> None:
-    """Write or repair a sharded archive under the archive writer lock."""
+    """Write or repair a sharded archive under the archive writer lock.
+
+    Args:
+        generator: Source that resolves and renders charts by sample index.
+        root: Root directory of the source tree, archive, or release.
+        count: Number of samples or observations to process.
+        workers: Number of worker processes. Use one for serial execution.
+        shard_size: Maximum sample count per shard.
+        spec_only: Store replay specs without image and target payloads when
+            true.
+
+    Raises:
+        ValueError: The settings are incompatible or an existing archive
+            differs.
+        OSError: The requested tar and index files cannot be written.
+    """
     if (
         any(type(value) is not int for value in (count, workers, shard_size))
         or min(workers, shard_size) < 1

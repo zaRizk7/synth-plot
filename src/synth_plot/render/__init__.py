@@ -1,4 +1,8 @@
-"""Draw resolved charts and capture native geometry with Agg."""
+"""Draw resolved charts and capture native geometry with Agg.
+
+Use render with a resolved scene and specification. Request the isolated
+coverage or chart anatomy needed for downstream targets.
+"""
 
 from threading import RLock
 
@@ -20,6 +24,19 @@ def _series_order(
     draw_order: tuple[int, ...] | None,
     legend_order: tuple[int, ...] | None,
 ) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Translate ordered instance IDs to zero-based artist indices.
+
+    Args:
+        curve_count: Number of plotted curves.
+        draw_order: One-based draw order. None uses series order.
+        legend_order: One-based legend order. None uses series order.
+
+    Returns:
+        A tuple of zero-based draw and legend orders.
+
+    Raises:
+        ValueError: Series order must be a permutation of instance IDs.
+    """
     default_order = tuple(range(curve_count))
     orderings = []
     for order in (draw_order, legend_order):
@@ -43,6 +60,23 @@ def _render(
     anatomy: bool,
     font_assets: FontRegistry | None = None,
 ) -> RenderResult:
+    """Draw the figure, capture requested layers, and clear the figure afterward.
+
+    Args:
+        scene: Chart layout and sampled curves.
+        spec: Resolved specification for one chart.
+        layers: Capture isolated raster layers when true.
+        centerline: Capture centerline coverage when true.
+        unclipped: Capture original geometry or ink beyond the visible plot when
+            true.
+        geometric: Capture the continuous geometric coverage layer when true.
+        anatomy: Capture native chart anatomy when true.
+        font_assets: Registry that maps custom font names to local TTF or OTF
+            files.
+
+    Returns:
+        Rendered pixels and requested native geometry and layers.
+    """
     width, height = scene.size
     paint = spec.appearance
     vertical = spec.content.presentation == "vertical_time"
@@ -162,7 +196,23 @@ def render(
     anatomy: bool,
     font_assets: FontRegistry | None = None,
 ) -> RenderResult:
-    """Draw a resolved chart and extract native geometry and requested layers."""
+    """Draw a resolved chart and extract native geometry and requested layers.
+
+    Args:
+        scene: Chart layout and sampled curves.
+        spec: Resolved specification for one chart.
+        layers: Capture isolated raster layers when true.
+        centerline: Capture centerline coverage when true.
+        unclipped: Capture original geometry or ink beyond the visible plot when
+            true.
+        geometric: Capture the continuous geometric coverage layer when true.
+        anatomy: Capture native chart anatomy when true.
+        font_assets: Registry that maps custom font names to local TTF or OTF
+            files.
+
+    Returns:
+        Image, transform, native geometry, and the requested isolated layers.
+    """
     settings = dict(mpl.rcParamsDefault)
     settings.pop("backend", None)
     settings["path.simplify"] = False

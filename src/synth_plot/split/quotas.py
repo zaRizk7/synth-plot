@@ -1,4 +1,8 @@
-"""Define release reservations and check specification capacity."""
+"""Define release reservations and check specification capacity.
+
+Expand split selectors into materialized reservations and check candidate keys
+before rendering a manifest.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +24,15 @@ if TYPE_CHECKING:
 
 
 class AxisVariant(msgspec.Struct, frozen=True):
+    """Near and far overrides for one evaluation shift axis.
+
+    Attributes:
+        near: Settings applied to the near severity of this shift.
+        far: Settings applied to the far severity of this shift.
+        near_cases: Additional overrides cycled through the near reservation.
+        far_cases: Additional overrides cycled through the far reservation.
+    """
+
     near: dict[str, object]
     far: dict[str, object]
     near_cases: tuple[dict[str, object], ...] = ()
@@ -27,6 +40,15 @@ class AxisVariant(msgspec.Struct, frozen=True):
 
 
 class ReleaseDefinition(msgspec.Struct, frozen=True):
+    """Packaged quotas, shift cases, and provenance reservation settings.
+
+    Attributes:
+        salt: Stable salt used to separate provenance groups.
+        buckets: Number of buckets in the provenance hash partition.
+        quotas: Explicit sample count overrides keyed by subset.
+        variant: Shift overrides keyed by evaluation axis.
+    """
+
     salt: str
     buckets: int
     quotas: dict[str, int]
@@ -35,12 +57,26 @@ class ReleaseDefinition(msgspec.Struct, frozen=True):
 
 @cache
 def definition() -> ReleaseDefinition:
-    """Load the quota and shift definitions packaged with the generator."""
+    """Load the quota and shift definitions packaged with the generator.
+
+    Returns:
+        The frozen release's quotas and shift definitions.
+    """
     payload = resource("configs/default/evaluation.toml")
     return msgspec.convert(tomllib.loads(payload.read_text()), type=ReleaseDefinition)
 
 
 class Subset(msgspec.Struct, frozen=True):
+    """One evaluation namespace with a quota and shift settings.
+
+    Attributes:
+        name: Name used to identify the record.
+        split: Name of the sample split.
+        count: Number of samples in the source or archive.
+        axes: Shift axes that define the evaluation condition.
+        severity: Severity from one to five.
+    """
+
     name: str
     split: str
     count: int
@@ -48,7 +84,14 @@ class Subset(msgspec.Struct, frozen=True):
     severity: str | None = None
 
     def for_index(self, index: int) -> Subset:
-        """Choose two or three shift axes in the mixed namespace."""
+        """Choose two or three shift axes in the mixed namespace.
+
+        Args:
+            index: Zero-based sample index.
+
+        Returns:
+            The reservation at this index with its applicable axes.
+        """
         if self.name == "test/ood/mixed" and index % 2:
             return msgspec.structs.replace(self, axes=self.axes[:-1])
         return self
@@ -107,7 +150,18 @@ def release_subsets() -> tuple[Subset, ...]:
 
 
 def get_subset(split: str, name: str) -> Subset:
-    """Find a materialized namespace in one split."""
+    """Find a materialized namespace in one split.
+
+    Args:
+        split: Name of the generation or evaluation split.
+        name: Relative or fully qualified name of the reservation.
+
+    Returns:
+        The named reservation within the supplied split.
+
+    Raises:
+        ValueError: The supplied split does not contain the named subset.
+    """
     full_name = name if name.startswith(f"{split}/") else f"{split}/{name}"
     for subset in release_subsets():
         if subset.name == full_name and subset.split == split:
@@ -116,7 +170,16 @@ def get_subset(split: str, name: str) -> Subset:
 
 
 def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpace:
-    """Apply the frozen evaluation reservation to a configurable space."""
+    """Apply the frozen evaluation reservation to a configurable space.
+
+    Args:
+        space: Sampling and drawing settings for the split.
+        subset: Named evaluation reservation or selector.
+        index: Zero-based sample index.
+
+    Returns:
+        The effective split with that reservation's overrides.
+    """
     from ..config import decode_space, merge_tables
 
     release = definition()
@@ -146,7 +209,17 @@ def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpac
 
 
 def subset_selection(selectors: Sequence[str]) -> tuple[Subset, ...]:
-    """Expand selectors such as test/ood into their independent namespaces."""
+    """Expand selectors such as test/ood into their independent namespaces.
+
+    Args:
+        selectors: Evaluation namespace selectors in the requested order.
+
+    Returns:
+        Materialized namespaces in their configured order.
+
+    Raises:
+        ValueError: A selector does not identify an evaluation namespace.
+    """
     available = release_subsets()
     for selector in selectors:
         if not any(
@@ -167,6 +240,18 @@ def subset_selection(selectors: Sequence[str]) -> tuple[Subset, ...]:
 def planned_sources(
     config: Config, selectors: Sequence[str], limit: int | None
 ) -> list[tuple[Subset, Generator, int]]:
+    """Return each selected subset, its generator, and its effective quota.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        selectors: Evaluation namespace selectors in the requested order.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+
+    Raises:
+        ValueError: The selected quota or limit is invalid.
+    """
     if limit is not None and limit < 0:
         raise ValueError("Manifest limit must be nonnegative")
     active = []
@@ -190,7 +275,21 @@ def check_capacity(
     selectors: Sequence[str] = (),
     limit: int | None = None,
 ) -> dict[str, JSON]:
-    """Resolve requested keys and check provenance capacity before rendering."""
+    """Resolve requested keys and check provenance capacity before rendering.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        selectors: Evaluation namespace selectors in the requested order.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+
+    Returns:
+        Counts and duplicate diagnostics per quota namespace.
+
+    Raises:
+        ValueError: A reserved provenance group is duplicated across splits.
+    """
     ownership: dict[str, str] = {}
     report: dict[str, JSON] = {}
     for subset, source, count in planned_sources(config, selectors, limit):

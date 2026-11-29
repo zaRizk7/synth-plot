@@ -1,3 +1,5 @@
+"""Check split quotas, selection rules, and manifest isolation."""
+
 from pathlib import Path
 
 import msgspec

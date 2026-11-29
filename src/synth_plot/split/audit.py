@@ -1,4 +1,8 @@
-"""Audit manifest distributions and simple image shortcuts."""
+"""Audit manifest distributions and simple image shortcuts.
+
+Use audit_manifest after collecting sample fingerprints and appearance features
+in a manifest.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +21,15 @@ if TYPE_CHECKING:
 
 
 def association(left: Sequence[str], right: Sequence[str]) -> float:
-    """Return Cramér's V for two categorical observations."""
+    """Return Cramér's V for two categorical observations.
+
+    Args:
+        left: First input to the comparison.
+        right: Second input to the comparison.
+
+    Raises:
+        ValueError: The two categorical sequences have unequal lengths.
+    """
     if len(left) != len(right):
         raise ValueError("Categorical observations must have equal lengths")
     rows, cols = Counter(left), Counter(right)
@@ -34,7 +46,14 @@ def association(left: Sequence[str], right: Sequence[str]) -> float:
 
 
 def shortcuts(sample: Sample) -> dict[str, float]:
-    """Measure color, darkest-pixel, and legend-count baselines."""
+    """Measure color, darkest-pixel, and legend-count baselines.
+
+    Args:
+        sample: Chart image and its aligned annotations.
+
+    Returns:
+        A dictionary with the score of each shortcut baseline.
+    """
     result: dict[str, float] = {}
     if "binary" in sample.maps:
         truth = sample.maps["binary"]
@@ -54,7 +73,14 @@ def shortcuts(sample: Sample) -> dict[str, float]:
 
 
 def audit_manifest(manifest: Manifest) -> dict[str, JSON]:
-    """Measure cross-split repeats and appearance/content association."""
+    """Measure cross-split repeats and appearance/content association.
+
+    Args:
+        manifest: Typed sample manifest or shard archive metadata.
+
+    Returns:
+        A JSON report of repeats and categorized associations.
+    """
     duplicates: list[JSON] = []
     neighbors: dict[tuple[int, int], dict[tuple[str, int], str]] = {}
     observed: set[tuple[str, str]] = set()

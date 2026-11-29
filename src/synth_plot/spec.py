@@ -1,4 +1,8 @@
-"""Resolve and replay line charts through a versioned sample specification."""
+"""Resolve and replay line charts through a versioned sample specification.
+
+Use resolve_sample to create a replayable spec. Use make_sample to render it
+with the selected profile and any required custom font.
+"""
 
 from __future__ import annotations
 
@@ -47,6 +51,20 @@ _SUPPORTED_VERSIONS = {
 
 
 class Theme(msgspec.Struct, frozen=True):
+    """Fallback colors, font, frame, and grid for a style preset.
+
+    Attributes:
+        background: Figure background color.
+        panel: Plot panel background color.
+        ink: Color used for labels and frame strokes.
+        grid: Style preset grid color.
+        palette: Series colors in paint order. Empty uses the style preset.
+        font: Chosen font family name.
+        frame: Draw the plot panel frame when true.
+        grid_axis: Axes with visible grid lines, or none.
+        grid_style: Matplotlib grid line pattern.
+    """
+
     background: str
     panel: str
     ink: str
@@ -64,6 +82,25 @@ THEMES = msgspec.convert(
 )
 
 
+# Msgspec uses the class docstring as a published schema description.
+# Resolved curve settings and observations stored for replay.
+#
+# Attributes:
+#     expression: Latent expression tree for the curve.
+#     sampling: Allowed or selected observation position modes.
+#     x: X coordinates or the x axis transform.
+#     amplitude: Scale applied to the normalized expression value.
+#     offset: Resolved vertical shift in data units.
+#     observed: Boolean flags for measurements that remain after dropout.
+#     breaks: Intervals across which the path must remain disconnected.
+#     gap: Optional missing interval on the normalized x axis.
+#     uncertainty: Lower uncertainty size in data units.
+#     errorbar: Draw uncertainty bars for this curve.
+#     band: Draw an uncertainty band for this curve.
+#     domain: Data x bounds used to normalize the observations.
+#     noise: Channel noise standard deviation or its bounds in 8-bit levels.
+#     uncertainty_upper: Upper uncertainty size when different from the lower
+#         size.
 class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     expression: Expression
     sampling: str
@@ -81,7 +118,11 @@ class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     uncertainty_upper: float | None = None
 
     def build(self) -> Curve:
-        """Build the arrays required by the chart and targets."""
+        """Build the arrays required by the chart and targets.
+
+        Returns:
+            The reconstructed curve and observation arrays.
+        """
         return Curve(
             self.expression,
             self.sampling,
@@ -100,6 +141,21 @@ class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         )
 
 
+# Msgspec uses the class docstring as a published schema description.
+# Resolved series, scale settings, and chart presentation.
+#
+# Attributes:
+#     size: Dimensions or indexed length in the units of the enclosing record.
+#     x_scale: Scale for data on the x axis.
+#     y_scale: Scale for data on the y axis.
+#     curves: Curves in series index order.
+#     reverse_x: Reverse the x data axis.
+#     reverse_y: Reverse the y data axis.
+#     quality: Weighted image-quality tiers or the selected tier.
+#     scene_case: Generation preset for a specific scene condition.
+#     rejections: Counts grouped by reason a sampling candidate was rejected.
+#     draw_trace: Resolved selectors recorded for the sample.
+#     presentation: Normal, sparkline, or vertical-time chart presentation.
 class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     size: tuple[int, int]
     x_scale: AxisScale
@@ -114,6 +170,17 @@ class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     presentation: Presentation = "standard"
 
 
+# Msgspec uses the class docstring as a published schema description.
+# Resolved series color, line, marker, and opacity settings.
+#
+# Attributes:
+#     color: Color applied to the corresponding artist.
+#     style: Chosen style preset or resolved line style.
+#     marker: Marker glyph name, or None for no glyph.
+#     marker_size: Marker size or marker size bounds in points.
+#     width: Width in pixels or typographic points as specified by the record.
+#     alpha: Opacity from zero to one.
+#     antialias: Available antialias settings or the resolved setting.
 class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     color: str
     style: str
@@ -124,6 +191,40 @@ class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     antialias: bool
 
 
+# Msgspec uses the class docstring as a published schema description.
+# Resolved layout and artist settings for one chart.
+#
+# Attributes:
+#     style: Chosen style preset or resolved line style.
+#     dpi: Dots per inch for the chart or the bounds for that setting.
+#     axes: Shift axes that define the evaluation condition.
+#     background: Figure background color.
+#     panel: Plot panel background color.
+#     ink: Color of labels and foreground strokes.
+#     frame: Draw the plot panel frame when true.
+#     font: Chosen font family name.
+#     font_size: Font size or font size bounds in typographic points.
+#     labels: Title and axis quantities with units in display order.
+#     grid_axis: Axes with visible grid lines, or none.
+#     grid_color: Color of the rendered grid.
+#     grid_style: Matplotlib grid line pattern.
+#     grid_width: Width of grid lines in typographic points.
+#     strokes: Resolved strokes in series index order.
+#     band_alpha: Opacity of uncertainty bands.
+#     errorbar_alpha: Opacity of error bars.
+#     errorbar_width: Error bar stroke width in points.
+#     errorbar_stride: Observation interval at which an error bar is drawn.
+#     errorbar_cap_size: Error bar cap size in points.
+#     log_uncertainty_limit: Largest relative uncertainty on the log scale.
+#     x_limits: Resolved clipping limits for the x axis.
+#     legend_location: Placement of the legend, or None when absent.
+#     legend_alpha: Opacity of the legend background.
+#     occluder: Resolved foreground rectangle, or None when absent.
+#     occluder_alpha: Opacity of the foreground occluder.
+#     annotation_position: Label position as fractions of the panel size.
+#     annotation: Resolved foreground label, or None when absent.
+#     draw_order: One-based instance IDs in paint order.
+#     legend_order: One-based instance IDs in legend order.
 class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     style: str
     dpi: float
@@ -157,13 +258,26 @@ class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     legend_order: tuple[int, ...] | None = None
 
     def axis_labels(self, *, vertical: bool) -> tuple[str, str, str, str, str]:
-        """Return the axis quantities and units in their display order."""
+        """Return the axis quantities and units in their display order.
+
+        Args:
+            vertical: Use the vertical-time axis orientation when true.
+        """
         title, x_quantity, x_unit, y_quantity, y_unit = self.labels
         if vertical:
             return title, y_quantity, y_unit, x_quantity, x_unit
         return self.labels
 
 
+# Msgspec uses the class docstring as a published schema description.
+# Resolved blur, channel noise, and JPEG settings.
+#
+# Attributes:
+#     blur: Gaussian blur radius or its bounds in pixels.
+#     noise: Channel noise standard deviation or its bounds in 8-bit levels.
+#     noise_seed: Stable hexadecimal seed used for independent channel noise.
+#     jpeg_quality: JPEG encoder quality or its bounds. None skips
+#         compression.
 class Effects(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     blur: float
     noise: float
@@ -171,6 +285,20 @@ class Effects(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     jpeg_quality: int | None
 
 
+# Msgspec uses the class docstring as a published schema description.
+# Attributes:
+#     split: Name of the sample split.
+#     index: Zero-based sample index within its split or reservation.
+#     subset: Named evaluation reservation, if one is selected.
+#     config_hash: Digest of the effective generation settings.
+#     content: The observed curves, scales, and presentation of the chart.
+#     appearance: Resolved layout and paint effects.
+#     effects: Blur, channel noise, and JPEG encoding settings.
+#     sample_step: Distance in pixels between target path samples.
+#     chart_type: Discriminator for the resolved chart type.
+#     schema_version: Version of the sample specification fields.
+#     semantics_version: Version of rendering and target generation behavior.
+#     font_asset: Identity of the custom font required for replay, if present.
 class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     """Resolved settings that replay one chart without the generation config."""
 
@@ -197,7 +325,11 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         return fields
 
     def encode(self) -> bytes:
-        """Return deterministic MessagePack with finite floating-point values."""
+        """Return deterministic MessagePack with finite floating-point values.
+
+        Raises:
+            ValueError: The schema or semantics version cannot be encoded.
+        """
         if self.schema_version == SPEC_SCHEMA_VERSION:
             return canonical_bytes(self)
         if self.font_asset is not None:
@@ -228,15 +360,21 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
     @property
     def sample_id(self) -> str:
-        """Return the digest of the canonical specification."""
+        """The digest of the canonical specification."""
         return hashlib.blake2b(
             self.encode(), digest_size=20, person=b"synth-plot-spec"
         ).hexdigest()
 
 
 def canonical_bytes(value: object) -> bytes:
-    """Encode a finite value with map keys in deterministic order."""
+    """Encode a finite value with map keys in deterministic order.
 
+    Args:
+        value: Spec, struct, or other MessagePack-compatible value.
+
+    Returns:
+        Canonical MessagePack bytes with sorted map keys.
+    """
     built = (
         value.document()
         if isinstance(value, SampleSpec)
@@ -247,6 +385,15 @@ def canonical_bytes(value: object) -> bytes:
 
 
 def _content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:
+    """Capture the sampled scene content required for replay.
+
+    Args:
+        scene: Chart layout and sampled curves.
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        Resolved series, scales, and chart presentation.
+    """
     return ContentSpec(
         scene.size,
         scene.x_scale,
@@ -283,6 +430,17 @@ def _content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:
 def _stroke_specs(
     key: SampleKey, scene: Scene, space: SplitSpace, palette: tuple[str, ...]
 ) -> tuple[Stroke, ...]:
+    """Resolve one stroke and marker for each curve in scene order.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        scene: Chart layout and sampled curves.
+        space: Sampling and drawing settings for the split.
+        palette: Resolved nonempty palette in series color order.
+
+    Returns:
+        Strokes in original curve order.
+    """
     drawing = space.drawing
     strokes: list[Stroke] = []
     for index, curve in enumerate(scene.curves):
@@ -312,6 +470,16 @@ def _stroke_specs(
 
 
 def _appearance_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Appearance:
+    """Resolve chart layout and paint from their independent streams.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        scene: Chart layout and sampled curves.
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        Resolved styling, layout, strokes, and optional foreground artists.
+    """
     drawing = space.drawing
     quality = scene.quality
     dpi = (
@@ -383,6 +551,16 @@ def _appearance_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Appeara
 
 
 def _effects_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Effects:
+    """Resolve the pixel effects and the seed for channel noise.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        scene: Chart layout and sampled curves.
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        Resolved blur, noise, and compression for the sampled chart.
+    """
     quality = scene.quality
     blur_range = (
         quality.blur
@@ -410,7 +588,15 @@ def _effects_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Effects:
 
 
 def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
-    """Sample content, appearance, and effects through independent streams."""
+    """Sample content, appearance, and effects through independent streams.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        The canonical spec before rendering or target derivation.
+    """
     scene = sample_scene(key, space)
     content = _content_spec(scene, space)
     appearance = _appearance_spec(key, scene, space)
@@ -448,7 +634,18 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
 def resolve_sample(
     config: Config, *, split: str, index: int, subset: str | None = None
 ) -> SampleSpec:
-    """Resolve a sample from the effective configuration and its root seed."""
+    """Resolve a sample from the effective configuration and its root seed.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        split: Name of the generation or evaluation split.
+        index: Zero-based sample index.
+        subset: Named evaluation reservation or selector.
+
+    Returns:
+        The spec for the requested indexed sample.
+    """
     return config.generator(split=split, subset=subset).spec(index)
 
 
@@ -458,7 +655,21 @@ def make_sample(
     profile: Profile | None = None,
     font_assets: FontRegistry | None = None,
 ) -> Sample:
-    """Build a chart and requested targets from a resolved specification."""
+    """Build a chart and requested targets from a resolved specification.
+
+    Args:
+        spec: Resolved specification for one chart.
+        profile: Controls which targets to compute and return.
+        font_assets: Registry that maps custom font names to local TTF or OTF
+            files.
+
+    Returns:
+        The RGB image and annotations selected by the profile.
+
+    Raises:
+        ValueError: The spec version or its resolved settings cannot be
+            replayed.
+    """
     from .fields import derive_targets, select_fields
     from .render import render
 
@@ -501,6 +712,15 @@ def _describe_sample(
     requested: set[str],
     metadata: dict[str, JSON],
 ) -> None:
+    """Attach the requested replay and chart metadata to the sample.
+
+    Args:
+        spec: Resolved specification for one chart.
+        scene: Chart layout and sampled curves.
+        identifier: Stable sample identifier derived from the encoded spec.
+        requested: Names of the requested output fields.
+        metadata: Metadata dictionary to update in place.
+    """
     from .complexity import difficulty
 
     content = spec.content
@@ -559,6 +779,15 @@ def _describe_reservation(
     *,
     current_layout: bool,
 ) -> None:
+    """Attach the frozen evaluation tags and reference distance when required.
+
+    Args:
+        spec: Resolved specification for one chart.
+        requested: Names of the requested output fields.
+        metadata: Metadata dictionary to update in place.
+        current_layout: Whether the stored spec uses the current presentation
+            fields.
+    """
     content = spec.content
     if spec.subset is None or "/" not in spec.subset:
         return

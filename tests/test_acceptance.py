@@ -1,3 +1,5 @@
+"""Exercise generation from the public dataset API through aligned targets."""
+
 from pathlib import Path
 
 import numpy as np

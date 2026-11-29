@@ -1,4 +1,8 @@
-"""Derive image-grid masks from ordered artist coverage."""
+"""Derive image-grid masks from ordered artist coverage.
+
+Use segmentation to assemble image-grid targets from coverage arrays in series
+index order.
+"""
 
 import numpy as np
 
@@ -11,6 +15,17 @@ def segmentation(
     requested: set[str],
     order: tuple[int, ...] | None = None,
 ) -> dict[str, Array]:
+    """Combine per-series coverage into the requested segmentation maps.
+
+    Args:
+        coverage: Per-series pixel coverage.
+        visible: Per-series visibility or coverage used for compositing.
+        requested: Names of the requested output fields.
+        order: Series indices in paint order.
+
+    Returns:
+        Requested segmentation rasters keyed by field name.
+    """
     maps: dict[str, Array] = {}
     if "coverage" in requested:
         maps["coverage"] = coverage
@@ -49,6 +64,11 @@ def segmentation(
 
 
 def mask_iou(left: Array, right: Array) -> float:
-    """Return intersection over union for two Boolean masks."""
+    """Return intersection over union for two Boolean masks.
+
+    Args:
+        left: First input to the comparison.
+        right: Second input to the comparison.
+    """
     union = np.count_nonzero(left | right)
     return float(np.count_nonzero(left & right) / union) if union else 1.0

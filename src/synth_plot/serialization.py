@@ -1,4 +1,8 @@
-"""Encode project JSON and preserve the original identity and archive bytes."""
+"""Encode project JSON and preserve the original identity and archive bytes.
+
+Use legacy_json for existing identity and archive encodings. Use write_json for
+new readable JSON files that must not replace earlier results.
+"""
 
 import json
 import math
@@ -10,7 +14,16 @@ import msgspec
 def legacy_json(
     value: object, *, sort_keys: bool = False, compact: bool = False
 ) -> bytes:
-    """Retain the original JSON bytes for sample keys and archive records."""
+    """Retain the original JSON bytes for sample keys and archive records.
+
+    Args:
+        value: JSON-compatible data to encode in the original byte format.
+        sort_keys: Sort dictionary keys in the encoded output when true.
+        compact: Omit whitespace after JSON delimiters when true.
+
+    Returns:
+        UTF-8 JSON bytes in the requested legacy format.
+    """
     return json.dumps(
         value,
         allow_nan=False,
@@ -20,7 +33,16 @@ def legacy_json(
 
 
 def require_finite(value: object, message: str) -> None:
-    """Reject a non-finite float anywhere in a document."""
+    """Reject a non-finite float anywhere in a document.
+
+    Args:
+        value: Value or nested document to check.
+        message: Text to include in an error or the full commit message under
+            review.
+
+    Raises:
+        ValueError: A floating point value in the document is non-finite.
+    """
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError(message)
     if isinstance(value, dict):
@@ -33,7 +55,15 @@ def require_finite(value: object, message: str) -> None:
 
 
 def pretty_json(value: object, *, sort_keys: bool = False) -> bytes:
-    """Encode a JSON document with two-space indentation."""
+    """Encode a JSON document with two-space indentation.
+
+    Args:
+        value: JSON-compatible data or a struct to encode.
+        sort_keys: Sort dictionary keys in the encoded output when true.
+
+    Returns:
+        Validated JSON bytes with two-space indentation.
+    """
     built = msgspec.to_builtins(value)
     require_finite(built, "JSON requires finite floats")
     return msgspec.json.format(
@@ -42,7 +72,16 @@ def pretty_json(value: object, *, sort_keys: bool = False) -> bytes:
 
 
 def write_json(path: Path, value: object, *, sort_keys: bool = False) -> None:
-    """Create a JSON file with a final newline. Refuse to replace a file."""
+    """Create a JSON file with a final newline. Refuse to replace a file.
+
+    Args:
+        path: New output file to create.
+        value: JSON-compatible data or a struct to write.
+        sort_keys: Sort dictionary keys in the encoded output when true.
+
+    Raises:
+        FileExistsError: The destination file already exists.
+    """
     payload = pretty_json(value, sort_keys=sort_keys)
     with path.open("xb") as stream:
         stream.write(payload + b"\n")

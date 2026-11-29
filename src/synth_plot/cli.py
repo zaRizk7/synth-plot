@@ -1,4 +1,8 @@
-"""Command-line entry points for dataset generation, audits, and timing."""
+"""Command-line entry points for dataset generation, audits, and timing.
+
+Run synth-plot to generate data, initialize workspace settings, prepare
+manifests, and verify local release artifacts.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +23,19 @@ from .storage import audit_splits, write_dataset, write_sample_files
 
 
 def benchmark_generator(generator: Generator, count: int) -> dict[str, float | int]:
+    """Measure elapsed generation time and traced allocation for a warmed generator.
+
+    Args:
+        generator: Source that resolves and renders charts by sample index.
+        count: Number of samples or observations to process.
+
+    Returns:
+        Dictionary with the count, median seconds, throughput, and peak traced
+        bytes.
+
+    Raises:
+        ValueError: The requested count is less than one.
+    """
     if count < 1:
         raise ValueError("Benchmark count must be positive")
     generator[0]
@@ -72,7 +89,21 @@ def generate(
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
-    """Write or resume an offline split."""
+    """Write or resume an offline split.
+
+    Args:
+        output: Path at which to write the result.
+        seed: Root seed string.
+        count: Number of samples or observations to process.
+        workers: Number of worker processes. Use one for serial execution.
+        archive_format: Archive layout to write.
+        shard_size: Maximum sample count per shard.
+        subset: Named evaluation reservation or selector.
+        split: Name of the generation or evaluation split.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     source = load_config(*(config or ()), settings=settings or ()).generator(
         seed=seed,
         split=split,
@@ -102,7 +133,17 @@ def sample(
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
-    """Write one chart and its resolved specification."""
+    """Write one chart and its resolved specification.
+
+    Args:
+        index: Zero-based sample index.
+        out: Path at which to write the result.
+        seed: Root seed string. Omit to use the loaded config seed.
+        split: Name of the generation or evaluation split.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     source = load_config(*(config or ()), settings=settings or ()).generator(
         seed=seed, split=split
     )
@@ -124,7 +165,14 @@ def schema() -> None:
 
 @app.command()
 def audit(archives: list[Path]) -> None:
-    """Find duplicate samples across archives."""
+    """Find duplicate samples across archives.
+
+    Args:
+        archives: Archive directories to compare.
+
+    Raises:
+        Exit: The audit found repeated content or provenance across archives.
+    """
     findings = audit_splits(archives)
     typer.echo(pretty_json(findings).decode())
     if findings:
@@ -142,7 +190,22 @@ def benchmark(
     max_median_seconds: float | None = None,
     max_traced_bytes: int | None = None,
 ) -> None:
-    """Measure sample generation."""
+    """Measure sample generation.
+
+    Args:
+        seed: Root seed string.
+        count: Number of samples or observations to process.
+        split: Name of the generation or evaluation split.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+        max_median_seconds: Maximum allowed median latency in seconds.
+        max_traced_bytes: Maximum allowed allocation peak measured by
+            tracemalloc.
+
+    Raises:
+        Exit: A measured value exceeded a configured limit.
+    """
     source = load_config(*(config or ()), settings=settings or ()).generator(
         seed=seed, split=split
     )
@@ -166,7 +229,19 @@ def release_prep(
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
-    """Prepare and verify a release candidate on disk."""
+    """Prepare and verify a release candidate on disk.
+
+    Args:
+        out: Path at which to write the result.
+        lock: Path to the dependency lock file copied into the release.
+        subset: Named evaluation reservation or selector.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        workers: Number of worker processes. Use one for serial execution.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     from .release import prepare_release
 
     resolved = load_config(*(config or ()), settings=settings or ())
@@ -178,7 +253,12 @@ def release_prep(
 
 @app.command()
 def fetch(source: str, out: Annotated[Path, typer.Option()]) -> None:
-    """Fetch a release directory and verify its checksums."""
+    """Fetch a release directory and verify its checksums.
+
+    Args:
+        source: Local release directory or HTTPS release URL.
+        out: Path at which to write the result.
+    """
     from .release import fetch_release
 
     typer.echo(fetch_release(source, out).manifest_root)
@@ -195,7 +275,23 @@ def rebuild_release(
     settings: Settings = None,
     workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
-    """Rebuild a manifest and compare it with a release key."""
+    """Rebuild a manifest and compare it with a release key.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        out: Path at which to write the result.
+        reference: Optional path to a manifest for comparison.
+        subset: Named evaluation reservation or selector.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+        workers: Number of worker processes. Use one for serial execution.
+
+    Raises:
+        Exit: The regenerated data did not match the rebuild key.
+    """
     from .release import rebuild
 
     resolved = load_config(*(config or ()), settings=settings or ())
@@ -223,7 +319,19 @@ def inspect(
     difficulty: int | None = None,
     reason: str | None = None,
 ) -> None:
-    """Write an inspection gallery with image-space overlays."""
+    """Write an inspection gallery with image-space overlays.
+
+    Args:
+        archive: Path or open archive object to read.
+        out: Path at which to write the result.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        style: Plot style name or filter.
+        split: Name of the generation or evaluation split.
+        difficulty: Filter on the calibrated difficulty level when supplied.
+        reason: Rejection reason to include in the inspection filter when
+            supplied.
+    """
     from .dataset import Dataset
     from .inspection import inspect_samples
 
@@ -252,7 +360,19 @@ def evaluate(
     scenarios: bool = False,
     workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
-    """Measure paired corruption severity on the frozen test ID namespace."""
+    """Measure paired corruption severity on the frozen test ID namespace.
+
+    Args:
+        out: Path at which to write the result.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+        count: Number of samples or observations to process.
+        full: Run the configured full workload when true.
+        interactions: Include two-factor corruption interactions when true.
+        scenarios: Include named capture scenarios when requested.
+        workers: Number of worker processes. Use one for serial execution.
+    """
     from .eval import robustness_report
 
     resolved = load_config(*(config or ()), settings=settings or ())
@@ -275,7 +395,16 @@ def manifest_plan(
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
-    """Check that the evaluation spec namespaces can meet their quotas."""
+    """Check that the evaluation spec namespaces can meet their quotas.
+
+    Args:
+        subset: Named evaluation reservation or selector.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     from .split.quotas import check_capacity
 
     resolved = load_config(*(config or ()), settings=settings or ())
@@ -295,7 +424,18 @@ def manifest_build(
     settings: Settings = None,
     workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
-    """Write a new manifest for selected evaluation subsets."""
+    """Write a new manifest for selected evaluation subsets.
+
+    Args:
+        output: Path at which to write the result.
+        subset: Named evaluation reservation or selector.
+        limit: Maximum number of items to process. Where optional, omit for all
+            items.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+        workers: Number of worker processes. Use one for serial execution.
+    """
     from .split.manifest import build_manifest
 
     resolved = load_config(*(config or ()), settings=settings or ())
@@ -312,7 +452,15 @@ def manifest_verify(
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
-    """Verify the records and optionally reproduce each sample."""
+    """Verify the records and optionally reproduce each sample.
+
+    Args:
+        path: Path to the manifest JSON file.
+        regenerate: Resolve each manifest record again when true.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     from .split.manifest import verify_manifest
 
     resolved = (
@@ -327,7 +475,13 @@ def manifest_select(
     output: Path,
     subset: Annotated[list[str], typer.Option()],
 ) -> None:
-    """Write a subset of an existing manifest."""
+    """Write a subset of an existing manifest.
+
+    Args:
+        source: Path to the source manifest JSON file.
+        output: Path at which to write the result.
+        subset: Named evaluation reservation or selector.
+    """
     from .split.manifest import select_manifest
 
     typer.echo(select_manifest(source, output, subset).merkle_root)
@@ -335,20 +489,45 @@ def manifest_select(
 
 @config_app.command(name="init")
 def config_init(output: Path) -> None:
-    """Create an editable TOML file with the default generation settings."""
+    """Create an editable TOML file with the default generation settings.
+
+    Args:
+        output: Path at which to write the result.
+
+    Raises:
+        ValueError: The output path does not have a .toml suffix.
+        FileExistsError: The output file already exists.
+    """
     write_starter(output)
 
 
 @config_app.command()
 def show(config: ConfigPaths = None, settings: Settings = None) -> None:
-    """Show the effective config as JSON."""
+    """Show the effective config as JSON.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     resolved = load_config(*(config or ()), settings=settings or ())
     typer.echo(pretty_json(resolved.document(), sort_keys=True).decode())
 
 
 @config_app.command()
 def export(output: Path, config: ConfigPaths = None, settings: Settings = None) -> None:
-    """Write the effective config to a new JSON file."""
+    """Write the effective config to a new JSON file.
+
+    Args:
+        output: Path at which to write the result.
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+
+    Raises:
+        ValueError: The output path does not have a .json suffix.
+        FileExistsError: The output file already exists.
+    """
     if output.suffix.lower() != ".json":
         raise ValueError("The config export path must end in .json")
     resolved = load_config(*(config or ()), settings=settings or ())
@@ -357,14 +536,28 @@ def export(output: Path, config: ConfigPaths = None, settings: Settings = None) 
 
 @config_app.command()
 def validate(config: ConfigPaths = None, settings: Settings = None) -> None:
-    """Validate settings and sampling rules."""
+    """Validate settings and sampling rules.
+
+    Args:
+        config: Effective configuration. For CLI commands, paths of overlays in
+            order.
+        settings: Ordered dotted key=value overrides applied after the files.
+    """
     resolved = load_config(*(config or ()), settings=settings or ())
     for split in resolved.splits or ("train",):
         resolved.generator(seed="", split=split)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the CLI and return its exit code."""
+    """Run the CLI and return its exit code.
+
+    Args:
+        argv: Arguments after the program name. Omit to use the process
+            arguments.
+
+    Returns:
+        Zero on success or the command's error status.
+    """
     try:
         app(args=argv, prog_name="synth-plot")
     except SystemExit as exc:

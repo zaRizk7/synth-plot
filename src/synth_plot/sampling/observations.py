@@ -1,4 +1,8 @@
-"""Select observation grids, gaps, and measurement noise."""
+"""Select observation grids, gaps, and measurement noise.
+
+Use choose_grid for the x positions and observation_effects to determine which
+positions stay visible and which receive noise.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +30,15 @@ def _observations(
     expression: Expression,
     distributions: SamplingDistributions,
 ) -> Points:
+    """Return sorted positions including the endpoints of the unit domain.
+
+    Args:
+        rng: Random generator for the interior observation positions.
+        count: Number of samples or observations to process.
+        sampling: Name of the observation grid mode.
+        expression: Latent expression used to place adaptive observations.
+        distributions: Validated distribution settings for observation draws.
+    """
     if sampling == "jittered":
         interior = (
             np.arange(1, count - 1) + rng.uniform(*distributions.jitter, count - 2)
@@ -67,7 +80,20 @@ def choose_grid(
     source: Curve | None,
     grid: tuple[Points, str] | None,
 ) -> tuple[Points, str]:
-    """Choose observation positions or use an existing series grid."""
+    """Choose observation positions or use an existing series grid.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        path: Curve address used to derive the grid streams.
+        space: Sampling and drawing settings for the split.
+        selectors: Resolved observation count and mode overrides.
+        expression: Latent expression used to place adaptive observations.
+        source: Existing curve whose positions and mode to reuse, if supplied.
+        grid: Optional shared x positions and sampling mode.
+
+    Returns:
+        A tuple of x data coordinates and the effective grid mode.
+    """
     case = space.scene_case
     mode = selectors.get("sampling") or str(
         key.rng(*path, "sampling").choice(space.sampling)
@@ -109,7 +135,26 @@ def observation_effects(
     latent: Points,
     normalized: Points,
 ) -> tuple[np.ndarray, np.ndarray, tuple[float, float] | None, Points | None]:
-    """Select observed points, path breaks, and optional noise."""
+    """Select observed points, path breaks, and optional noise.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        path: Curve address used to derive the observation effect streams.
+        space: Sampling and drawing settings for the split.
+        scale: Axis scale that constrains valid data values.
+        u: Observation positions normalized to the unit interval.
+        branches: Optional list to which discontinuous branch labels are
+            appended.
+        latent: Latent y response before adding observation noise.
+        normalized: Normalized response magnitude at each observation.
+
+    Returns:
+        A tuple of observed flags, path breaks, optional normalized gap, and
+        noise.
+
+    Raises:
+        SampleRejection: The generated measurement noise is non-finite.
+    """
     length = len(u)
     breaks = np.zeros(length - 1, dtype=bool)
     for branch in branches:

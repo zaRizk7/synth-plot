@@ -1,3 +1,5 @@
+"""Exercise local release builds, checksums, fetch, and reconstruction."""
+
 from pathlib import Path
 
 import msgspec

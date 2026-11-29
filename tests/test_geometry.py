@@ -1,3 +1,5 @@
+"""Compare chart pixels and aligned targets with native renderer geometry."""
+
 import msgspec
 import numpy as np
 import pytest

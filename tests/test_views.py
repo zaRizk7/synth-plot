@@ -1,3 +1,5 @@
+"""Check view transforms, corruption pairs, and alignment of targets."""
+
 from pathlib import Path
 
 import numpy as np

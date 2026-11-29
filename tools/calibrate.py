@@ -1,4 +1,8 @@
-"""Calibrate difficulty on a frozen prefix of the training namespace."""
+"""Calibrate difficulty on a frozen prefix of the training namespace.
+
+Run this tool to write a candidate complexity reference for the existing
+training prefix.
+"""
 
 from pathlib import Path
 
@@ -13,6 +17,11 @@ from synth_plot.spec import SEMANTICS_VERSION
 
 
 def main(output: Path) -> None:
+    """Write complexity cutoffs computed from the training sample pool.
+
+    Args:
+        output: Path at which to write the result.
+    """
     seed = "difficulty-reference-v1"
     source = Generator(seed)
     specs = [source.spec(index) for index in range(256)]

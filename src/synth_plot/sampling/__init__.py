@@ -1,4 +1,8 @@
-"""Assemble deterministic scenes and retain the original sampling API."""
+"""Assemble deterministic scenes and retain the original sampling API.
+
+Use sample_scene for new generation and build_scene for a scene assembled from
+resolved curves during replay.
+"""
 
 from collections import Counter
 
@@ -17,6 +21,23 @@ from .rules import validate_rules as validate_rules
 
 
 class Scene(msgspec.Struct):
+    """Sampled series and chart settings shared by rendering and annotation.
+
+    Attributes:
+        style: Chosen style preset or resolved line style.
+        size: Dimensions or indexed length in the units of the enclosing record.
+        x_scale: Scale for data on the x axis.
+        y_scale: Scale for data on the y axis.
+        curves: Curves in series index order.
+        complexity: Complexity constraint or measured value for this record.
+        provenance: Expression digest or constraints on its allowed hash
+            buckets.
+        geometry: Fingerprint of observed positions and path connections.
+        quality: Weighted image-quality tiers or the selected tier.
+        rejections: Counts grouped by reason a sampling candidate was rejected.
+        draw_trace: Resolved selectors recorded for the sample.
+    """
+
     style: str
     size: tuple[int, int]
     x_scale: AxisScale
@@ -33,6 +54,15 @@ class Scene(msgspec.Struct):
 def _quality_shape(
     key: SampleKey, space: SplitSpace
 ) -> tuple[QualityTier | None, tuple[int, int] | None]:
+    """Draw a quality tier and an image size with its selected aspect ratio.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        A tuple of the selected tier and image size, or two None values.
+    """
     quality = None
     quality_size: tuple[int, int] | None = None
     if space.quality and space.sizes == DEFAULT_SPACE.sizes:
@@ -68,6 +98,18 @@ def _axis_variant(
     kind: str,
     scales: tuple[AxisScale, ...],
 ) -> AxisScale:
+    """Select one of the configured variants of the requested scale.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        path: Scene address used to derive the scale-selection stream.
+        axis: Name of the axis used to derive the random stream.
+        kind: Supported name of the selected operation or variant.
+        scales: Available typed scale settings for that axis.
+
+    Returns:
+        The sampled variant matching the requested scale kind.
+    """
     options = [scale for scale in scales if scale.kind == kind]
     return options[int(key.rng(*path, f"{axis}-scale-variant").integers(len(options)))]
 
@@ -80,6 +122,22 @@ def _attempt_curves(
     y_scale: AxisScale,
     rejected: Counter[str],
 ) -> list[Curve]:
+    """Sample candidate curves while enforcing scene constraints.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        path: Scene address used to derive curve streams.
+        space: Sampling and drawing settings for the split.
+        selectors: Resolved family, operator, count, and sampling overrides.
+        y_scale: Transform for the data y axis.
+        rejected: Counter to update with reasons for rejecting candidates.
+
+    Returns:
+        The chart's valid curves, or an empty list after a retryable rejection.
+
+    Raises:
+        SampleRejection: A curve failed in a space that does not retry.
+    """
     curves: list[Curve] = []
     count = int(
         selectors.get(
@@ -141,6 +199,15 @@ def _attempt_curves(
 
 
 def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
+    """Return a deterministic scene that satisfies the configured sampling rules.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        space: Sampling and drawing settings for the split.
+
+    Raises:
+        ValueError: No candidate satisfies the sampling constraints.
+    """
     space = prune(space)
     rejected: Counter[str] = Counter()
     quality, quality_size = _quality_shape(key, space)
@@ -192,6 +259,15 @@ def build_scene(
     y_scale: AxisScale,
     curves: list[Curve],
 ) -> Scene:
+    """Return a scene rebuilt from resolved curves, style, and scales.
+
+    Args:
+        style: Plot style name or filter.
+        size: Dimensions as (width, height) unless specified otherwise.
+        x_scale: Transform for the data x axis.
+        y_scale: Transform for the data y axis.
+        curves: Resolved curves in original series order.
+    """
     return Scene(
         style,
         size,

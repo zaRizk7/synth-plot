@@ -1,4 +1,8 @@
-"""Validate and apply selection and holdout rules."""
+"""Validate and apply selection and holdout rules.
+
+Validate selection rules before drawing. Apply recursive holdouts to the
+expression nodes of the completed candidate scene.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +21,12 @@ if TYPE_CHECKING:
 
 
 def matches(rule: Holdout, scene: Scene) -> bool:
+    """Return whether the scene meets every criterion of a holdout rule.
+
+    Args:
+        rule: Holdout predicate, with its conditions combined by logical AND.
+        scene: Chart layout and sampled curves.
+    """
     nodes = [node for curve in scene.curves for node in curve.expression.nodes()]
     families = {node.name for node in nodes if not node.children}
     operators = {node.name for node in nodes if node.children}
@@ -49,6 +59,14 @@ def matches(rule: Holdout, scene: Scene) -> bool:
 
 
 def _choice_options(space: SplitSpace) -> dict[str, tuple[str, ...]]:
+    """List the valid option strings for each configurable draw.
+
+    Args:
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        Allowed strings keyed by selector name.
+    """
     return {
         "style": space.styles,
         "family": space.families,
@@ -66,6 +84,15 @@ def _choice_options(space: SplitSpace) -> dict[str, tuple[str, ...]]:
 
 
 def validate_rules(space: SplitSpace) -> None:
+    """Reject invalid holdout parameters and unsupported selection rules.
+
+    Args:
+        space: Sampling and drawing settings for the split.
+
+    Raises:
+        ValueError: A holdout, draw, condition, assignment, or weight is
+            invalid.
+    """
     for rule in (*space.require, *space.exclude):
         for family, index, low, high in rule.parameters:
             if not (
@@ -96,6 +123,17 @@ def draw_selectors(
     path: tuple[str | int, ...],
     space: SplitSpace,
 ) -> dict[str, str]:
+    """Return the resolved categorical selectors for a candidate.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        path: Scene address used to derive the selector streams.
+        space: Sampling and drawing settings for the split.
+
+    Raises:
+        ValueError: A conditional draw produces a value outside its allowed
+            options.
+    """
     values = {"style": str(key.rng(*path, "style").choice(space.styles))}
     scales = {
         "x_scale": space.x_scales,
@@ -139,6 +177,17 @@ def draw_selectors(
 
 
 def prune(space: SplitSpace) -> SplitSpace:
+    """Remove fully excluded options when no conditional draws depend on them.
+
+    Args:
+        space: Sampling and drawing settings for the split.
+
+    Returns:
+        A split space with unconditional exclusions applied.
+
+    Raises:
+        ValueError: A holdout excludes every choice for a setting.
+    """
     if space.choices or space.draws:
         return space
     changes: dict[str, tuple[str, ...]] = {}

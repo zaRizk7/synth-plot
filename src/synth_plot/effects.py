@@ -1,4 +1,8 @@
-"""Photometric changes that leave image coordinates fixed."""
+"""Photometric changes that leave image coordinates fixed.
+
+Use photometric for post-render blur, seeded channel noise, and optional JPEG
+encoding.
+"""
 
 from io import BytesIO
 
@@ -16,7 +20,18 @@ def photometric(
     noise_seed: int = 0,
     jpeg_quality: int | None = None,
 ) -> Array:
-    """Apply blur, channel noise and JPEG encoding to the same pixel grid."""
+    """Apply blur, channel noise and JPEG encoding to the same pixel grid.
+
+    Args:
+        image: RGB pixel array with the origin at the top left.
+        blur: Gaussian blur radius in pixels.
+        noise: Channel noise standard deviation in 8-bit channel levels.
+        noise_seed: Hexadecimal seed used for channel noise.
+        jpeg_quality: Optional JPEG quality from 1 to 100.
+
+    Returns:
+        An RGB image on the input pixel grid.
+    """
     if blur:
         image = np.asarray(
             Image.fromarray(image).filter(ImageFilter.GaussianBlur(blur))

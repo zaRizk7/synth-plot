@@ -1,4 +1,8 @@
-"""Measure corruption severity against a fixed training prefix."""
+"""Measure corruption severity against a fixed training prefix.
+
+Run with the science extra and write the generated report under
+reports/calibration.
+"""
 
 from pathlib import Path
 
@@ -12,6 +16,11 @@ from synth_plot.views import Step, catalogue, view_pair
 
 
 def main(output: Path) -> None:
+    """Write the measured corruption calibration report.
+
+    Args:
+        output: Path at which to write the result.
+    """
     settings = catalogue()
     seed = "corruption-training-calibration"
     profile = Profile(targets=())

@@ -1,4 +1,8 @@
-"""Encode and decode indexed ground truth and deferred target maps."""
+"""Encode and decode indexed ground truth and deferred target maps.
+
+Use pack_sample for a materialized shard entry and unpack_sample to recreate its
+targets on demand.
+"""
 
 from __future__ import annotations
 
@@ -39,6 +43,15 @@ Codec = Literal["raw-zlib", "raw-zlib-v1", "bits-v1", "alpha8-v1", "xor-f32-v1"]
 
 
 class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """Shape, dtype, and compressed bytes for one target array.
+
+    Attributes:
+        dtype: Encoded NumPy dtype string.
+        shape: Array dimensions in storage order.
+        codec: Encoding used before compressing or restoring this field.
+        payload: Compressed bytes of the encoded array.
+    """
+
     dtype: str
     shape: tuple[int, ...]
     codec: Codec
@@ -48,7 +61,16 @@ class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     def from_array(
         cls, name: str, array: Array, base: Array | None = None
     ) -> ArrayRecord:
-        """Encode native values, packed bits or lossless 8-bit Agg coverage."""
+        """Encode native values, packed bits or lossless 8-bit Agg coverage.
+
+        Args:
+            name: Target field name, used to select a lossless codec.
+            array: Array with the field's original dtype and shape.
+            base: Existing data to which the change applies.
+
+        Returns:
+            A record that can reconstruct the array without loss.
+        """
         codec: Codec = "raw-zlib-v1"
         encoded = array
         if array.dtype == np.bool_:
@@ -73,7 +95,18 @@ class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         return cls(array.dtype.str, array.shape, codec, payload)
 
     def array(self, base: Array | None = None) -> Array:
-        """Decode a single field and check its representation and length."""
+        """Decode a single field and check its representation and length.
+
+        Args:
+            base: Existing data to which the change applies.
+
+        Returns:
+            The decoded array with its original dtype and shape.
+
+        Raises:
+            ValueError: The stored array encoding, shape, or coverage delta is
+                invalid.
+        """
         dtype = np.dtype(self.dtype)
         if (
             dtype.name not in _DTYPE_NAMES
@@ -123,6 +156,15 @@ class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """Point arrays and attributes needed to restore one chart series.
+
+    Attributes:
+        id: One-based series ID within the sample.
+        attributes: Additional per-series annotations and provenance.
+        observation_count: Number of original observations before dropout.
+        arrays: Point and visibility fields keyed by name.
+    """
+
     id: int
     attributes: dict[str, Any]
     observation_count: int
@@ -130,6 +172,14 @@ class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
     @classmethod
     def from_instance(cls, item: Instance) -> InstanceRecord:
+        """Store the observations, path, and attributes of an instance.
+
+        Args:
+            item: One record or instance to convert.
+
+        Returns:
+            The archive representation for the series.
+        """
         return cls(
             item.id,
             item.attributes,
@@ -142,6 +192,17 @@ class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         )
 
     def instance(self, coordinates: Coordinates) -> Instance:
+        """Restore one instance and reconstruct its data coordinates.
+
+        Args:
+            coordinates: Mapping between axis data and image pixels.
+
+        Returns:
+            The series instance in image and data coordinates.
+
+        Raises:
+            ValueError: A required instance field is missing.
+        """
         arrays = self.arrays
         if set(arrays) - {"path_data"} != _BASE_INSTANCE_ARRAYS:
             raise ValueError("Invalid instance fields in shard")
@@ -157,6 +218,20 @@ class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """Spec bytes and optional ground truth stored for a shard entry.
+
+    Attributes:
+        spec: Canonical MessagePack specification bytes.
+        profile: Annotation profile used to select generated targets.
+        metadata: Sample, renderer, or evaluation metadata.
+        coordinates: Coordinate mapping or transform for the sample.
+        instances: Stored per-series instance records.
+        maps: Target arrays keyed by name.
+        dense: Configuration for reconstructing dense geometric targets.
+        version: Version of this record or reference format.
+        deferred_masks: Mask target names reconstructed when requested.
+    """
+
     spec: bytes
     profile: Profile
     metadata: dict[str, Any] | None = None
@@ -173,6 +248,21 @@ class _MappingStructMeta(msgspec.StructMeta, ABCMeta):
 
 
 class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
+    """Read-only field mapping that decodes or derives targets on demand.
+
+    Attributes:
+        base: Separately stored fields keyed by target name.
+        dense: Configuration for reconstructing dense geometric targets.
+        instances: Decoded series used to reconstruct fields.
+        shape: Array dimensions in storage order.
+        profile: Annotation profile used to select generated targets.
+        exact: Use exact geometry during reconstruction.
+        cache: Arrays decoded or derived during previous accesses.
+        deferred_masks: Mask target names reconstructed when requested.
+        draw_order: One-based instance IDs in paint order.
+        mask_cache: Cached segmentation maps created on first access.
+    """
+
     base: dict[str, Array]
     dense: tuple[str, ...]
     instances: list[Instance]
@@ -185,15 +275,27 @@ class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta
     mask_cache: dict[str, Array] | None = None
 
     def __iter__(self) -> Iterator[str]:
+        """Return an iterator over the available target names."""
         return chain(self.base, self.dense, self.deferred_masks)
 
     def __len__(self) -> int:
+        """Return the number of available targets."""
         return len(self.base) + len(self.dense) + len(self.deferred_masks)
 
     def __contains__(self, key: object) -> bool:
+        """Return whether the target name is available without decoding it.
+
+        Args:
+            key: Sample seed and index used to derive deterministic streams.
+        """
         return key in self.base or key in self.dense or key in self.deferred_masks
 
     def __getitem__(self, key: str) -> Array:
+        """Return a decoded or derived target array and cache the result.
+
+        Args:
+            key: Sample seed and index used to derive deterministic streams.
+        """
         if key in self.deferred_masks:
             if self.mask_cache is None:
                 self.mask_cache = segmentation(
@@ -218,7 +320,16 @@ class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta
 
 
 def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record:
-    """Store the base data needed to reconstruct the requested targets."""
+    """Store the base data needed to reconstruct the requested targets.
+
+    Args:
+        encoded_spec: Canonical MessagePack bytes for the resolved sample.
+        profile: Controls which targets to compute and return.
+        sample: Chart image and its aligned annotations.
+
+    Returns:
+        The encoded spec and the fields required to rebuild the sample.
+    """
     dense = tuple(
         name for name in DENSE_FIELDS if sample.instances and name in sample.maps
     )
@@ -244,7 +355,19 @@ def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record
 
 
 def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
-    """Decode stored ground truth and defer the requested derived maps."""
+    """Decode stored ground truth and defer the requested derived maps.
+
+    Args:
+        record: Typed record or record class used by this operation.
+        image: RGB pixel array with the origin at the top left.
+        exact: Use the exact geometry path when true.
+
+    Returns:
+        The sample with lazy target arrays.
+
+    Raises:
+        ValueError: The record has no stored ground truth.
+    """
     if record.metadata is None or record.coordinates is None:
         raise ValueError("Missing ground truth")
     instances = [item.instance(record.coordinates) for item in record.instances]

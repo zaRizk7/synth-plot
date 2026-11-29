@@ -1,4 +1,8 @@
-"""Derive per-instance paths, point flags, and mathematical attributes."""
+"""Derive per-instance paths, point flags, and mathematical attributes.
+
+Use derive_instance with one resolved series index and the matching native
+geometry and coverage layers.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +23,17 @@ if TYPE_CHECKING:
 def _attributes(
     curve: Curve, observations: Points, mathematics: bool, stroke: dict[str, JSON]
 ) -> dict[str, JSON]:
+    """Collect curve metadata from observations, expressions, and stroke settings.
+
+    Args:
+        curve: One sampled expression and its observation data.
+        observations: Observed data points or observation count bounds.
+        mathematics: Include expression and analytic metadata when true.
+        stroke: Resolved style for one plotted series.
+
+    Returns:
+        The JSON-compatible attributes for one series.
+    """
     y = observations[curve.observed, 1]
     attributes: dict[str, JSON] = {
         "sampling": curve.sampling,
@@ -72,7 +87,22 @@ def derive_instance(
     transmittance: Array,
     requested: set[str],
 ) -> Instance:
-    """Compute one instance against the foreground transmittance."""
+    """Compute one instance against the foreground transmittance.
+
+    Args:
+        scene: Chart layout and sampled curves.
+        spec: Resolved specification for one chart.
+        render: Native image, coordinate mapping, and raster layers.
+        index: Zero-based sample index.
+        bounds: Extent of the plot in top-left image coordinates.
+        overlap: Raster that marks observably overlapping instances.
+        transmittance: Fraction of foreground coverage that remains visible at
+            each pixel.
+        requested: Names of the requested output fields.
+
+    Returns:
+        An instance with native paths, annotations, and visibility.
+    """
     height, width = render.image.shape[:2]
     vertical = spec.content.presentation == "vertical_time"
     left, bottom, right, top = bounds

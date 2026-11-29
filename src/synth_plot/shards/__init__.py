@@ -1,4 +1,7 @@
-"""Public readers, writers, and records for indexed tar archives."""
+"""Public readers, writers, and records for indexed tar archives.
+
+Use write_shards for generation and ShardArchive for indexed replay or loading.
+"""
 
 from .index import SHARD_SCHEMA as SHARD_SCHEMA
 from .index import Entry as Entry

@@ -1,4 +1,8 @@
-"""Deterministic sample access and optional transforms."""
+"""Deterministic sample access and optional transforms.
+
+Use Generator for addressable samples from a root seed. Use Dataset.online or
+Dataset.offline when the source needs a finite length.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +29,16 @@ T = TypeVar("T")
 
 
 class Generator(msgspec.Struct, frozen=True, dict=True):
+    """Deterministic source of chart specs and rendered samples by index.
+
+    Attributes:
+        seed: Root seed string for deterministic samples.
+        split: Name of the sample split.
+        space: Common sampling and drawing settings.
+        profile: Annotation profile used to select generated targets.
+        subset: Named evaluation reservation, if one is selected.
+    """
+
     seed: str
     split: str = "train"
     space: SplitSpace = msgspec.field(default_factory=SplitSpace)
@@ -32,6 +46,11 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
     subset: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the seed, split name, and sampling rules.
+
+        Raises:
+            ValueError: The seed, split name, or selection rules are invalid.
+        """
         if (
             not isinstance(self.seed, str)
             or not isinstance(self.split, str)
@@ -42,6 +61,7 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
     @cached_property
     def _reserved_space(self) -> SplitSpace:
+        """The first reservation space or the common split space."""
         if self.subset is None:
             return self.space
         from .split.quotas import get_subset, subset_space
@@ -49,6 +69,11 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
         return subset_space(self.space, get_subset(self.split, self.subset))
 
     def _space(self, index: int) -> SplitSpace:
+        """Return the applicable space for one sample index.
+
+        Args:
+            index: Zero-based sample index.
+        """
         if self.subset is not None and self.subset.endswith(
             ("/mixed", "/structure", "/structure/near", "/structure/far")
         ):
@@ -58,11 +83,28 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
         return self._reserved_space
 
     def scene(self, index: int) -> Scene:
+        """Return the resolved scene without drawing it.
+
+        Args:
+            index: Zero-based sample index.
+        """
         key = SampleKey(self.seed, self.split, index, self.subset)
         return sample_scene(key, self._space(index))
 
     def spec(self, index: int, *, subset: str | None = None) -> SampleSpec:
-        """Resolve one sample without drawing it."""
+        """Resolve one sample without drawing it.
+
+        Args:
+            index: Zero-based sample index.
+            subset: Named evaluation reservation or selector.
+
+        Returns:
+            The resolved specification with content, layout, and effects.
+
+        Raises:
+            ValueError: No candidate meets the split or reservation rules.
+            IndexError: The index is not a nonnegative integer.
+        """
         active = self.subset if subset is None else subset
         key = SampleKey(self.seed, self.split, index, active)
         space = self._space(index)
@@ -94,6 +136,11 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
         return settings
 
     def __getitem__(self, index: int) -> Sample:
+        """Return a rendered chart with the configured profile.
+
+        Args:
+            index: Zero-based sample index.
+        """
         return make_sample(
             self.spec(index),
             profile=self.profile,
@@ -102,7 +149,13 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
 
 class Dataset[T]:
-    """A finite, indexable dataset with an optional whole-sample transform."""
+    """A finite, indexable dataset with an optional whole-sample transform.
+
+    Attributes:
+        source: Indexed generator or archive that provides the samples.
+        count: Number of samples visible through this dataset.
+        transform: Callable applied to each returned sample.
+    """
 
     def __init__(
         self,
@@ -110,6 +163,16 @@ class Dataset[T]:
         count: int,
         transform: Callable[[Sample], T],
     ):
+        """Bind a finite indexed source and an optional sample transform.
+
+        Args:
+            source: Indexed generator or archive that provides the samples.
+            count: Number of samples or observations to process.
+            transform: Callable applied to a sample before returning it.
+
+        Raises:
+            ValueError: Count must be a nonnegative integer.
+        """
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             raise ValueError("Count must be a nonnegative integer")
         self.source = source
@@ -132,6 +195,14 @@ class Dataset[T]:
     def online(
         generator: Generator, count: int, transform: Callable[[Sample], T] | None = None
     ) -> Dataset[Sample] | Dataset[T]:
+        """Return a finite view over an online generator.
+
+        Args:
+            generator: Source that resolves and renders charts by sample index.
+            count: Number of samples or observations to process.
+            transform: Mapping or callable applied to the supplied data or
+                sample.
+        """
         if transform is None:
             return Dataset(generator, count, _identity)
         return Dataset(generator, count, transform)
@@ -161,6 +232,15 @@ class Dataset[T]:
         *,
         font_assets: FontRegistry | None = None,
     ) -> Dataset[Sample] | Dataset[T]:
+        """Return a finite view over a stored archive.
+
+        Args:
+            root: Root directory of the source tree, archive, or release.
+            transform: Mapping or callable applied to the supplied data or
+                sample.
+            font_assets: Registry that maps custom font names to local TTF or
+                OTF files.
+        """
         from .storage import open_archive
 
         archive = open_archive(Path(root), font_assets=font_assets)
@@ -169,9 +249,18 @@ class Dataset[T]:
         return Dataset(archive, len(archive), transform)
 
     def __len__(self) -> int:
+        """Return the number of samples in the dataset."""
         return self.count
 
     def __getitem__(self, index: int) -> T:
+        """Return one sample after applying the configured transform.
+
+        Args:
+            index: Zero-based sample index.
+
+        Raises:
+            IndexError: The index is outside the dataset.
+        """
         if (
             not isinstance(index, int)
             or isinstance(index, bool)
@@ -182,4 +271,9 @@ class Dataset[T]:
 
 
 def _identity(sample: Sample) -> Sample:
+    """Return the sample without transformation.
+
+    Args:
+        sample: Chart image and its aligned annotations.
+    """
     return sample

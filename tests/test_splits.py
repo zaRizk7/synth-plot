@@ -1,3 +1,5 @@
+"""Check configuration, deterministic sampling, and legacy replay."""
+
 from pathlib import Path
 
 import msgspec

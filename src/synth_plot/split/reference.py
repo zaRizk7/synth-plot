@@ -1,4 +1,8 @@
-"""Describe chart provenance and distance to the frozen training set."""
+"""Describe chart provenance and distance to the frozen training set.
+
+Use training_distance to score a spec relative to the fixed training feature
+rows bundled with the package.
+"""
 
 import math
 from functools import cache
@@ -12,7 +16,15 @@ from ..spec import SampleSpec
 
 
 def group_keys(spec: SampleSpec) -> dict[str, str]:
-    """Identify expression structure, normalized function shape, and chart layout."""
+    """Identify expression structure, normalized function shape, and chart layout.
+
+    Args:
+        spec: Resolved specification for one chart.
+
+    Returns:
+        Stable hashes for expression structure, function shape, and chart
+        layout.
+    """
     grid = np.linspace(0.0, 1.0, 33)
     signatures = []
     structures = []
@@ -39,11 +51,28 @@ def group_keys(spec: SampleSpec) -> dict[str, str]:
 
 
 class ReferenceRow(msgspec.Struct, frozen=True):
+    """Features for one sample in the frozen training comparison pool.
+
+    Attributes:
+        categories: Categorical features in reference order.
+        numbers: Normalized numeric features in reference order.
+    """
+
     categories: tuple[str, ...]
     numbers: tuple[float, ...]
 
 
 class TrainingReference(msgspec.Struct, frozen=True):
+    """Feature rows and categorical vocabularies for training comparisons.
+
+    Attributes:
+        version: Version of this record or reference format.
+        seed: Root seed used to resolve the fixed training features.
+        spec_hashes: Stored spec digests in the same order as the reference
+            rows.
+        rows: Training feature rows in their stored order.
+    """
+
     version: int
     seed: str
     spec_hashes: tuple[str, ...]
@@ -51,7 +80,14 @@ class TrainingReference(msgspec.Struct, frozen=True):
 
 
 def reference_row(spec: SampleSpec) -> ReferenceRow:
-    """Describe content, appearance, and structure for reference distances."""
+    """Describe content, appearance, and structure for reference distances.
+
+    Args:
+        spec: Resolved specification for one chart.
+
+    Returns:
+        Numeric and categorical comparison features for the supplied chart.
+    """
     from ..complexity import components, score
 
     content = spec.content
@@ -82,13 +118,24 @@ def reference_row(spec: SampleSpec) -> ReferenceRow:
 
 @cache
 def training_reference() -> TrainingReference:
-    """Load the frozen training feature rows."""
+    """Load the frozen training feature rows.
+
+    Returns:
+        The versioned training comparison table held in the package.
+    """
     path = resource("assets/references/evaluation-reference.json")
     return msgspec.json.decode(path.read_bytes(), type=TrainingReference)
 
 
 def training_distance(spec: SampleSpec) -> float:
-    """Measure the closest mixed-feature distance to the frozen training pool."""
+    """Measure the closest mixed-feature distance to the frozen training pool.
+
+    Args:
+        spec: Resolved specification for one chart.
+
+    Returns:
+        The minimum distance to a row in the frozen comparison table.
+    """
     reference = training_reference()
     row = reference_row(spec)
     values = np.asarray([item.numbers for item in reference.rows])

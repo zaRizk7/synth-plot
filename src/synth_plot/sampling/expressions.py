@@ -1,4 +1,8 @@
-"""Represent, evaluate, inspect, and sample curve expression trees."""
+"""Represent, evaluate, inspect, and sample curve expression trees.
+
+Sample a new tree from the split's parameter bounds or evaluate one from stored
+parameters. Parameter names and order also identify the named draws.
+"""
 
 from __future__ import annotations
 
@@ -9,15 +13,24 @@ from ..model import EXPRESSION_PARAMETERS, JSON, Points, SplitSpace
 from .keys import SampleKey
 
 
+# Msgspec uses the class docstring as a published schema description.
+# An expression tree with ordered numeric parameters at each leaf.
+#
+# Attributes:
+#     name: Name used to identify the record.
+#     parameters: Ordered numeric parameters that define the expression.
+#     children: Child expression nodes in operand order.
 class Expression(msgspec.Struct, frozen=True):
     name: str
     parameters: tuple[float, ...] = ()
     children: tuple[Expression, ...] = ()
 
     def nodes(self) -> tuple[Expression, ...]:
+        """Return this node and its descendants in preorder."""
         return (self, *(node for child in self.children for node in child.nodes()))
 
     def tags(self) -> tuple[set[str], set[str]]:
+        """Return a tuple of leaf-family names and operator names."""
         nodes = self.nodes()
         return (
             {node.name for node in nodes if not node.children},
@@ -25,6 +38,7 @@ class Expression(msgspec.Struct, frozen=True):
         )
 
     def structure(self) -> str:
+        """Return the ordered tree structure without numeric parameters."""
         if self.children:
             return (
                 f"{self.name}({','.join(child.structure() for child in self.children)})"
@@ -32,6 +46,7 @@ class Expression(msgspec.Struct, frozen=True):
         return self.name
 
     def metadata(self) -> dict[str, JSON]:
+        """Return a JSON tree with parameter names and values."""
         return {
             "name": self.name,
             "parameters": list(self.parameters),
@@ -40,7 +55,14 @@ class Expression(msgspec.Struct, frozen=True):
         }
 
     def derivative(self, x: Points) -> Points:
-        """Evaluate an analytic derivative where available."""
+        """Evaluate an analytic derivative where available.
+
+        Args:
+            x: Array of x positions.
+
+        Returns:
+            The slope of the expression at each supplied x position.
+        """
         if self.name == "linear":
             return np.full_like(x, 2 * self.parameters[0])
         if self.name == "quadratic":
@@ -49,7 +71,11 @@ class Expression(msgspec.Struct, frozen=True):
         return (self.evaluate(x + 1e-5) - self.evaluate(x - 1e-5)) / 2e-5
 
     def analysis(self) -> dict[str, JSON]:
-        """Estimate roots and extrema on the normalized interval [0, 1]."""
+        """Estimate roots and extrema on the normalized interval [0, 1].
+
+        Returns:
+            Domain, symbolic forms, and estimated feature positions.
+        """
         grid = np.linspace(0, 1, 1025)
         branches: list[Points] = []
         values = self.evaluate(grid, branches)
@@ -83,7 +109,11 @@ class Expression(msgspec.Struct, frozen=True):
         return results
 
     def notation(self, *, latex: bool = False) -> str:
-        """Return an expression with explicit family names and parameters."""
+        """Return an expression with explicit family names and parameters.
+
+        Args:
+            latex: Use LaTeX notation when true.
+        """
         if self.children:
             first, second = (child.notation(latex=latex) for child in self.children)
             if self.name == "compose":
@@ -98,6 +128,19 @@ class Expression(msgspec.Struct, frozen=True):
         return f"{name}(x, {params})"
 
     def evaluate(self, x: Points, branches: list[Points] | None = None) -> Points:
+        """Evaluate the expression and record discontinuous branches when requested.
+
+        Args:
+            x: Array of x positions.
+            branches: Optional list to which discontinuous branch labels are
+                appended.
+
+        Returns:
+            The latent response at each normalized x position.
+
+        Raises:
+            ValueError: A node uses an unknown expression family.
+        """
         if self.children:
             left, right = self.children
             first = left.evaluate(x, branches)
@@ -171,6 +214,16 @@ def sample_expression(
     family: str | None,
     operator: str | None,
 ) -> Expression:
+    """Return an expression from the random streams at the specified tree path.
+
+    Args:
+        key: Sample seed and index used to derive deterministic streams.
+        path: Ordered name components of this expression node's random streams.
+        depth: Remaining permitted composition depth.
+        space: Sampling and drawing settings for the split.
+        family: Force this supported leaf family when supplied.
+        operator: Force this binary operator when supplied.
+    """
     if depth:
         name = operator or str(key.rng(*path, "operator").choice(space.operators))
         left = sample_expression(key, (*path, "left"), depth - 1, space, family, None)

@@ -1,4 +1,8 @@
-"""Resolve configured draws and their dependencies."""
+"""Resolve configured draws and their dependencies.
+
+Validate draws before sampling. Supply a named random stream to evaluate each
+draw independently.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +27,18 @@ _ARGUMENT_COUNTS = {
 
 
 def ordered_draws(draws: tuple[Draw, ...]) -> tuple[Draw, ...]:
-    """Validate names, references, and the order required by configured draws."""
+    """Validate names, references, and the order required by configured draws.
+
+    Args:
+        draws: Named draw records and their declared dependencies.
+
+    Returns:
+        Draws in dependency order, retaining the input order where possible.
+
+    Raises:
+        ValueError: A draw has invalid settings, dependencies, or a duplicate
+            name.
+    """
     nodes = {item.name: item for item in draws}
     if len(nodes) != len(draws):
         raise ValueError("Configured draw names must be unique")
@@ -58,7 +73,19 @@ def ordered_draws(draws: tuple[Draw, ...]) -> tuple[Draw, ...]:
 
 
 def draw_value(node: Draw, values: Mapping[str, str], rng: Random) -> str:
-    """Evaluate one finite categorical or numeric draw."""
+    """Evaluate one finite categorical or numeric draw.
+
+    Args:
+        node: Draw record to evaluate.
+        values: Values to process in their input order.
+        rng: Random generator reserved for this configured draw.
+
+    Returns:
+        The selected option encoded as a string.
+
+    Raises:
+        ValueError: The supported distribution cannot produce a finite result.
+    """
     if node.kind == "grammar":
         return str(rng.choice(node.options))
     try:

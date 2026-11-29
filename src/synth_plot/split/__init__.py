@@ -1,4 +1,8 @@
-"""Evaluation splits, frozen reference features, and manifest APIs."""
+"""Evaluation splits, frozen reference features, and manifest APIs.
+
+Use the manifest commands to materialize named evaluation reservations and the
+audit functions to measure their isolation.
+"""
 
 from .audit import association as association
 from .audit import audit_manifest as audit_manifest

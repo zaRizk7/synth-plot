@@ -1,4 +1,8 @@
-"""Capture the requested Agg raster layers and spatial paths."""
+"""Capture the requested Agg raster layers and spatial paths.
+
+Use capture_layers on a drawn figure to obtain the requested masks and paths in
+the image coordinate system.
+"""
 
 from collections.abc import Sequence
 from copy import copy
@@ -16,6 +20,25 @@ from .geometry import native_points
 
 
 class RenderResult(msgspec.Struct):
+    """Native geometry, raster image, and optional artist coverage layers.
+
+    Attributes:
+        image: Rendered RGB image, or member that stores it in an archive index.
+        coordinates: Coordinate mapping or transform for the sample.
+        metadata: Sample, renderer, or evaluation metadata.
+        observations: Original observations in data coordinates.
+        observations_image: Original observation positions in top-left image
+            coordinates.
+        vertices: Native path vertices in top-left image coordinates.
+        strokes: Resolved strokes in series index order.
+        draw_order: One-based instance IDs in paint order.
+        front: Coverage from foreground artists that occlude the series.
+        ink: Per-series coverage from rendered line artists.
+        geometric: Per-series continuous path coverage.
+        center: Per-series centerline coverage.
+        unclipped: Coverage from artists without plot clipping.
+    """
+
     image: np.ndarray
     coordinates: Coordinates
     metadata: dict[str, JSON]
@@ -32,6 +55,15 @@ class RenderResult(msgspec.Struct):
 
 
 def raster(artist: Artist, layer: RendererAgg) -> np.ndarray:
+    """Draw an individual artist on a transparent canvas and return its alpha.
+
+    Args:
+        artist: Matplotlib artist to measure or draw.
+        layer: Reusable transparent Agg renderer.
+
+    Returns:
+        A float coverage array from zero to one.
+    """
     layer.clear()
     artist.draw(layer)
     return np.asarray(layer.buffer_rgba())[:, :, 3].astype(np.float32) / 255
@@ -48,7 +80,19 @@ def capture_layers(
     unclipped: bool,
     geometric: bool,
 ) -> None:
-    """Rasterize the scene once per requested layer."""
+    """Rasterize the scene once per requested layer.
+
+    Args:
+        result: Record to update in place with native points and coverage.
+        ax: Matplotlib axes for the chart panel.
+        artists: Matplotlib artists grouped by series and role.
+        occluders: Foreground artists to rasterize for coverage.
+        dpi: Dots per inch of the resolved canvas.
+        centerline: Capture centerline coverage when true.
+        unclipped: Capture original geometry or ink beyond the visible plot when
+            true.
+        geometric: Capture the continuous geometric coverage layer when true.
+    """
     height, width = result.image.shape[:2]
     original, vertices, lines = artists.original, artists.vertices, artists.lines
     result.observations = original

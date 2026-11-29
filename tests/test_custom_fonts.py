@@ -1,3 +1,5 @@
+"""Exercise workspace font registration and replay with or without the font."""
+
 from hashlib import sha256
 from pathlib import Path
 

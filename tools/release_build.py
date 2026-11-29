@@ -1,4 +1,8 @@
-"""Build a tagged release with a reproducible source timestamp."""
+"""Build a tagged release with a reproducible source timestamp.
+
+Build the matched clean release tag. Use its time to normalize both source and
+wheel archives.
+"""
 
 import gzip
 import os
@@ -15,12 +19,29 @@ import typer
 
 
 def git(*args: str) -> str:
+    """Return the standard output of a repository Git command.
+
+    Args:
+        *args: Positional arguments passed to the underlying command or
+            constructor.
+    """
     return subprocess.run(
         ["git", *args], check=True, text=True, capture_output=True
     ).stdout.strip()
 
 
 def _normalize_archive(source: Path, destination: Path, epoch: int) -> None:
+    """Rewrite an archive with the release timestamp and deterministic metadata.
+
+    Args:
+        source: Path to the built source or wheel archive.
+        destination: Archive path to create.
+        epoch: Nonnegative epoch number used in deterministic ordering.
+
+    Raises:
+        ValueError: The source format is unsupported or a built member cannot be
+            read.
+    """
     if source.suffix == ".whl":
         date = datetime.fromtimestamp(max(epoch, 315532800), tz=UTC)
         stamp = (date.year, date.month, date.day, date.hour, date.minute, date.second)
@@ -56,7 +77,15 @@ def _normalize_archive(source: Path, destination: Path, epoch: int) -> None:
 
 
 def build(output: Path) -> None:
-    """Build the current clean release tag into the selected directory."""
+    """Build the current clean release tag into the selected directory.
+
+    Args:
+        output: Path at which to write the result.
+
+    Raises:
+        ValueError: The checkout or its release artifacts do not meet the build
+            rules.
+    """
     if git("branch", "--show-current") != "main" or git("status", "--porcelain"):
         raise ValueError("Use a clean main checkout to build the release")
     package = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))[
@@ -87,7 +116,11 @@ def build(output: Path) -> None:
 
 
 def main(out: Annotated[Path, typer.Option()]) -> None:
-    """Build the current clean release tag."""
+    """Build the current clean release tag.
+
+    Args:
+        out: Path at which to write the result.
+    """
     build(out)
 
 
