@@ -104,3 +104,43 @@ def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
     report = json.loads((tmp_path / "failure.json").read_text(encoding="utf-8"))
     assert report["error"].startswith("Sample train/default[0]")
     assert not (tmp_path / "manifest.json").exists()
+
+
+def test_compact_record_recovers_exact_paths_and_masks(tmp_path: Path) -> None:
+    import msgspec
+
+    from synth_plot.shards import Record, write_shards
+
+    generator = Generator("compact", space=SplitSpace(sizes=((192, 128),)))
+    write_shards(generator, tmp_path, 1)
+    with open_tar(tmp_path / "000000.tar") as bundle:
+        member = next(
+            item for item in bundle.getmembers() if item.name.endswith(".gt.msgpack")
+        )
+        stream = bundle.extractfile(member)
+        assert stream is not None
+        record = msgspec.msgpack.decode(stream.read(), type=Record)
+    assert record.version == 2
+    assert "instance" in record.deferred_masks and "instance" not in record.maps
+    assert all("path_data" not in item.arrays for item in record.instances)
+    expected, actual = generator[0], Dataset.offline(tmp_path)[0]
+    for left, right in zip(expected.instances, actual.instances, strict=True):
+        np.testing.assert_array_equal(left.path_data, right.path_data)
+    for name in actual.maps:
+        np.testing.assert_array_equal(expected.maps[name], actual.maps[name])
+
+
+def test_coverage_delta_codec_is_lossless() -> None:
+    from synth_plot.shards import ArrayRecord
+
+    random = np.random.default_rng(34)
+    coverage = random.integers(0, 256, size=(3, 30, 40)).astype(np.float32) / 255
+    visible = coverage.copy()
+    visible[:, 2:4, 5:7] *= 0.2
+    field = ArrayRecord.from_array("visible_coverage", visible, coverage)
+    assert len(field.payload) < len(
+        ArrayRecord.from_array("visible_coverage", visible).payload
+    )
+    np.testing.assert_array_equal(field.array(coverage), visible)
+    with pytest.raises(ValueError, match="base coverage"):
+        field.array()

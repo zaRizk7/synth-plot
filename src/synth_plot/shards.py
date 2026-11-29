@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image
 
 from .dataset import Generator
-from .fields import nearest_segments
+from .fields import nearest_segments, segmentation
 from .model import Array, Coordinates, Instance, Profile, Sample
 from .sampling import digest
 from .spec import SEMANTICS_VERSION, SampleSpec, make_sample
@@ -30,19 +30,39 @@ from .storage import INSTANCE_ARRAYS, RENDERER, _atomic_json, _lock_writer
 
 SHARD_SCHEMA: Literal[2] = 2
 DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
+DERIVED_MASKS = frozenset(
+    (
+        "amodal",
+        "multilabel",
+        "visible_multilabel",
+        "ambiguous",
+        "occluded_coverage",
+        "soft",
+        "binary",
+        "semantic",
+        "instance",
+        "panoptic",
+    )
+)
+_BASE_INSTANCE_ARRAYS = frozenset(INSTANCE_ARRAYS) - {"path_data"}
 _DTYPE_NAMES = ("bool", "uint8", "uint16", "uint32", "int64", "float32", "float64")
+
+
+Codec = Literal["raw-zlib", "raw-zlib-v1", "bits-v1", "alpha8-v1", "xor-f32-v1"]
 
 
 class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     dtype: str
     shape: tuple[int, ...]
-    codec: Literal["raw-zlib", "bits-v1", "alpha8-v1"]
+    codec: Codec
     payload: bytes
 
     @classmethod
-    def from_array(cls, name: str, array: Array) -> ArrayRecord:
+    def from_array(
+        cls, name: str, array: Array, base: Array | None = None
+    ) -> ArrayRecord:
         """Encode native values, packed bits or lossless 8-bit Agg coverage."""
-        codec: Literal["raw-zlib", "bits-v1", "alpha8-v1"] = "raw-zlib"
+        codec: Codec = "raw-zlib-v1"
         encoded = array
         if array.dtype == np.bool_:
             codec = "bits-v1"
@@ -52,11 +72,20 @@ class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             if np.array_equal(alpha.astype(np.float32) / 255, array):
                 codec = "alpha8-v1"
                 encoded = alpha
-        return cls(
-            array.dtype.str, array.shape, codec, zlib.compress(encoded.tobytes())
-        )
+        payload = zlib.compress(encoded.tobytes())
+        if (
+            base is not None
+            and name in ("visible_coverage", "geometric_coverage")
+            and base.dtype == array.dtype == np.float32
+            and base.shape == array.shape
+        ):
+            delta = base.view(np.uint32) ^ array.view(np.uint32)
+            compressed = zlib.compress(delta.tobytes())
+            if len(compressed) < len(payload):
+                codec, payload = "xor-f32-v1", compressed
+        return cls(array.dtype.str, array.shape, codec, payload)
 
-    def array(self) -> Array:
+    def array(self, base: Array | None = None) -> Array:
         """Decode a single field and check its representation and length."""
         dtype = np.dtype(self.dtype)
         if (
@@ -93,6 +122,16 @@ class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             return (
                 np.frombuffer(decoded, dtype=np.uint8).astype(np.float32) / 255
             ).reshape(self.shape)
+        if self.codec == "xor-f32-v1":
+            if (
+                base is None
+                or dtype != np.float32
+                or base.dtype != dtype
+                or base.shape != self.shape
+            ):
+                raise ValueError("A coverage delta requires matching base coverage")
+            difference = np.frombuffer(decoded, dtype=np.uint32).reshape(self.shape)
+            return (difference ^ base.view(np.uint32)).view(np.float32)
         return np.frombuffer(decoded, dtype=dtype).copy().reshape(self.shape)
 
 
@@ -111,18 +150,22 @@ class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             {
                 name: ArrayRecord.from_array(name, getattr(item, name))
                 for name in INSTANCE_ARRAYS
+                if name != "path_data"
             },
         )
 
-    def instance(self) -> Instance:
+    def instance(self, coordinates: Coordinates) -> Instance:
         arrays = self.arrays
-        if set(arrays) != set(INSTANCE_ARRAYS):
+        if set(arrays) - {"path_data"} != _BASE_INSTANCE_ARRAYS:
             raise ValueError("Invalid instance fields in shard")
+        decoded = {name: value.array() for name, value in arrays.items()}
+        if "path_data" not in decoded:
+            decoded["path_data"] = coordinates.to_data(decoded["path_image"])
         return Instance(
             id=self.id,
             attributes=self.attributes,
             observation_count=self.observation_count,
-            **{name: value.array() for name, value in arrays.items()},
+            **decoded,
         )
 
 
@@ -134,7 +177,8 @@ class Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     instances: tuple[InstanceRecord, ...] = ()
     maps: dict[str, ArrayRecord] = msgspec.field(default_factory=dict)
     dense: tuple[str, ...] = ()
-    version: Literal[1] = 1
+    version: Literal[1, 2] = 2
+    deferred_masks: tuple[str, ...] = ()
 
 
 @dataclass
@@ -146,17 +190,29 @@ class LazyMaps(Mapping[str, Array]):
     profile: Profile
     exact: bool
     cache: dict[str, Array] | None = None
+    deferred_masks: tuple[str, ...] = ()
+    draw_order: tuple[int, ...] | None = None
+    mask_cache: dict[str, Array] | None = None
 
     def __iter__(self) -> Iterator[str]:
-        return chain(self.base, self.dense)
+        return chain(self.base, self.dense, self.deferred_masks)
 
     def __len__(self) -> int:
-        return len(self.base) + len(self.dense)
+        return len(self.base) + len(self.dense) + len(self.deferred_masks)
 
     def __contains__(self, key: object) -> bool:
-        return key in self.base or key in self.dense
+        return key in self.base or key in self.dense or key in self.deferred_masks
 
     def __getitem__(self, key: str) -> Array:
+        if key in self.deferred_masks:
+            if self.mask_cache is None:
+                self.mask_cache = segmentation(
+                    self.base["coverage"],
+                    self.base["visible_coverage"],
+                    set(self.deferred_masks),
+                    self.draw_order,
+                )
+            return self.mask_cache[key]
         if key not in self.dense:
             return self.base[key]
         if self.cache is None:
@@ -272,6 +328,14 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
                                 for name in DENSE_FIELDS
                                 if sample.instances and name in sample.maps
                             )
+                            masks = (
+                                tuple(sorted(DERIVED_MASKS.intersection(sample.maps)))
+                                if (
+                                    "coverage" in sample.maps
+                                    and "visible_coverage" in sample.maps
+                                )
+                                else ()
+                            )
                             record = Record(
                                 spec.encode(),
                                 generator.profile,
@@ -282,11 +346,14 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
                                     for item in sample.instances
                                 ),
                                 {
-                                    name: ArrayRecord.from_array(name, values)
+                                    name: ArrayRecord.from_array(
+                                        name, values, sample.maps.get("coverage")
+                                    )
                                     for name, values in sample.maps.items()
-                                    if name not in dense
+                                    if name not in dense and name not in masks
                                 },
                                 dense,
+                                deferred_masks=masks,
                             )
                         ground_truth = _add(
                             archive,
@@ -456,8 +523,19 @@ class ShardArchive:
                 raise ValueError(f"Missing or mismatched ground truth at {index}")
             with Image.open(BytesIO(_read_member(archive, entry.image))) as decoded:
                 image = np.array(decoded.convert("RGB"))
-        instances = [item.instance() for item in record.instances]
-        maps = {name: field.array() for name, field in record.maps.items()}
+        instances = [item.instance(record.coordinates) for item in record.instances]
+        coverage = record.maps.get("coverage")
+        base = coverage.array() if coverage is not None else None
+        maps = {
+            name: base if name == "coverage" and base is not None else field.array(base)
+            for name, field in record.maps.items()
+        }
+        order = record.metadata.get("draw_order")
+        indices = (
+            tuple(int(value) - 1 for value in order)
+            if isinstance(order, list)
+            else None
+        )
         targets = LazyMaps(
             maps,
             record.dense,
@@ -465,5 +543,7 @@ class ShardArchive:
             (image.shape[0], image.shape[1]),
             record.profile,
             spec.semantics_version > "0.1",
+            deferred_masks=record.deferred_masks,
+            draw_order=indices,
         )
         return Sample(image, instances, targets, record.metadata, record.coordinates)

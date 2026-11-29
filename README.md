@@ -43,8 +43,10 @@ Joint Photographic Experts Group (JPEG) compression.
 
 Use `generate --format shard --shard-size 64` to write indexed tar
 shards. Each entry has PNG pixels and a typed MessagePack record. The
-reader calculates dense distance and tangent targets on first access when
-the record contains their base paths. Use `--format spec` to store only the
+reader derives distance, tangent, and mask targets on first access when
+the record contains their base fields. The indexed record preserves
+float and integer values. It packs Boolean fields as bits. It can store
+8-bit raster coverage or lossless differences from base coverage. Use `--format spec` to store only the
 resolved specification and profile. A spec archive requires the recorded
 renderer environment. Open all archive formats with `Dataset.offline`.
 
