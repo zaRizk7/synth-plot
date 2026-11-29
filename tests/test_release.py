@@ -70,3 +70,64 @@ def test_release_fetch_rejects_unsafe_checksum_paths(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Unsafe release path"):
         fetch_release(str(source), output)
     assert not output.exists()
+
+
+def test_tagged_release_build_uses_git_timestamp(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+    from datetime import UTC, datetime
+    from tarfile import open as open_tar
+    from zipfile import ZipFile
+
+    checkout = tmp_path / "fixture"
+    checkout.mkdir()
+    module = checkout / "src" / "release_fixture"
+    module.mkdir(parents=True)
+    (module / "__init__.py").write_text('"""Fixture package."""\n', encoding="utf-8")
+    (checkout / "pyproject.toml").write_text(
+        '[project]\nname = "release-fixture"\nversion = "1.0.0"\n'
+        '[build-system]\nrequires = ["uv_build>=0.11.8,<0.12.0"]\n'
+        'build-backend = "uv_build"\n',
+        encoding="utf-8",
+    )
+    for command in (
+        ("init", "-q", "-b", "main"),
+        ("config", "user.name", "Example Human"),
+        ("config", "user.email", "example@example.org"),
+        ("add", "."),
+        ("commit", "--no-verify", "-qm", "chore(project): create release fixture"),
+        ("tag", "v1.0.0"),
+    ):
+        subprocess.run(["git", *command], cwd=checkout, check=True)
+    tool = Path(__file__).resolve().parents[1] / "tools" / "release_build.py"
+    output = tmp_path / "dist"
+    subprocess.run(
+        [sys.executable, str(tool), "--out", str(output)], cwd=checkout, check=True
+    )
+    result = subprocess.run(
+        ["git", "show", "-s", "--format=%ct"],
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    expected = int(result.stdout)
+    (wheel,) = output.glob("*.whl")
+    with ZipFile(wheel) as bundle:
+        time = bundle.getinfo("release_fixture/__init__.py").date_time
+    built = int(datetime(*time, tzinfo=UTC).timestamp())
+    assert abs(built - expected) <= 2
+    (source,) = output.glob("*.tar.gz")
+    with open_tar(source) as archive:
+        assert all(entry.mtime == expected for entry in archive.getmembers())
+
+
+def test_unsupported_version_fails_before_render() -> None:
+    import msgspec
+
+    from synth_plot import Generator, make_sample
+
+    spec = Generator("unsupported").spec(0)
+    modified = msgspec.structs.replace(spec, semantics_version="0.999")
+    with pytest.raises(ValueError, match="Unsupported sample specification versions"):
+        make_sample(modified)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, replace
@@ -17,7 +18,7 @@ from urllib.parse import quote, urlsplit
 import msgspec
 
 from .config import Config, load_config
-from .shards import write_shards
+from .shards import ShardArchive, write_shards
 from .spec import canonical_bytes
 from .split import (
     Manifest,
@@ -170,6 +171,24 @@ def verify_release(root: Path) -> ReleaseKey:
         raise ValueError("Release manifest does not match its rebuild key")
     if _config_hash(load_config(root / "config.json")) != key.config_hash:
         raise ValueError("Release configuration does not match its rebuild key")
+    evaluation = Counter(row.subset for row in manifest.samples if row.split != "train")
+    for subset, count in evaluation.items():
+        if f"{subset}/manifest.json" not in checksums:
+            raise ValueError(f"Missing evaluation shard manifest for {subset}")
+        archive = ShardArchive(root / subset)
+        if (
+            len(archive) != count
+            or archive.manifest.subset != subset
+            or archive.manifest.format != "shard"
+        ):
+            raise ValueError(
+                f"Evaluation shard count or format does not match {subset}"
+            )
+        size = archive.manifest.shard_size
+        for number in range((count + size - 1) // size):
+            for extension in ("json", "tar"):
+                if f"{subset}/{number:06}.{extension}" not in checksums:
+                    raise ValueError(f"Missing evaluation shard file for {subset}")
     return key
 
 
