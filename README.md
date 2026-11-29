@@ -158,11 +158,21 @@ Existing JSON split definitions still work:
 }
 ```
 
-The string seed, split name, sampling space, and index determine the sample.
-Generation uses separate random streams for scene sampling and appearance.
-Worker count, sample order, and annotation profile give the same image for
-the same inputs. For exact reproduction, use the same lock file, package
-version, renderer libraries, and platform.
+The root seed, split, subset, index, and node path select an independent
+random stream. Appearance draws have separate streams from content draws.
+A change to the style list preserves the sampled curves unless a configured
+rule connects style and content. The node streams change the results for
+seeds used with the prototype. Schema-1 archives remain readable.
+
+Use `Generator.spec(index)` to resolve a specification. Use
+`make_sample(spec, profile=profile)` to replay it. The sample ID is the hash of
+the canonical MessagePack specification. Worker count, sample order, and
+annotation profile preserve the ID and image. For exact reproduction, use
+the same lock file, package version, renderer libraries, and platform.
+
+Run `synth-plot sample --split train --index 7 --out output` to write
+`spec.json` and a `sample.zip` bundle with the image and selected targets.
+Run `synth-plot schema` to print the current specification schema.
 
 ## Sample schema 1
 

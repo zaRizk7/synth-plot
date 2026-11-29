@@ -163,7 +163,14 @@ def test_image_is_independent_of_annotation_profile() -> None:
     assert not sample.instances
     assert not sample.maps
     assert "anatomy" not in sample.metadata
-    np.testing.assert_array_equal(sample.image, Generator("profiles")[5].image)
+    full = Generator("profiles")[5]
+    np.testing.assert_array_equal(sample.image, full.image)
+    assert sample.metadata["sample_id"] == full.metadata["sample_id"]
+    masks_only = Generator(
+        "profiles", profile=Profile(points=False, mathematics=False)
+    )[5]
+    for name in full.maps.keys() & masks_only.maps.keys():
+        np.testing.assert_array_equal(masks_only.maps[name], full.maps[name])
 
 
 def test_deep_exponential_path_has_stable_inverse() -> None:
@@ -293,7 +300,6 @@ def test_translucent_strokes_and_opaque_occluder_composite() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="The scene stream includes the style draw")
 def test_style_override_preserves_content() -> None:
     base = Generator("style-isolation")
     plotly = Generator("style-isolation", space=SplitSpace(styles=("plotly",)))

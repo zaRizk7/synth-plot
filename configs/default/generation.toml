@@ -1,3 +1,5 @@
+seed = "synth-plot"
+
 [space]
 instances = [1, 4]
 observations = [24, 95]

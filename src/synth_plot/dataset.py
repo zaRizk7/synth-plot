@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, overload
 
 from .model import Profile, Sample, SplitSpace
-from .render import render
-from .sampling import Scene, digest, rng_for, sample_scene, validate_rules
+from .sampling import SampleKey, Scene, sample_scene, validate_rules
+from .spec import ARCHIVE_SCHEMA, SampleSpec, make_sample, resolve
 
 if TYPE_CHECKING:
     from .storage import Archive
 
-SCHEMA = 1
+SCHEMA = ARCHIVE_SCHEMA
 T = TypeVar("T")
 
 
@@ -35,56 +35,14 @@ class Generator:
         validate_rules(self.space)
 
     def scene(self, index: int) -> Scene:
-        if not isinstance(index, int) or isinstance(index, bool) or index < 0:
-            raise IndexError(index)
-        return sample_scene(self.seed, self.split, index, self.space)
+        return sample_scene(SampleKey(self.seed, self.split, index), self.space)
+
+    def spec(self, index: int, *, subset: str | None = None) -> SampleSpec:
+        """Resolve one sample without drawing it."""
+        return resolve(SampleKey(self.seed, self.split, index, subset), self.space)
 
     def __getitem__(self, index: int) -> Sample:
-        scene = self.scene(index)
-        image, instances, maps, metadata, coordinates = render(
-            scene,
-            self.space,
-            self.profile,
-            rng_for(self.seed, self.split, index, "render"),
-        )
-        metadata.update(
-            {
-                "schema": SCHEMA,
-                "index": index,
-                "config_hash": digest(asdict(self.space)),
-                "split": self.split,
-                "sample_id": digest(
-                    [SCHEMA, self.seed, self.split, asdict(self.space), index]
-                ),
-                "geometry": scene.geometry,
-                "provenance": scene.provenance,
-                "curve_provenance": [curve.provenance() for curve in scene.curves],
-                "evidence": {
-                    "observable": ["image", "anatomy.text", "anatomy.legend"],
-                    "derived": [
-                        "observations_image",
-                        "path_image",
-                        "coordinates",
-                        "maps",
-                        "landmarks",
-                    ],
-                    "ambiguous": [
-                        "ambiguous",
-                        "visible_multilabel",
-                        "occluded_coverage",
-                    ],
-                    "privileged": [
-                        "observations_data",
-                        "path_data",
-                        "expression",
-                        "derivative",
-                        "relationships",
-                        "provenance",
-                    ],
-                },
-            }
-        )
-        return Sample(image, instances, maps, metadata, coordinates)
+        return make_sample(self.spec(index), profile=self.profile)
 
 
 class Dataset[T]:

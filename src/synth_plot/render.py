@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 from copy import copy
-from dataclasses import dataclass
 from io import BytesIO
 from threading import RLock
-from typing import Literal
 
 import matplotlib as mpl
-import msgspec
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
@@ -21,10 +18,8 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.text import Text
 from matplotlib.transforms import Transform
-from numpy.random import Generator as Random
 from PIL import Image, ImageFilter
 
-from .defaults import GENERATION_DEFAULTS
 from .fields import (
     densify_path,
     geometric_fields,
@@ -32,24 +27,9 @@ from .fields import (
     path_relationships,
     segmentation,
 )
-from .model import JSON, Array, Coordinates, Instance, Points, Profile, SplitSpace
+from .model import JSON, Array, Coordinates, Instance, Points, Profile
 from .sampling import Curve, Scene
-
-
-@dataclass(frozen=True)
-class Theme:
-    background: str
-    panel: str
-    ink: str
-    grid: str
-    palette: tuple[str, ...]
-    font: str
-    frame: bool
-    grid_axis: Literal["both", "x", "y", "none"]
-    grid_style: str
-
-
-THEMES = msgspec.convert(GENERATION_DEFAULTS["themes"], type=dict[str, Theme])
+from .spec import Effects, SampleSpec
 
 
 def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:
@@ -92,26 +72,21 @@ def _draw_fitted(canvas: FigureCanvasAgg, ax: Axes, width: int, height: int) -> 
             canvas.draw()
 
 
-def _chart_image(canvas: FigureCanvasAgg, rng: Random, space: SplitSpace) -> np.ndarray:
+def _chart_image(canvas: FigureCanvasAgg, effects: Effects) -> np.ndarray:
     image = np.asarray(canvas.buffer_rgba())[:, :, :3].copy()
-    blur = rng.uniform(*space.blur)
-    if blur:
+    if effects.blur:
         image = np.asarray(
-            Image.fromarray(image).filter(ImageFilter.GaussianBlur(blur))
+            Image.fromarray(image).filter(ImageFilter.GaussianBlur(effects.blur))
         )
-    noise = rng.uniform(*space.noise)
-    if noise:
+    if effects.noise:
+        rng = np.random.Generator(np.random.PCG64DXSM(int(effects.noise_seed, 16)))
         image = np.clip(
-            np.rint(image + rng.normal(0, noise, image.shape)), 0, 255
+            np.rint(image + rng.normal(0, effects.noise, image.shape)), 0, 255
         ).astype(np.uint8)
-    if space.jpeg_quality is not None:
+    if effects.jpeg_quality is not None:
         with BytesIO() as buffer:
             Image.fromarray(image).save(
-                buffer,
-                format="JPEG",
-                quality=int(
-                    rng.integers(space.jpeg_quality[0], space.jpeg_quality[1] + 1)
-                ),
+                buffer, format="JPEG", quality=effects.jpeg_quality
             )
             buffer.seek(0)
             with Image.open(buffer) as decoded:
@@ -262,27 +237,19 @@ def _anatomy(
 
 
 def _render(
-    scene: Scene, space: SplitSpace, profile: Profile, rng: Random
+    scene: Scene, spec: SampleSpec, profile: Profile
 ) -> tuple[np.ndarray, list[Instance], dict[str, Array], dict[str, JSON], Coordinates]:
     width, height = scene.size
-    theme = THEMES[scene.style]
-    drawing = space.drawing
-    dpi = drawing.dpi
+    paint = spec.appearance
+    dpi = paint.dpi
     figure = Figure(
         figsize=((width + 0.01) / dpi, (height + 0.01) / dpi),
         dpi=dpi,
-        facecolor=theme.background,
+        facecolor=paint.background,
         layout=None,
     )
     canvas = FigureCanvasAgg(figure)
-    left, bottom = (
-        rng.uniform(*drawing.left_margin),
-        rng.uniform(*drawing.bottom_margin),
-    )
-    ax = figure.add_axes(
-        (left, bottom, drawing.right_edge - left, drawing.top_edge - bottom),
-        facecolor=theme.panel,
-    )
+    ax = figure.add_axes(paint.axes, facecolor=paint.panel)
     for name, scale in (("x", scene.x_scale), ("y", scene.y_scale)):
         setter = getattr(ax, f"set_{name}scale")
         if scale.kind in ("linear", "log"):
@@ -291,55 +258,43 @@ def _render(
             setter("symlog", linthresh=scale.linthresh)
         else:
             setter("function", functions=(scale.forward, scale.inverse))
-    font = str(rng.choice(drawing.fonts)) or theme.font
-    font_size = min(float(rng.uniform(*drawing.font_size)), min(width, height) / 16)
-    title, x_quantity, x_unit, y_quantity, y_unit = drawing.labels[
-        int(rng.integers(len(drawing.labels)))
-    ]
+    font, font_size = paint.font, paint.font_size
+    title, x_quantity, x_unit, y_quantity, y_unit = paint.labels
     x_label = x_quantity if x_unit == "1" else f"{x_quantity} ({x_unit})"
     y_label = y_quantity if y_unit == "1" else f"{y_quantity} ({y_unit})"
     for label in (ax.set_title(title), ax.set_xlabel(x_label), ax.set_ylabel(y_label)):
-        label.set(fontfamily=font, fontsize=font_size, color=theme.ink)
-    ax.tick_params(colors=theme.ink, labelsize=max(4, font_size - 1), direction="out")
+        label.set(fontfamily=font, fontsize=font_size, color=paint.ink)
+    ax.tick_params(colors=paint.ink, labelsize=max(4, font_size - 1), direction="out")
     for spine in ax.spines.values():
-        spine.set_color(theme.ink)
-    if not theme.frame:
+        spine.set_color(paint.ink)
+    if not paint.frame:
         ax.spines[["top", "right"]].set_visible(False)
-    if theme.grid_axis != "none" and rng.random() < drawing.grid_rate:
+    if paint.grid_axis != "none":
         ax.grid(
-            axis=theme.grid_axis,
-            linewidth=drawing.grid_width,
-            color=theme.grid,
-            linestyle=theme.grid_style,
+            axis=paint.grid_axis,
+            linewidth=paint.grid_width,
+            color=paint.grid_color,
+            linestyle=paint.grid_style,
         )
     ax.set_axisbelow(True)
     lines: list[Line2D] = []
     original: list[Points] = []
     vertices: list[Points] = []
-    palette = drawing.palette or theme.palette
-    for i, curve in enumerate(scene.curves):
+    for i, (curve, stroke) in enumerate(zip(scene.curves, paint.strokes, strict=True)):
         data, path = _line_data(curve)
         original.append(data)
         vertices.append(path)
-        color = palette[(i + rng.integers(len(palette))) % len(palette)]
-        style = str(rng.choice(drawing.line_styles))
-        marker = str(rng.choice(drawing.markers))
-        if not np.any(
-            np.all(np.isfinite(path[:-1]), axis=1)
-            & np.all(np.isfinite(path[1:]), axis=1)
-        ):
-            marker = "o" if marker == "None" else marker
         if curve.band or curve.errorbar:
             error = curve.uncertainty
             if scene.y_scale.kind == "log":
-                error = np.minimum(error, drawing.log_uncertainty_limit * path[:, 1])
+                error = np.minimum(error, paint.log_uncertainty_limit * path[:, 1])
             if curve.band:
                 ax.fill_between(
                     path[:, 0],
                     path[:, 1] - error,
                     path[:, 1] + error,
-                    alpha=drawing.band_alpha,
-                    color=color,
+                    alpha=paint.band_alpha,
+                    color=stroke.color,
                     linewidth=0,
                     zorder=1,
                 )
@@ -348,28 +303,28 @@ def _render(
                 error_array = np.full(len(data), curve.uncertainty)
                 if scene.y_scale.kind == "log":
                     error_array = np.minimum(
-                        error_array, drawing.log_uncertainty_limit * data[:, 1]
+                        error_array, paint.log_uncertainty_limit * data[:, 1]
                     )
                 ax.errorbar(
                     *data[curve.observed].T,
                     yerr=error_array[curve.observed],
                     fmt="none",
-                    color=color,
-                    alpha=drawing.errorbar_alpha,
-                    linewidth=drawing.errorbar_width,
-                    errorevery=drawing.errorbar_stride,
-                    capsize=drawing.errorbar_cap_size,
+                    color=stroke.color,
+                    alpha=paint.errorbar_alpha,
+                    linewidth=paint.errorbar_width,
+                    errorevery=paint.errorbar_stride,
+                    capsize=paint.errorbar_cap_size,
                     zorder=2,
                 )
         (line,) = ax.plot(
             *path.T,
-            color=color,
-            linestyle=style,
-            marker=marker,
-            markersize=float(rng.uniform(*drawing.marker_size)),
-            linewidth=float(rng.uniform(*drawing.line_width)),
-            alpha=float(rng.choice(drawing.line_alpha)),
-            antialiased=bool(rng.choice(space.antialias)),
+            color=stroke.color,
+            linestyle=stroke.style,
+            marker=stroke.marker,
+            markersize=stroke.marker_size,
+            linewidth=stroke.width,
+            alpha=stroke.alpha,
+            antialiased=stroke.antialias,
             snap=False,
             label=f"Series {i + 1}",
             zorder=3 + i,
@@ -388,52 +343,48 @@ def _render(
                 np.array([max(low / 2, low - margin), high + margin])
             )
             getattr(ax, f"set_{name}lim")(*bounds)
-    if rng.random() < space.clip_rate:
-        ax.set_xlim(
-            float(rng.uniform(*drawing.clip_left)),
-            float(rng.uniform(*drawing.clip_right)),
-        )
+    if paint.x_limits is not None:
+        ax.set_xlim(*paint.x_limits)
     legend = None
     occluders: list[Artist] = []
-    if rng.random() < drawing.legend_rate:
+    if paint.legend_location is not None:
         legend = ax.legend(
-            loc=drawing.legend_locations[
-                int(rng.integers(len(drawing.legend_locations)))
-            ],
+            loc=paint.legend_location,
             fontsize=max(4, font_size - 2),
-            facecolor=theme.panel,
-            labelcolor=theme.ink,
-            framealpha=drawing.legend_alpha,
+            facecolor=paint.panel,
+            labelcolor=paint.ink,
+            framealpha=paint.legend_alpha,
             prop={"family": font, "size": font_size - 2},
         )
         legend.set_zorder(100_000)
         occluders.append(legend)
-    if rng.random() < space.occlusion_rate:
+    if paint.occluder is not None:
+        left, bottom, width_fraction, height_fraction = paint.occluder
         rect = Rectangle(
-            (rng.uniform(*drawing.occluder_x), rng.uniform(*drawing.occluder_y)),
-            rng.uniform(*drawing.occluder_width),
-            rng.uniform(*drawing.occluder_height),
-            color=theme.background,
-            alpha=drawing.occluder_alpha,
+            (left, bottom),
+            width_fraction,
+            height_fraction,
+            color=paint.background,
+            alpha=paint.occluder_alpha,
             zorder=100_001,
             transform=ax.transAxes,
         )
         ax.add_patch(rect)
         occluders.append(rect)
     annotation = None
-    if rng.random() < drawing.annotation_rate:
+    if paint.annotation is not None:
         annotation = ax.text(
-            *drawing.annotation_position,
-            drawing.annotation_text,
+            *paint.annotation_position,
+            paint.annotation,
             transform=ax.transAxes,
             fontsize=max(4, font_size - 2),
             fontfamily=font,
-            color=theme.ink,
+            color=paint.ink,
             zorder=100_002,
         )
         occluders.append(annotation)
     _draw_fitted(canvas, ax, width, height)
-    image = _chart_image(canvas, rng, space)
+    image = _chart_image(canvas, spec.effects)
     coordinates = _coordinates(scene, ax, height)
     metadata: dict[str, JSON] = {
         "style": scene.style,
@@ -491,7 +442,7 @@ def _render(
     if path_visibility is not None:
         overlap = np.count_nonzero(coverage > 0, axis=0) > 1
         for i, curve in enumerate(scene.curves):
-            points, edges = densify_path(image_vertices[i], space.sample_step)
+            points, edges = densify_path(image_vertices[i], spec.sample_step)
             px, py = points.T
             clipped = (
                 (px < canvas_box.x0)
@@ -570,10 +521,10 @@ _RENDER_LOCK = RLock()
 
 
 def render(
-    scene: Scene, space: SplitSpace, profile: Profile, rng: Random
+    scene: Scene, spec: SampleSpec, profile: Profile
 ) -> tuple[np.ndarray, list[Instance], dict[str, Array], dict[str, JSON], Coordinates]:
     settings = dict(mpl.rcParamsDefault)
     settings.pop("backend", None)
     settings["path.simplify"] = False
     with _RENDER_LOCK, mpl.rc_context(settings):
-        return _render(scene, space, profile, rng)
+        return _render(scene, spec, profile)

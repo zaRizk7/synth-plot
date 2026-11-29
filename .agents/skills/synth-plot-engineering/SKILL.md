@@ -14,13 +14,14 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 | Work | Start here |
 | --- | --- |
 | Configuration, defaults, and validation | `config.py`, `configs/default/generation.toml`, `model.py`, `tests/test_splits.py` |
+| Resolved specs, canonical encoding, and replay | `spec.py`, `tests/test_splits.py` |
 | Seeds, expression trees, observations, and holdouts | `sampling.py`, `tests/test_splits.py` |
 | Native drawing, transforms, clipping, and artist layers | `render.py`, `tests/test_geometry.py` |
 | Path resampling, landmarks, crossings, and masks | `fields.py`, `tests/test_geometry.py` |
 | Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage.py`, `tests/test_acceptance.py` |
 | Command-line interface and optional PyTorch adapter | `cli.py`, `torch.py`, `tests/test_torch.py` |
 
-Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `sample_scene` → `render` → `Sample`. The offline writer uses the same generator. Update this map when ownership or entry points change.
+Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `Sample`. The offline writer uses the same generator. Update this map when ownership or entry points change.
 
 Load user settings with `config.load_config`. Use `model.py` for configuration types and invariants. Edit packaged TOML for generation, drawing, theme, and profile defaults. Use the Typer commands `config show`, `config export`, and `config validate` to check effective settings. The CLI uses the same loader for file overlays and `--set`. Keep calculations on image-space path arrays in `fields.py`. Keep native artist extraction in `render.py`.
 

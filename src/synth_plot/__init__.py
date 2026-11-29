@@ -13,6 +13,7 @@ from .model import (
     Sample,
     SplitSpace,
 )
+from .spec import SampleSpec, make_sample, resolve_sample
 from .storage import audit_splits, write_dataset
 
 __all__ = [
@@ -26,8 +27,11 @@ __all__ = [
     "Instance",
     "Profile",
     "Sample",
+    "SampleSpec",
     "SplitSpace",
     "audit_splits",
+    "make_sample",
+    "resolve_sample",
     "write_dataset",
 ]
 

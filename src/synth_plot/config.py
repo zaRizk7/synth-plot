@@ -22,12 +22,22 @@ class Config:
     space: SplitSpace
     splits: dict[str, SplitSpace]
     profile: Profile
+    seed: str
 
-    def generator(self, *, seed: str, split: str = "train") -> Generator:
-        """Build a generator for a split in the resolved configuration."""
+    def space_for(self, split: str) -> SplitSpace:
+        """Return the generation settings for one split."""
         if self.splits and split not in self.splits:
             raise ValueError(f"Configuration does not define split {split!r}")
-        return Generator(seed, split, self.splits.get(split, self.space), self.profile)
+        return self.splits.get(split, self.space)
+
+    def generator(self, *, seed: str | None = None, split: str = "train") -> Generator:
+        """Build a generator for a split in the resolved configuration."""
+        return Generator(
+            self.seed if seed is None else seed,
+            split,
+            self.space_for(split),
+            self.profile,
+        )
 
 
 def merge_tables(base: Table, overlay: Table, path: str) -> Table:
@@ -130,8 +140,11 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         for name in reversed(keys[:-1]):
             option = {name: option}
         document = merge_tables(document, option, "--set")
-    if extra := document.keys() - {"space", "splits", "profile"}:
+    if extra := document.keys() - {"space", "splits", "profile", "seed"}:
         raise ValueError(f"Unknown configuration key {sorted(extra)[0]}")
+    seed = document.get("seed", GENERATION_DEFAULTS["seed"])
+    if not isinstance(seed, str):
+        raise ValueError("seed must be a string")
     common = document.get("space", {})
     if not isinstance(common, dict):
         raise ValueError("space must be a table")
@@ -149,6 +162,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         decode_space(common, "space"),
         resolved,
         decode_record(Profile, document.get("profile", {}), "profile"),
+        seed,
     )
 
 

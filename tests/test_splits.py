@@ -371,3 +371,127 @@ def test_config_cli_exports_effective_values(
     assert main(["config", "validate", "--config", str(export)]) == 0
     assert main(["config", "validate", "--set", "space.drawing.typo=2"]) == 2
     assert "space.drawing.typo" in capsys.readouterr().err
+
+
+def test_spec_encoding_is_canonical() -> None:
+    import subprocess
+    import sys
+    from dataclasses import replace
+
+    import msgspec
+
+    from synth_plot.spec import SampleSpec, canonical_bytes
+
+    assert canonical_bytes({"b": 2, "a": 1}) == canonical_bytes({"a": 1, "b": 2})
+    source = Generator("canonical")
+    spec = source.spec(7)
+    assert spec.effects.noise_seed == "16464ae5a8b081fd54940b530ab3b186"
+    payload = spec.encode()
+    restored = msgspec.msgpack.decode(payload, type=SampleSpec)
+    assert restored == spec
+    assert restored.encode() == payload
+    assert restored.sample_id == source[7].metadata["sample_id"]
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from synth_plot import Generator; print(Generator('canonical').spec(7).sample_id)",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert process.stdout.strip() == spec.sample_id
+    with pytest.raises(ValueError, match="finite"):
+        msgspec.structs.replace(
+            spec, appearance=msgspec.structs.replace(spec.appearance, dpi=float("nan"))
+        ).encode()
+    altered = replace(spec.content.x_scale, linthresh=0.20000000000000004)
+    assert (
+        msgspec.msgpack.decode(
+            canonical_bytes(altered), type=type(altered)
+        ).linthresh.hex()
+        == altered.linthresh.hex()
+    )
+
+
+def test_unrelated_draw_preserves_existing_values(tmp_path: Path) -> None:
+    from synth_plot.config import load_config
+    from synth_plot.spec import make_sample, resolve_sample
+
+    base = tmp_path / "base.toml"
+    base.write_text(
+        'seed = "isolated"\n[space.drawing]\nlegend_rate = 0.0\n', encoding="utf-8"
+    )
+    override = tmp_path / "legend.toml"
+    override.write_text("[space.drawing]\nlegend_rate = 1.0\n", encoding="utf-8")
+    plain = resolve_sample(load_config(base), split="train", index=3)
+    legend = resolve_sample(load_config(base, override), split="train", index=3)
+    assert plain.content == legend.content
+    assert plain.effects == legend.effects
+    assert plain.appearance.strokes == legend.appearance.strokes
+    assert plain.appearance.legend_location is None
+    assert legend.appearance.legend_location is not None
+    assert plain.sample_id != legend.sample_id
+    assert make_sample(plain).metadata["sample_id"] == plain.sample_id
+
+
+def test_sample_cli_uses_resolved_spec(tmp_path: Path) -> None:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    import msgspec
+    import numpy as np
+    from PIL import Image
+
+    from synth_plot.spec import SampleSpec, make_sample
+
+    output = tmp_path / "sample"
+    assert (
+        main(
+            [
+                "sample",
+                "--seed",
+                "example",
+                "--split",
+                "train",
+                "--index",
+                "7",
+                "--out",
+                str(output),
+                "--set",
+                "profile.fields=false",
+            ]
+        )
+        == 0
+    )
+    spec = msgspec.json.decode((output / "spec.json").read_bytes(), type=SampleSpec)
+    expected = make_sample(spec)
+    assert (
+        expected.metadata["sample_id"] == Generator("example")[7].metadata["sample_id"]
+    )
+    with ZipFile(output / "sample.zip") as bundle:
+        with Image.open(BytesIO(bundle.read("rgb.png"))) as rendered:
+            np.testing.assert_array_equal(np.asarray(rendered), expected.image)
+        with np.load(BytesIO(bundle.read("arrays.npz")), allow_pickle=False) as targets:
+            np.testing.assert_array_equal(
+                targets["instance"], expected.maps["instance"]
+            )
+            assert "distance" not in targets
+
+
+def test_spec_schema_matches_published_file() -> None:
+    import json
+
+    import msgspec
+
+    from synth_plot.spec import SPEC_SCHEMA_VERSION, SampleSpec
+
+    schema = (
+        Path(__file__).resolve().parents[1]
+        / "schemas"
+        / f"sample-{SPEC_SCHEMA_VERSION}.json"
+    )
+    assert json.loads(schema.read_text(encoding="utf-8")) == json.loads(
+        json.dumps(msgspec.json.schema(SampleSpec))
+    )

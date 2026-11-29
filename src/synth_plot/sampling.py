@@ -33,8 +33,29 @@ def digest(value: object) -> str:
     ).hexdigest()
 
 
-def rng_for(seed: str, split: str, index: int, stream: str) -> Random:
-    return np.random.default_rng(int(digest([seed, split, index, stream]), 16))
+@dataclass(frozen=True)
+class SampleKey:
+    seed: str
+    split: str
+    index: int
+    subset: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.index, int)
+            or isinstance(self.index, bool)
+            or self.index < 0
+        ):
+            raise IndexError(self.index)
+
+    def entropy(self, *path: str | int) -> str:
+        payload = json.dumps((self.seed, self.split, self.subset, self.index, path))
+        return hashlib.blake2b(
+            payload.encode(), digest_size=16, person=b"synth-plot-node"
+        ).hexdigest()
+
+    def rng(self, *path: str | int) -> Random:
+        return Random(np.random.PCG64DXSM(int(self.entropy(*path), 16)))
 
 
 @dataclass(frozen=True)
@@ -170,16 +191,26 @@ class Scene:
 
 
 def _expression(
-    rng: Random, depth: int, space: SplitSpace, family: str | None, operator: str | None
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    depth: int,
+    space: SplitSpace,
+    family: str | None,
+    operator: str | None,
 ) -> Expression:
     if depth:
-        name = operator or str(rng.choice(space.operators))
-        left = _expression(rng, depth - 1, space, family, None)
-        right = _expression(rng, int(rng.integers(depth)), space, None, None)
+        name = operator or str(key.rng(*path, "operator").choice(space.operators))
+        left = _expression(key, (*path, "left"), depth - 1, space, family, None)
+        right_depth = int(key.rng(*path, "right-depth").integers(depth))
+        right = _expression(key, (*path, "right"), right_depth, space, None, None)
         return Expression(name, children=(left, right))
-    name = family or str(rng.choice(space.families))
+    name = family or str(key.rng(*path, "family").choice(space.families))
     return Expression(
-        name, tuple(float(rng.uniform(low, high)) for _, low, high in PARAMETERS[name])
+        name,
+        tuple(
+            float(key.rng(*path, parameter).uniform(low, high))
+            for parameter, low, high in PARAMETERS[name]
+        ),
     )
 
 
@@ -279,16 +310,31 @@ def validate_rules(space: SplitSpace) -> None:
                 raise ValueError(f"Invalid sampling choice {key}={value}")
 
 
-def _selectors(rng: Random, space: SplitSpace) -> dict[str, str]:
-    if not space.choices:
-        return {}
-    options = _choice_options(space)
-    values = {
-        key: str(rng.choice(options[key])) for key in ("style", "x_scale", "y_scale")
+def _selectors(
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    space: SplitSpace,
+) -> dict[str, str]:
+    values = {"style": str(key.rng(*path, "style").choice(space.styles))}
+    scales = {
+        "x_scale": space.x_scales,
+        "y_scale": space.y_scales,
     }
+    for name, options in scales.items():
+        values[name] = options[int(key.rng(*path, name).integers(len(options)))].kind
+    used: dict[str, int] = {}
     for when, group in groupby(space.choices, key=lambda choice: choice.when):
         if all(values.get(key) == value for key, value in when):
             choices = tuple(group)
+            group_id = digest(
+                [
+                    when,
+                    sorted({name for choice in choices for name, _ in choice.values}),
+                ]
+            )
+            occurrence = used.get(group_id, 0)
+            used[group_id] = occurrence + 1
+            rng = key.rng(*path, "choice", group_id, occurrence)
             weights = np.asarray(
                 [choice.probability for choice in choices], dtype=float
             )
@@ -300,30 +346,43 @@ def _selectors(rng: Random, space: SplitSpace) -> dict[str, str]:
 
 
 def _sample_curve(
-    rng: Random,
+    key: SampleKey,
+    path: tuple[str | int, ...],
     space: SplitSpace,
     selectors: dict[str, str],
     y_scale: AxisScale,
     source: Curve | None,
 ) -> Curve:
     depth = int(
-        selectors.get("depth", rng.integers(space.depth[0], space.depth[1] + 1))
+        selectors.get(
+            "depth",
+            key.rng(*path, "depth").integers(space.depth[0], space.depth[1] + 1),
+        )
     )
     expression = _expression(
-        rng, depth, space, selectors.get("family"), selectors.get("operator")
+        key,
+        (*path, "expression"),
+        depth,
+        space,
+        selectors.get("family"),
+        selectors.get("operator"),
     )
-    mode = selectors.get("sampling") or str(rng.choice(space.sampling))
+    mode = selectors.get("sampling") or str(
+        key.rng(*path, "sampling").choice(space.sampling)
+    )
     length = int(
         selectors.get(
             "observations",
-            rng.integers(space.observations[0], space.observations[1] + 1),
+            key.rng(*path, "count").integers(
+                space.observations[0], space.observations[1] + 1
+            ),
         )
     )
-    u = _observations(rng, length, mode, expression)
+    u = _observations(key.rng(*path, "grid"), length, mode, expression)
     low, high = space.observation_domain
     amplitude, offset = (
-        float(rng.uniform(0.35, 1.35)),
-        float(rng.normal(0, 0.42)),
+        float(key.rng(*path, "amplitude").uniform(0.35, 1.35)),
+        float(key.rng(*path, "offset").normal(0, 0.42)),
     )
     if source is not None:
         expression, amplitude, offset = (
@@ -349,12 +408,12 @@ def _sample_curve(
     breaks = np.zeros(length - 1, dtype=bool)
     for branch in branches:
         breaks |= np.diff(branch) != 0
-    observed = rng.random(length) >= space.missing_rate
+    observed = key.rng(*path, "observed").random(length) >= space.missing_rate
     observed[[0, -1]] = True
     gap = None
-    if rng.random() < space.missing_rate:
-        start = float(rng.uniform(0.24, 0.65))
-        gap = (start, start + float(rng.uniform(0.04, 0.15)))
+    if key.rng(*path, "has-gap").random() < space.missing_rate:
+        start = float(key.rng(*path, "gap-start").uniform(0.24, 0.65))
+        gap = (start, start + float(key.rng(*path, "gap-length").uniform(0.04, 0.15)))
         observed &= (u < gap[0]) | (u > gap[1])
         breaks |= (u[:-1] < gap[1]) & (u[1:] > gap[0])
     return Curve(
@@ -366,69 +425,96 @@ def _sample_curve(
         observed,
         breaks,
         gap,
-        float(rng.uniform(0.015, 0.09)),
-        rng.random() < space.errorbar_rate,
-        rng.random() < space.band_rate,
+        float(key.rng(*path, "uncertainty").uniform(0.015, 0.09)),
+        key.rng(*path, "errorbar").random() < space.errorbar_rate,
+        key.rng(*path, "band").random() < space.band_rate,
         space.observation_domain,
     )
 
 
-def sample_scene(seed: str, split: str, index: int, space: SplitSpace) -> Scene:
-    rng = rng_for(seed, split, index, "scene")
-    for _ in range(space.attempts):
-        selectors = _selectors(rng, space)
-        style = selectors.get("style") or str(rng.choice(space.styles))
+def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
+    for attempt in range(space.attempts):
+        path = (
+            ("scene", attempt)
+            if space.require or space.exclude or space.provenance
+            else ("scene",)
+        )
+        selectors = _selectors(key, path, space)
+        style = selectors["style"]
         size = next(
             (
                 size
                 for size in space.sizes
                 if f"{size[0]}x{size[1]}" == selectors.get("size")
             ),
-            space.sizes[int(rng.integers(len(space.sizes)))],
+            space.sizes[int(key.rng(*path, "size").integers(len(space.sizes)))],
         )
-        x_scales = [
-            s for s in space.x_scales if s.kind == selectors.get("x_scale", s.kind)
+        x_scales = [s for s in space.x_scales if s.kind == selectors["x_scale"]]
+        y_scales = [s for s in space.y_scales if s.kind == selectors["y_scale"]]
+        x_scale = x_scales[
+            int(key.rng(*path, "x-scale-variant").integers(len(x_scales)))
         ]
-        y_scales = [
-            s for s in space.y_scales if s.kind == selectors.get("y_scale", s.kind)
+        y_scale = y_scales[
+            int(key.rng(*path, "y-scale-variant").integers(len(y_scales)))
         ]
-        x_scale = x_scales[int(rng.integers(len(x_scales)))]
-        y_scale = y_scales[int(rng.integers(len(y_scales)))]
-        curves = []
+        curves: list[Curve] = []
         count = int(
             selectors.get(
-                "instances", rng.integers(space.instances[0], space.instances[1] + 1)
+                "instances",
+                key.rng(*path, "count").integers(
+                    space.instances[0], space.instances[1] + 1
+                ),
             )
         )
-        exhausted = False
-        for _ in range(count):
+        for index in range(count):
+            curve_path = (*path, "curve", index)
             source = (
-                curves[int(rng.integers(len(curves)))]
-                if curves and rng.random() < space.overlap_rate
+                curves[
+                    int(key.rng(*curve_path, "overlap-source").integers(len(curves)))
+                ]
+                if curves
+                and key.rng(*curve_path, "overlap").random() < space.overlap_rate
                 else None
             )
-            for _ in range(space.attempts):
-                curve = _sample_curve(rng, space, selectors, y_scale, source)
+            for retry in range(space.attempts):
+                draw_path = (
+                    (*curve_path, retry) if space.provenance is not None else curve_path
+                )
+                curve = _sample_curve(key, draw_path, space, selectors, y_scale, source)
                 if space.provenance is None:
                     break
                 lower, upper, buckets = space.provenance
                 if lower <= int(curve.provenance(), 16) % buckets < upper:
                     break
             else:
-                exhausted = True
                 break
             curves.append(curve)
-        if exhausted:
+        if len(curves) != count:
             continue
-        provenance = digest(sorted(curve.provenance() for curve in curves))
-        geometry = digest(sorted(curve.geometry() for curve in curves))
-        complexity = max(len(curve.expression.nodes()) for curve in curves)
-        scene = Scene(
-            style, size, x_scale, y_scale, curves, complexity, provenance, geometry
-        )
+        scene = build_scene(style, size, x_scale, y_scale, curves)
         if any(_match(rule, scene) for rule in space.exclude):
             continue
-        if not all(_match(rule, scene) for rule in space.require):
-            continue
-        return scene
-    raise ValueError(f"Could not sample {split}[{index}] in {space.attempts} attempts")
+        if all(_match(rule, scene) for rule in space.require):
+            return scene
+    raise ValueError(
+        f"Could not sample {key.split}[{key.index}] in {space.attempts} attempts"
+    )
+
+
+def build_scene(
+    style: str,
+    size: tuple[int, int],
+    x_scale: AxisScale,
+    y_scale: AxisScale,
+    curves: list[Curve],
+) -> Scene:
+    return Scene(
+        style,
+        size,
+        x_scale,
+        y_scale,
+        curves,
+        max(len(curve.expression.nodes()) for curve in curves),
+        digest(sorted(curve.provenance() for curve in curves)),
+        digest(sorted(curve.geometry() for curve in curves)),
+    )

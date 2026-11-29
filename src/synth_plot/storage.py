@@ -26,6 +26,7 @@ from PIL import __version__ as pillow_version
 from .dataset import SCHEMA, Generator
 from .model import AxisScale, Coordinates, Instance, Sample
 from .sampling import digest
+from .spec import SEMANTICS_VERSION, SampleSpec
 
 INSTANCE_ARRAYS = (
     "observations_data",
@@ -110,6 +111,17 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
             temp.unlink(missing_ok=True)
 
 
+def write_sample_files(output: Path, spec: SampleSpec, sample: Sample) -> None:
+    """Write a chart, targets, and specification to a new directory."""
+    import msgspec
+
+    output.mkdir(parents=True)
+    _write_bundle(output / "sample.zip", sample, spec.config_hash)
+    (output / "spec.json").write_bytes(
+        msgspec.json.format(msgspec.json.encode(spec), indent=2) + b"\n"
+    )
+
+
 def _header(bundle: ZipFile) -> Any:
     info = json.loads(bundle.read("sample.json"))
     if info["sample"]["schema"] != SCHEMA:
@@ -190,7 +202,7 @@ def write_dataset(
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     manifest = root / "manifest.json"
-    configuration = digest([SCHEMA, RENDERER, asdict(generator)])
+    configuration = digest([SCHEMA, SEMANTICS_VERSION, RENDERER, asdict(generator)])
     identity = root / "configuration.json"
     # A directory lock covers manifest updates and rejects simultaneous writers.
     lock = root / ".writer.lock"

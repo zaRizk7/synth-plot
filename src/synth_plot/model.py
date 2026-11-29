@@ -152,6 +152,21 @@ class Holdout:
     compositions: tuple[str, ...] = ()
 
 
+LegendLocation = Literal[
+    "best",
+    "upper right",
+    "upper left",
+    "lower left",
+    "lower right",
+    "right",
+    "center left",
+    "center right",
+    "lower center",
+    "upper center",
+    "center",
+]
+
+
 @dataclass(frozen=True)
 class Drawing:
     """Settings for chart layout and paint. Widths and sizes use points."""
@@ -181,22 +196,7 @@ class Drawing:
     clip_left: tuple[float, float]
     clip_right: tuple[float, float]
     legend_rate: float
-    legend_locations: tuple[
-        Literal[
-            "best",
-            "upper right",
-            "upper left",
-            "lower left",
-            "lower right",
-            "right",
-            "center left",
-            "center right",
-            "lower center",
-            "upper center",
-            "center",
-        ],
-        ...,
-    ]
+    legend_locations: tuple[LegendLocation, ...]
     legend_alpha: float
     occluder_x: tuple[float, float]
     occluder_y: tuple[float, float]

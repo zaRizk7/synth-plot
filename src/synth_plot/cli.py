@@ -10,11 +10,13 @@ from statistics import median
 from time import perf_counter
 from typing import Annotated
 
+import msgspec
 import typer
 
 from .config import load_config
 from .dataset import Generator
-from .storage import audit_splits, write_dataset
+from .spec import SampleSpec, make_sample
+from .storage import audit_splits, write_dataset, write_sample_files
 
 
 def benchmark_generator(generator: Generator, count: int) -> dict[str, float | int]:
@@ -69,6 +71,29 @@ def generate(
         seed=seed, split=split
     )
     write_dataset(source, output, count, workers=workers)
+
+
+@app.command()
+def sample(
+    index: Annotated[int, typer.Option(min=0)],
+    out: Annotated[Path, typer.Option()],
+    seed: Annotated[str | None, typer.Option()] = None,
+    split: str = "train",
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Write one chart and its resolved specification."""
+    source = load_config(*(config or ()), settings=settings or ()).generator(
+        seed=seed, split=split
+    )
+    spec = source.spec(index)
+    write_sample_files(out, spec, make_sample(spec, profile=source.profile))
+
+
+@app.command()
+def schema() -> None:
+    """Print the JSON Schema for a resolved sample specification."""
+    typer.echo(json.dumps(msgspec.json.schema(SampleSpec), sort_keys=True, indent=2))
 
 
 @app.command()
