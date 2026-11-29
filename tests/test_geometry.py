@@ -211,3 +211,91 @@ def test_densify_path_does_not_link_across_gaps() -> None:
     points, edges = fields.densify_path(vertices, step=0.5)
     np.testing.assert_array_equal(points[:, 0], [0, 0.5, 1, 4, 4.5, 5])
     np.testing.assert_array_equal(edges, [[0, 1], [1, 2], [3, 4], [4, 5]])
+
+
+@pytest.mark.parametrize(
+    ("style", "width", "marker"),
+    [("-", 4.0, "None"), ("-", 0.6, "None"), ("--", 2.0, "None"), ("None", 2.0, "o")],
+    ids=["solid", "thin", "dashed", "marker"],
+)
+def test_isolated_stroke_alpha_matches_composite(
+    style: str, width: float, marker: str
+) -> None:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+    from matplotlib.figure import Figure
+
+    from synth_plot.render import _raster
+
+    figure = Figure(figsize=(2, 1), dpi=72, facecolor="white")
+    canvas = FigureCanvasAgg(figure)
+    axes = figure.add_axes((0, 0, 1, 1), xlim=(0, 144), ylim=(0, 72))
+    axes.set_axis_off()
+    (line,) = axes.plot(
+        [16, 128],
+        [35.5, 35.5],
+        linewidth=width,
+        linestyle=style,
+        marker=marker,
+        markersize=6,
+        color="black",
+        snap=False,
+    )
+    canvas.draw()
+    coverage = _raster(line, RendererAgg(144, 72, 72))
+    np.testing.assert_allclose(
+        np.asarray(canvas.buffer_rgba())[:, :, 0].astype(float) / 255,
+        1 - coverage,
+        atol=1 / 255,
+    )
+    row = coverage[36, 16:129]
+    if width < 1:
+        assert 0 < row.max() < 1
+    else:
+        assert row.max() == 1
+    if style == "-":
+        assert np.all(row[4:-4] > 0)
+    else:
+        assert np.any(row[4:-4] == 0)
+    if marker == "o":
+        assert row[0] == row[-1] == 1
+        assert not np.any(row[4:-4])
+
+
+def test_translucent_strokes_and_opaque_occluder_composite() -> None:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Rectangle
+
+    from synth_plot.render import _raster
+
+    figure = Figure(figsize=(2, 1), dpi=72, facecolor="white")
+    canvas = FigureCanvasAgg(figure)
+    axes = figure.add_axes((0, 0, 1, 1), xlim=(0, 144), ylim=(0, 72))
+    axes.set_axis_off()
+    (back,) = axes.plot([16, 128], [35.5, 35.5], color="red", linewidth=6, alpha=0.5)
+    (front,) = axes.plot([32, 112], [35.5, 35.5], color="blue", linewidth=6, alpha=0.5)
+    cover = axes.add_patch(
+        Rectangle((64, 28), 16, 16, color="black", linewidth=0, zorder=3)
+    )
+    canvas.draw()
+    layer = RendererAgg(144, 72, 72)
+    np.testing.assert_allclose(
+        [_raster(artist, layer)[36, 56] for artist in (back, front, cover)],
+        [0.5, 0.5, 0],
+        atol=1 / 255,
+    )
+    assert _raster(cover, layer)[36, 72] == 1
+    image = np.asarray(canvas.buffer_rgba())[:, :, :3]
+    np.testing.assert_allclose(
+        image[36, [24, 56, 72, 136]],
+        [[255, 128, 128], [128, 64, 192], [0, 0, 0], [255, 255, 255]],
+        atol=2,
+    )
+
+
+@pytest.mark.xfail(strict=True, reason="The scene stream includes the style draw")
+def test_style_override_preserves_content() -> None:
+    base = Generator("style-isolation")
+    plotly = Generator("style-isolation", space=SplitSpace(styles=("plotly",)))
+    assert plotly.scene(0).style == "plotly"
+    assert plotly.scene(0).geometry == base.scene(0).geometry
