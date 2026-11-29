@@ -11,7 +11,8 @@ from .paths import densify_path
 
 if TYPE_CHECKING:
     from ..render.layers import RenderResult
-    from ..sampling import Curve, Scene
+    from ..sampling import Scene
+    from ..sampling.curves import Curve
     from ..spec import SampleSpec
 
 

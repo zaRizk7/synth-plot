@@ -24,7 +24,7 @@ from .dataset import SCHEMA, Generator
 from .font_assets import FontRegistry
 from .model import AxisScale, Coordinates, Instance, Sample
 from .render import renderer_versions
-from .sampling import digest
+from .sampling.keys import digest
 from .serialization import legacy_json, write_json
 from .spec import SEMANTICS_VERSION, SampleSpec
 

@@ -556,7 +556,7 @@ def test_new_axis_scales_roundtrip(kind: str) -> None:
 
 
 def test_expression_analysis_reports_known_extrema_and_roots() -> None:
-    from synth_plot.sampling import Expression
+    from synth_plot.sampling.expressions import Expression
 
     expression = Expression("quadratic", (1.0, 0.4))
     np.testing.assert_allclose(expression.derivative(np.array([0.4, 0.9])), [0, 4])

@@ -11,7 +11,9 @@ import msgspec
 
 from .font_assets import FontRegistry, identify_font
 from .model import Profile, Sample, SplitSpace, space_settings
-from .sampling import SampleKey, Scene, sample_scene, validate_rules
+from .sampling import Scene, sample_scene
+from .sampling.keys import SampleKey
+from .sampling.rules import validate_rules
 from .spec import ARCHIVE_SCHEMA, SampleSpec, make_sample, resolve
 
 if TYPE_CHECKING:

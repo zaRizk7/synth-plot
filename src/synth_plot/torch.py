@@ -14,7 +14,7 @@ except ModuleNotFoundError as exc:
 
 from .dataset import Dataset
 from .model import Sample
-from .sampling import digest
+from .sampling.keys import digest
 
 T = TypeVar("T")
 

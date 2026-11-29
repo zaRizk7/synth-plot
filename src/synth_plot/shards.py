@@ -26,7 +26,7 @@ from .fields.masks import segmentation
 from .fields.paths import DENSE_FIELDS, nearest_segments
 from .font_assets import FontRegistry
 from .model import Array, Coordinates, Instance, Profile, Sample
-from .sampling import digest
+from .sampling.keys import digest
 from .spec import SEMANTICS_VERSION, SampleSpec, make_sample
 from .storage import INSTANCE_ARRAYS, RENDERER
 

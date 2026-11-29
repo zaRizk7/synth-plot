@@ -13,7 +13,8 @@ from matplotlib.patches import Rectangle
 from matplotlib.text import Text
 
 from ..model import AxisScale, Points
-from ..sampling import Curve, Scene
+from ..sampling import Scene
+from ..sampling.curves import Curve
 from ..spec import Appearance
 from .agg import FontProperties
 

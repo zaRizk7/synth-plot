@@ -20,7 +20,7 @@ from PIL import Image
 from .archive_files import byte_sha256
 from .defaults import resource
 from .model import JSON, Sample, SplitSpace, space_settings
-from .sampling import digest
+from .sampling.keys import digest
 from .serialization import pretty_json
 from .spec import SampleSpec, canonical_bytes, make_sample
 

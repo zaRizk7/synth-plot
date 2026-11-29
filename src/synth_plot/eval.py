@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from .model import JSON, Array, Points, Sample
-from .sampling import SampleKey
+from .sampling.keys import SampleKey
 from .views import Kind, Step, Warp, catalogue, view_pair, warp_sample
 
 if TYPE_CHECKING:

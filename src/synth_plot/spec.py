@@ -20,7 +20,10 @@ from .model import (
     SplitSpace,
     space_settings,
 )
-from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_scene
+from .sampling import build_scene, sample_scene
+from .sampling.curves import Curve
+from .sampling.expressions import Expression
+from .sampling.keys import SampleKey, digest
 from .serialization import require_finite
 
 if TYPE_CHECKING:

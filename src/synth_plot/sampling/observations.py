@@ -1,0 +1,132 @@
+"""Select observation grids, gaps, and measurement noise."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+from numpy.random import Generator as Random
+
+from ..model import AxisScale, Points, SplitSpace
+from .expressions import Expression
+from .keys import SampleKey
+
+if TYPE_CHECKING:
+    from .curves import Curve
+
+
+class SampleRejection(ValueError):
+    """A sampled candidate violates a generation constraint."""
+
+
+def _observations(
+    rng: Random, count: int, sampling: str, expression: Expression
+) -> Points:
+    if sampling == "jittered":
+        interior = (np.arange(1, count - 1) + rng.uniform(-0.45, 0.45, count - 2)) / (
+            count - 1
+        )
+    elif sampling == "irregular":
+        interior = rng.uniform(0, 1, count - 2)
+    elif sampling == "clustered":
+        centers = rng.uniform(0.1, 0.9, 3)
+        interior = np.clip(
+            rng.choice(centers, count - 2) + rng.normal(0, 0.06, count - 2),
+            1e-6,
+            1 - 1e-6,
+        )
+        interior = np.unique(interior)
+        interior = np.concatenate(
+            (interior, rng.uniform(0, 1, count - 2 - len(interior)))
+        )
+    elif sampling == "adaptive":
+        grid = np.linspace(0, 1, 1025)
+        weights = 0.08 + np.abs(np.diff(expression.evaluate(grid)))
+        cumulative = np.concatenate(([0.0], np.cumsum(weights)))
+        return np.interp(np.linspace(0, cumulative[-1], count), cumulative, grid)
+    else:
+        return np.linspace(0, 1, count)
+    return np.concatenate(([0.0], np.sort(interior), [1.0]))
+
+
+def choose_grid(
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    space: SplitSpace,
+    selectors: dict[str, str],
+    expression: Expression,
+    source: Curve | None,
+    grid: tuple[Points, str] | None,
+) -> tuple[Points, str]:
+    """Choose observation positions or use an existing series grid."""
+    case = space.scene_case
+    mode = selectors.get("sampling") or str(
+        key.rng(*path, "sampling").choice(space.sampling)
+    )
+    length = int(
+        selectors.get(
+            "observations",
+            key.rng(*path, "count").integers(
+                space.observations[0], space.observations[1] + 1
+            ),
+        )
+    )
+    u = _observations(key.rng(*path, "grid"), length, mode, expression)
+    if case == "aliased_peak":
+        u = np.linspace(0, 1, length + length % 2)
+        length = len(u)
+    if case == "narrow_peak" and length > 2:
+        u[np.argmin(np.abs(u[1:-1] - 0.5)) + 1] = 0.5
+    low, high = space.observation_domain
+    if source is not None:
+        mode = source.sampling
+        x = source.x.copy()
+    else:
+        x = np.geomspace(low, high, length) if mode == "log" else low + (high - low) * u
+    if grid is not None:
+        x, mode = grid
+    return x, mode
+
+
+def observation_effects(
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    space: SplitSpace,
+    scale: AxisScale,
+    u: Points,
+    branches: list[Points],
+    latent: Points,
+    normalized: Points,
+) -> tuple[np.ndarray, np.ndarray, tuple[float, float] | None, Points | None]:
+    """Select observed points, path breaks, and optional noise."""
+    length = len(u)
+    breaks = np.zeros(length - 1, dtype=bool)
+    for branch in branches:
+        breaks |= np.diff(branch) != 0
+    opts = space.observation
+    rate = np.clip(space.missing_rate * (1 + opts.dropout_bias * normalized), 0, 1)
+    observed = key.rng(*path, "observed").random(length) >= rate
+    observed[[0, -1]] = True
+    gap = None
+    if key.rng(*path, "has-gap").random() < space.missing_rate:
+        start = float(key.rng(*path, "gap-start").uniform(0.24, 0.65))
+        gap = (start, start + float(key.rng(*path, "gap-length").uniform(0.04, 0.15)))
+        observed &= (u < gap[0]) | (u > gap[1])
+        breaks |= (u[:-1] < gap[1]) & (u[1:] > gap[0])
+    noise = None
+    if opts.noise_std or opts.outlier_rate:
+        noise = key.rng(*path, "observation-noise").normal(
+            0, opts.noise_std * (1 + opts.heteroscedasticity * normalized), length
+        )
+        if opts.outlier_rate:
+            outliers = key.rng(*path, "outliers").random(length) < opts.outlier_rate
+            noise[outliers] += opts.outlier_scale * key.rng(
+                *path, "outlier-values"
+            ).standard_t(3, int(outliers.sum()))
+        if scale.kind == "log":
+            noise = np.maximum(noise, 1e-6 - latent)
+        if scale.kind == "logit":
+            noise = np.clip(latent + noise, 1e-5, 1 - 1e-5) - latent
+        if not np.all(np.isfinite(noise)):
+            raise SampleRejection("non-finite observation noise")
+    return observed, breaks, gap, noise
