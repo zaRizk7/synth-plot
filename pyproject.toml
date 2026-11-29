@@ -3,6 +3,8 @@ name = "synth-plot"
 version = "0.11.0"
 description = "Deterministic scientific line plots with aligned training annotations"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "L. M. Riza Rizky", email = "42672299+zaRizk7@users.noreply.github.com" }]
 requires-python = ">=3.12"
 dependencies = [
@@ -43,7 +45,9 @@ packages = ["src/synth_plot"]
 [dependency-groups]
 dev = [
     "bandit>=1.8",
+    "commitizen>=4.10",
     "hypothesis>=6",
+    "mypy>=1.15",
     "pip-audit>=2.9",
     "poethepoet>=0.42",
     "pyright>=1.1",
@@ -74,3 +78,46 @@ explicit = true
 [tool.poe.tasks.golden-update]
 cmd = "python tests/golden_reference.py tests/fixtures/render-reference.json"
 help = "Update the render and target reference on this platform"
+
+[project.entry-points."commitizen.plugin"]
+cz_synth_plot = "synth_plot.versioning:SynthPlotCommitizen"
+
+[tool.commitizen]
+name = "cz_synth_plot"
+version_provider = "pep621"
+tag_format = "v$version"
+update_changelog_on_bump = true
+bump_message = "chore(project): bump version to $new_version"
+
+[tool.synth_plot.commits]
+types = ["feat", "fix", "perf", "refactor", "test", "docs", "build", "ci", "chore", "revert"]
+roles = ["Orchestrator", "Planner", "Architect", "Implementer", "Reviewer", "Tester"]
+max_subject = 60
+max_body_line = 50
+max_body_lines = 5
+forbidden_body_words = ["so", "since", "because", "which"]
+
+[tool.synth_plot.commits.scope_paths]
+"configs/default/" = "config"
+"configs/development/" = "tools"
+"assets/fonts/" = "render"
+"src/synth_plot/__init__.py" = "project"
+"py.typed" = "project"
+"schemas/" = "spec"
+"tools/" = "tools"
+".github/" = "project"
+".githooks/" = "project"
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src"]
+untyped_calls_exclude = ["matplotlib", "skimage"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*"]
+ignore_missing_imports = true
+
+[tool.poe.tasks.verify]
+cmd = "python tools/verify.py"
+help = "Run local and hosted verification for one installed environment"

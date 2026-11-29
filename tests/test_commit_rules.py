@@ -1,0 +1,146 @@
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_commit_check_rejects_missing_dependency_reason(tmp_path: Path) -> None:
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "commit_rules.py"
+    config = tool.parents[1] / "pyproject.toml"
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "uv.lock").write_text("# test\n", encoding="utf-8")
+    subprocess.run(["git", "add", "uv.lock"], cwd=tmp_path, check=True)
+    message = tmp_path / "message"
+    subject = "build(project): record tool dependencies"
+    byline = "Co-authored-by: GPT-6.2 Sol (Orchestrator, Tester) <noreply@openai.com>"
+    message.write_text(f"{subject}\n\n{byline}\n", encoding="utf-8")
+    args = [sys.executable, str(tool), "--config", str(config), "message", str(message)]
+    failed = subprocess.run(
+        args, cwd=tmp_path, check=False, capture_output=True, text=True
+    )
+    assert failed.returncode != 0
+    assert "Dependency-Change" in failed.stderr
+    message.write_text(
+        f"{subject}\n\nDependency-Change: Add test tool\n{byline}\n", encoding="utf-8"
+    )
+    subprocess.run(args, cwd=tmp_path, check=True)
+    message.write_text(
+        f"{subject}\n\n- work which was tested\n\n{byline}\n", encoding="utf-8"
+    )
+    failed = subprocess.run(
+        args, cwd=tmp_path, check=False, capture_output=True, text=True
+    )
+    assert failed.returncode != 0
+    assert "body" in failed.stderr
+
+
+def test_history_audit_detects_bypass_and_accepts_repair(tmp_path: Path) -> None:
+    tool = Path(__file__).resolve().parents[1] / "tools" / "commit_rules.py"
+    config = tool.parents[1] / "pyproject.toml"
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for key, value in (
+        ("user.name", "Example Human"),
+        ("user.email", "human@example.org"),
+    ):
+        subprocess.run(["git", "config", key, value], cwd=tmp_path, check=True)
+    (tmp_path / "sample.txt").write_text("example", encoding="utf-8")
+    subprocess.run(["git", "add", "sample.txt"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "commit", "--no-verify", "-qm", "bad"], cwd=tmp_path, check=True
+    )
+    audit = [sys.executable, str(tool), "--config", str(config), "history"]
+    result = subprocess.run(
+        audit, cwd=tmp_path, check=False, text=True, capture_output=True
+    )
+    assert result.returncode != 0
+    assert "subject" in result.stderr
+    subprocess.run(
+        [
+            "git",
+            "commit",
+            "--no-verify",
+            "--amend",
+            "-qm",
+            "chore(project): establish fixture",
+            "-m",
+            "Co-authored-by: GPT-6.2 Sol (Orchestrator, Tester) <noreply@openai.com>",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+    subprocess.run(audit, cwd=tmp_path, check=True)
+
+
+def test_commitizen_maps_release_and_performance_versions(tmp_path: Path) -> None:
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    settings = tomllib.loads((root / "pyproject.toml").read_text())["tool"][
+        "commitizen"
+    ]
+
+    def run(*args: str, cwd: Path = tmp_path) -> str:
+        return subprocess.run(
+            args, cwd=cwd, check=True, capture_output=True, text=True
+        ).stdout
+
+    run("git", "init", "-q")
+    run("git", "config", "user.name", "Example Human")
+    run("git", "config", "user.email", "example@example.org")
+    config = tmp_path / "pyproject.toml"
+
+    def update(version: str) -> None:
+        common = (
+            f'[project]\nname = "sample"\nversion = "{version}"\n\n[tool.commitizen]\n'
+        )
+        for key in ("name", "version_provider", "tag_format"):
+            common += f'{key} = "{settings[key]}"\n'
+        config.write_text(common, encoding="utf-8")
+        run("git", "add", "pyproject.toml")
+        run("git", "commit", "--no-verify", "-qm", "chore(project): establish fixture")
+        run("git", "tag", f"v{version}")
+
+    def bump(message: str, expected: str) -> None:
+        run("git", "commit", "--no-verify", "--allow-empty", "-qm", message)
+        output = run(sys.executable, "-m", "commitizen", "bump", "--dry-run", "--yes")
+        assert f"v{expected}" in output
+
+    update("0.9.7")
+    bump("perf(project): simplify sample reads", "0.9.8")
+    bump("feat(project)!: change field layout", "0.10.0")
+    release = run(
+        sys.executable, "-m", "commitizen", "bump", "--dry-run", "--yes", "1.0.0"
+    )
+    assert "v1.0.0" in release
+    update("1.0.0")
+    bump("feat(project)!: change field layout", "2.0.0")
+
+
+def test_gate_rejects_layer_and_coverage_regressions(tmp_path: Path) -> None:
+    import json
+    from runpy import run_path
+
+    from pytest import raises
+
+    gate = run_path(str(Path(__file__).resolve().parents[1] / "tools" / "verify.py"))
+    module = tmp_path / "model.py"
+    module.write_text("import torch\n", encoding="utf-8")
+    with raises(ValueError, match="Layer boundary"):
+        gate["layering"](tmp_path)
+    module.rename(tmp_path / "torch.py")
+    gate["layering"](tmp_path)
+    data = {
+        "totals": {
+            "covered_lines": 87,
+            "num_statements": 100,
+            "covered_branches": 9,
+            "num_branches": 10,
+        }
+    }
+    report = tmp_path / "coverage.json"
+    report.write_text(json.dumps(data), encoding="utf-8")
+    with raises(ValueError, match="Coverage does not meet"):
+        gate["coverage_report"](report)
+    data["totals"]["covered_lines"] = 88
+    report.write_text(json.dumps(data), encoding="utf-8")
+    gate["coverage_report"](report)

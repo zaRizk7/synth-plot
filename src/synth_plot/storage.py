@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import sys
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
@@ -66,6 +67,7 @@ def _atomic_json(path: Path, data: object) -> None:
         try:
             json.dump(data, handle, allow_nan=False, sort_keys=True)
             handle.flush()
+            handle.close()
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
@@ -108,6 +110,7 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
                     ZipInfo("sample.json"), json.dumps(metadata, allow_nan=False)
                 )
             handle.flush()
+            handle.close()
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
@@ -255,7 +258,7 @@ def write_dataset(
 
 
 def _lock_writer(handle: Any) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import msvcrt
 
         try:

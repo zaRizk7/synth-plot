@@ -172,7 +172,9 @@ class Expression:
             case "quadratic":
                 return p[0] * (2 * x - 2 * p[1]) ** 2 - 0.4
             case "exponential":
-                return np.expm1(p[0] * (x - 0.5)) / np.expm1(p[0] / 2)
+                return np.asarray(
+                    np.expm1(p[0] * (x - 0.5)) / np.expm1(p[0] / 2), dtype=np.float64
+                )
             case "sigmoid":
                 return np.tanh(6 * p[0] * (x - p[1]))
             case "spectral":
@@ -189,13 +191,14 @@ class Expression:
             case "stochastic":
                 phases = np.asarray(p)
                 frequencies = np.arange(1, len(phases) + 1)
-                return (
+                return np.asarray(
                     np.sum(
                         np.sin(2 * np.pi * x[..., None] * frequencies + phases)
                         / frequencies,
                         axis=-1,
                     )
-                    / 1.8
+                    / 1.8,
+                    dtype=np.float64,
                 )
             case "damped":
                 return np.exp(-p[1] * x) * np.sin(2 * np.pi * p[0] * x)
@@ -617,7 +620,15 @@ def _prune(space: SplitSpace) -> SplitSpace:
             if not options:
                 raise ValueError(f"Holdout excludes every {field} choice")
             changes[field] = options
-    return replace(space, **changes) if changes else space
+    if not changes:
+        return space
+    return replace(
+        space,
+        styles=changes.get("styles", space.styles),
+        families=changes.get("families", space.families),
+        operators=changes.get("operators", space.operators),
+        sampling=changes.get("sampling", space.sampling),
+    )
 
 
 def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:

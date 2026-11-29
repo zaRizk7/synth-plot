@@ -301,22 +301,31 @@ images = batch.images.float() / 255
 
 ## Verify
 
-Run the checks in [the verification workflow](.github/workflows/verify.yml).
-The aggregate `verification` job fails if either the core or the PyTorch job
-fails. Set this job as a required check in the repository rules to block
-merges on the host.
+Run `uv sync --locked` and `uv run --locked --no-sync poe verify core`.
+Install the `all` extra and run `poe verify all` for the complete local
+test suite, strict type checks and commit history checks. The workflow
+uses the same gate for the core, science and PyTorch environments.
 
-Run a bounded benchmark on the fixed-size configuration. Set
-`space.quality=[]` to run the same chart sizes each time.
+Run `git config --local core.hooksPath .githooks` to enable the staged,
+commit-message and pre-push checks. The pre-push check writes the audit
+marker only after it verifies the history and passes the complete gate.
 
-```sh
-uv run --locked synth-plot benchmark --seed acceptance --count 12 --set 'space.quality=[]' \
-  --max-median-seconds 0.5 --max-traced-bytes 67108864
-```
+## Prepare and reproduce a release
 
-The benchmark reports median time, samples per second, and peak memory traced
-during one sample. Traced memory excludes some native allocations and process
-overhead.
+Run `synth-plot release-prep --out candidate --subset test/id --limit 1`
+to build a local release candidate. Remove the limit for the full
+selection. If you omit the subset, the command uses the full quota table.
+The output has an effective config, dataset card, lock, manifest,
+checksums, rebuild key, and validation and test shards.
+
+Use `synth-plot fetch SOURCE --out downloaded` to transfer and verify a
+release directory. Use `synth-plot rebuild --key KEY --config CONFIG
+--reference MANIFEST --out rebuilt.json` to compare an exact rebuild.
+For part of a release, include the reference manifest and add `--subset`.
+
+Build a package from its release tag on clean `main` with
+`uv run --locked python tools/release_build.py --out dist`. The command
+uses the tag commit time as `SOURCE_DATE_EPOCH`.
 
 ## Local corruption calibration
 

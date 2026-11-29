@@ -6,7 +6,7 @@ import hashlib
 import tomllib
 from dataclasses import dataclass, replace
 from functools import cache
-from typing import Literal
+from typing import Literal, cast
 
 import msgspec
 import numpy as np
@@ -99,7 +99,7 @@ def _geometry_json(value: JSON, warp: Warp, name: str = "") -> JSON:
                 box = warp.points(points.reshape(2, 2))
                 return [*box.min(axis=0).tolist(), *box.max(axis=0).tolist()]
             if points.ndim == 1 or points.shape[-1] == 2:
-                return warp.points(points).tolist()
+                return cast(JSON, warp.points(points).tolist())
         return [_geometry_json(item, warp) for item in value]
     return value
 

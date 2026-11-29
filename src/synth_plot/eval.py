@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from itertools import combinations
 from math import factorial
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import msgspec
 import numpy as np
@@ -205,7 +205,7 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
         return []
     rng = SampleKey(seed, "evaluation", 0).rng("bootstrap", name)
     means = [float(rng.choice(values, size=len(values)).mean()) for _ in range(draws)]
-    return np.quantile(means, [0.025, 0.975]).tolist()
+    return [float(value) for value in np.quantile(means, [0.025, 0.975])]
 
 
 def robustness_report(
@@ -223,9 +223,7 @@ def robustness_report(
         raise ValueError("Evaluation count must be positive")
     settings = catalogue()
     family_names: list[Kind] = [
-        cast(Kind, name)
-        for name, family in settings.family.items()
-        if family.split == "test"
+        name for name, family in settings.family.items() if family.split == "test"
     ]
     conditions: dict[str, tuple[Step, ...]] = {}
     if severity_curves:

@@ -86,8 +86,13 @@ class AxisScale:
         x, y = knots.T[::-1] if inverse else knots.T
         low = y[0] + (values - x[0]) * (y[1] - y[0]) / (x[1] - x[0])
         high = y[-1] + (values - x[-1]) * (y[-1] - y[-2]) / (x[-1] - x[-2])
-        return np.where(
-            values < x[0], low, np.where(values > x[-1], high, np.interp(values, x, y))
+        return np.asarray(
+            np.where(
+                values < x[0],
+                low,
+                np.where(values > x[-1], high, np.interp(values, x, y)),
+            ),
+            dtype=np.float64,
         )
 
     def forward(self, values: Points) -> Points:

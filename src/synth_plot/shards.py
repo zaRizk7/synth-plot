@@ -28,7 +28,7 @@ from .sampling import digest
 from .spec import SEMANTICS_VERSION, SampleSpec, make_sample
 from .storage import INSTANCE_ARRAYS, RENDERER, _atomic_json, _lock_writer
 
-SHARD_SCHEMA = 2
+SHARD_SCHEMA: Literal[2] = 2
 DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
 _DTYPE_NAMES = ("bool", "uint8", "uint16", "uint32", "int64", "float32", "float64")
 

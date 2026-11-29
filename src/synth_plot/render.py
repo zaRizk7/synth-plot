@@ -363,8 +363,10 @@ def _render(
                             high_error, paint.log_uncertainty_limit * data[:, 1]
                         )
                 errors = np.vstack((low_error, high_error))[:, curve.observed]
+                observed_x, observed_y = data[curve.observed].T
                 bars = ax.errorbar(
-                    *data[curve.observed].T,
+                    observed_x,
+                    observed_y,
                     yerr=errors,
                     fmt="none",
                     color=stroke.color,

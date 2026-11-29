@@ -138,14 +138,14 @@ def decode_space(table: Table, path: str) -> SplitSpace:
             decode_record(record, item, f"{path}.{key}[{index}]")
             for index, item in enumerate(items)
         ]
-    for key, record in (("drawing", Drawing), ("observation", Observation)):
+    for key, settings_type in (("drawing", Drawing), ("observation", Observation)):
         if key not in values:
             continue
         options = values[key]
         if not isinstance(options, dict):
             raise ValueError(f"{path}.{key} must be a table")
         values[key] = decode_record(
-            record, GENERATION_DEFAULTS["space"][key] | options, f"{path}.{key}"
+            settings_type, GENERATION_DEFAULTS["space"][key] | options, f"{path}.{key}"
         )
     return decode_record(SplitSpace, values, path)
 

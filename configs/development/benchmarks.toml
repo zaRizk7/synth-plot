@@ -1,0 +1,19 @@
+[gate]
+statement_coverage_percent = 88
+median_seconds = 0.5
+traced_bytes = 67108864
+
+[fixed_workload]
+seed = "acceptance"
+count = 12
+settings = ["space.quality=[]"]
+
+[measurements]
+seed = "benchmark-v1"
+warmup = 2
+count = 12
+canvas = [640, 480]
+large_canvas = [1920, 1080]
+series = [1, 4, 8]
+drift_count = 10000
+workers = [1, 2, 4, 8]
