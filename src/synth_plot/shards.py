@@ -22,7 +22,8 @@ from PIL import Image
 
 from .archive_files import atomic_json, byte_sha256, file_sha256, lock_writer
 from .dataset import Generator
-from .fields import nearest_segments, segmentation
+from .fields.masks import segmentation
+from .fields.paths import DENSE_FIELDS, nearest_segments
 from .font_assets import FontRegistry
 from .model import Array, Coordinates, Instance, Profile, Sample
 from .sampling import digest
@@ -30,7 +31,6 @@ from .spec import SEMANTICS_VERSION, SampleSpec, make_sample
 from .storage import INSTANCE_ARRAYS, RENDERER
 
 SHARD_SCHEMA: Literal[2] = 2
-DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
 DERIVED_MASKS = frozenset(
     (
         "amodal",

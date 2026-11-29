@@ -1,0 +1,48 @@
+"""Derive image-grid masks from ordered artist coverage."""
+
+import numpy as np
+
+from ..model import Array
+
+
+def segmentation(
+    coverage: np.ndarray,
+    visible: np.ndarray | None,
+    requested: set[str],
+    order: tuple[int, ...] | None = None,
+) -> dict[str, Array]:
+    maps: dict[str, Array] = {}
+    if "coverage" in requested:
+        maps["coverage"] = coverage
+    for name in ("amodal", "multilabel"):
+        if name in requested:
+            maps[name] = coverage > 0
+    if "ambiguous" in requested:
+        maps["ambiguous"] = np.count_nonzero(coverage, axis=0) > 1
+    if visible is None:
+        return maps
+    if "visible_coverage" in requested:
+        maps["visible_coverage"] = visible
+    if "occluded_coverage" in requested:
+        maps["occluded_coverage"] = np.maximum(coverage - visible, 0)
+    if "soft" in requested:
+        maps["soft"] = visible.sum(axis=0)
+    if "visible_multilabel" in requested:
+        maps["visible_multilabel"] = visible > 0
+    if requested.intersection(("binary", "semantic", "instance", "panoptic")):
+        instance = np.zeros(coverage.shape[1:], dtype=np.uint16)
+        # Higher IDs are painted later and win ties.
+        for index in range(len(visible)) if order is None else order:
+            instance[visible[index] > 0] = index + 1
+        binary = instance > 0
+        if "binary" in requested:
+            maps["binary"] = binary
+        if "semantic" in requested:
+            maps["semantic"] = binary.astype(np.uint8)
+        if "instance" in requested:
+            maps["instance"] = instance
+        if "panoptic" in requested:
+            maps["panoptic"] = np.where(
+                binary, instance.astype(np.uint32) + (1 << 16), 0
+            )
+    return maps

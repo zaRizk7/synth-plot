@@ -193,7 +193,7 @@ def test_deep_exponential_path_has_stable_inverse() -> None:
 
 
 def test_relationship_counts_crossing_at_observation_vertex() -> None:
-    from synth_plot.fields import path_relationships
+    from synth_plot.fields.paths import path_relationships
 
     rising = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]])
     falling = np.array([[0.0, 2.0], [1.0, 1.0], [2.0, 0.0]])
@@ -433,7 +433,7 @@ def test_field_selection_checks_tiers_and_preserves_values() -> None:
 
 
 def test_nearest_segment_projects_between_samples() -> None:
-    from synth_plot.fields import nearest_segments
+    from synth_plot.fields.paths import nearest_segments
     from synth_plot.model import Instance
 
     points = np.array([[0.5, 0.5], [4.5, 0.5]])

@@ -1,0 +1,235 @@
+"""Sample native paths and measure their nearest segments and intersections."""
+
+from itertools import combinations
+
+import numpy as np
+
+from ..model import JSON, Array, Instance, Points
+
+DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
+
+
+def nearest_segments(
+    instances: list[Instance],
+    shape: tuple[int, int],
+    radius: float,
+    steps: tuple[tuple[int, int], ...] = ((1, 0), (0, 1)),
+    *,
+    exact: bool = True,
+) -> dict[str, Array]:
+    """Project pixel centers onto eligible segments within a finite radius.
+
+    A segment is eligible when both endpoints are visible. A visible point
+    with no eligible edge remains eligible as a point.
+    """
+    height, width = shape
+    distance = np.full(shape, np.inf, dtype=np.float32)
+    offsets = np.zeros((*shape, 2), dtype=np.float32)
+    tangents = np.zeros_like(offsets)
+    owner = np.zeros(shape, dtype=np.uint16)
+    for item in instances:
+        points = item.path_image
+        if exact:
+            edges = item.edges[item.visible[item.edges].all(axis=1)]
+            isolated = item.visible.copy()
+            isolated[edges.ravel()] = False
+            ids = np.flatnonzero(isolated)
+            starts = points[np.concatenate((edges[:, 0], ids))]
+            ends = points[np.concatenate((edges[:, 1], ids))]
+            delta = ends - starts
+            direction = delta / np.maximum(
+                np.linalg.norm(delta, axis=1, keepdims=True), 1e-10
+            )
+        else:
+            edges = item.edges
+            delta = points[edges[:, 1]] - points[edges[:, 0]]
+            direction = np.zeros_like(points)
+            np.add.at(direction, edges[:, 0], delta)
+            np.add.at(direction, edges[:, 1], delta)
+            direction /= np.maximum(
+                np.linalg.norm(direction, axis=1, keepdims=True), 1e-10
+            )
+            starts = points[item.visible]
+            direction = direction[item.visible]
+            delta = np.zeros_like(starts)
+        if not len(starts):
+            continue
+        extent = min(int(np.ceil(radius + np.max(np.abs(delta)))), max(shape))
+        dy, dx = np.mgrid[
+            -min(extent, height) : min(extent, height) + 1,
+            -min(extent, width) : min(extent, width) + 1,
+        ]
+        dx, dy = dx.ravel(), dy.ravel()
+        # Bound temporary arrays for large images and radii.
+        chunk_size = max(1, 100_000 // len(dx))
+        for start in range(0, len(starts), chunk_size):
+            chunk = slice(start, start + chunk_size)
+            points = starts[chunk]
+            base = np.floor(points).astype(int)
+            col = base[:, 0, None] + dx
+            row = base[:, 1, None] + dy
+            off_x = points[:, 0, None] - (col + 0.5)
+            off_y = points[:, 1, None] - (row + 0.5)
+            if exact:
+                vx, vy = delta[chunk].T[:, :, None]
+                length2 = vx**2 + vy**2
+                fraction = np.clip(
+                    -(off_x * vx + off_y * vy) / np.where(length2 == 0, 1, length2),
+                    0,
+                    1,
+                )
+                off_x += fraction * vx
+                off_y += fraction * vy
+            squared = off_x**2 + off_y**2
+            pi, di = np.nonzero(
+                (row >= 0)
+                & (row < height)
+                & (col >= 0)
+                & (col < width)
+                & (squared <= radius**2)
+            )
+            dist = np.sqrt(squared[pi, di]).astype(np.float32)
+            cells = row[pi, di] * width + col[pi, di]
+            order = np.lexsort((dist, cells))
+            if not len(order):
+                continue
+            best = order[np.concatenate(([True], np.diff(cells[order]) != 0))]
+            best = best[dist[best] < distance.ravel()[cells[best]]]
+            pp, dd = pi[best], di[best]
+            rr, cc = row[pp, dd], col[pp, dd]
+            distance[rr, cc] = dist[best]
+            offsets[rr, cc] = np.column_stack((off_x[pp, dd], off_y[pp, dd]))
+            tangents[rr, cc] = direction[start + pp]
+            owner[rr, cc] = item.id
+    affinity = np.zeros((*shape, len(steps)), dtype=bool)
+    for index, (x, y) in enumerate(steps):
+        left, right = max(0, -x), min(width, width - x)
+        top, bottom = max(0, -y), min(height, height - y)
+        if left < right and top < bottom:
+            first = owner[top:bottom, left:right]
+            second = owner[top + y : bottom + y, left + x : right + x]
+            affinity[top:bottom, left:right, index] = (first != 0) & (first == second)
+    return {
+        "distance": distance,
+        "offset": offsets,
+        "tangent": tangents,
+        "field_instance": owner,
+        "affinity": affinity,
+    }
+
+
+def densify_path(vertices: Points, step: float) -> tuple[Points, np.ndarray]:
+    """Resample a display-space path without linking its separate runs."""
+    runs = []
+    edges = []
+    previous = None
+    length = 0
+    for vertex in vertices:
+        if not np.all(np.isfinite(vertex)):
+            previous = None
+            continue
+        if previous is None:
+            runs.append(vertex[None, :])
+            length += 1
+        else:
+            count = max(1, int(np.ceil(np.linalg.norm(vertex - previous) / step)))
+            fractions = np.arange(1, count + 1)[:, None] / count
+            runs.append(previous + (vertex - previous) * fractions)
+            edges.append(np.arange(length - 1, length + count - 1, dtype=np.int64))
+            length += count
+        previous = vertex
+    if not runs:
+        return np.empty((0, 2)), np.empty((0, 2), dtype=np.int64)
+    sources = np.concatenate(edges) if edges else np.empty(0, dtype=np.int64)
+    return np.concatenate(runs), np.column_stack((sources, sources + 1))
+
+
+def path_segments(path: Points) -> tuple[Points, Points]:
+    """Return paired endpoints of consecutive finite vertices."""
+    finite = np.all(np.isfinite(path), axis=1)
+    valid = finite[:-1] & finite[1:]
+    return path[:-1][valid], path[1:][valid]
+
+
+def path_relationships(
+    paths: list[Points], masks: np.ndarray, *, vertical: bool = False
+) -> list[JSON]:
+    """Describe overlap, crossings, and touches between series in image space."""
+    segments = []
+    for path in paths:
+        first, last = path_segments(path[:, ::-1] if vertical else path)
+        if len(first) and first[0, 0] > last[-1, 0]:
+            first, last = last[::-1], first[::-1]
+        segments.append((first, last))
+    relations: list[JSON] = []
+    for a, b in combinations(range(len(paths)), 2):
+        shared = int(np.count_nonzero((masks[a] > 0) & (masks[b] > 0)))
+        if shared:
+            relations.append(
+                {
+                    "source": a + 1,
+                    "target": b + 1,
+                    "kind": "ink_overlap",
+                    "pixels": shared,
+                }
+            )
+
+        p0, p1 = segments[a]
+        q0, q1 = segments[b]
+        # Sweep the straight native segments in increasing x order.
+        i = j = 0
+        last_x = -np.inf
+        incoming = 0.0
+        crossings: list[JSON] = []
+        touches: list[JSON] = []
+        coincident = False
+        while i < len(p0) and j < len(q0):
+            x0 = max(p0[i, 0], q0[j, 0])
+            x1 = min(p1[i, 0], q1[j, 0])
+            if x1 > x0:
+                u = np.array([x0, x1])
+                left = np.interp(u, [p0[i, 0], p1[i, 0]], [p0[i, 1], p1[i, 1]])
+                right = np.interp(u, [q0[j, 0], q1[j, 0]], [q0[j, 1], q1[j, 1]])
+                d0, d1 = left - right
+                d0 = 0.0 if abs(d0) < 1e-8 else float(d0)
+                d1 = 0.0 if abs(d1) < 1e-8 else float(d1)
+                if d0 * d1 < 0:
+                    fraction = d0 / (d0 - d1)
+                    crossings.append(
+                        [
+                            float(x0 + fraction * (x1 - x0)),
+                            float(left[0] + fraction * (left[1] - left[0])),
+                        ]
+                    )
+                elif d0 == 0 and d1 == 0:
+                    coincident = True
+                elif d0 == 0 and x0 == last_x and incoming:
+                    locations = crossings if incoming * d1 < 0 else touches
+                    locations.append([float(x0), float(left[0])])
+                incoming = d0 if d1 == 0 else 0.0
+                last_x = x1
+            advance_a = p1[i, 0] <= q1[j, 0]
+            advance_b = q1[j, 0] <= p1[i, 0]
+            i += int(advance_a)
+            j += int(advance_b)
+        for kind, locations in (("crosses", crossings), ("touches", touches)):
+            if vertical:
+                locations = [
+                    point[::-1] if isinstance(point, list) else point
+                    for point in locations
+                ]
+            if locations:
+                relations.append(
+                    {
+                        "source": a + 1,
+                        "target": b + 1,
+                        "kind": kind,
+                        "count": len(locations),
+                        "locations_image": locations,
+                    }
+                )
+        if coincident:
+            relations.append(
+                {"source": a + 1, "target": b + 1, "kind": "coincident_segment"}
+            )
+    return relations

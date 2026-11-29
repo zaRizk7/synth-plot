@@ -13,7 +13,8 @@ from PIL import Image
 from .archive_files import byte_sha256
 from .defaults import resource
 from .effects import photometric
-from .fields import nearest_segments, segmentation
+from .fields.masks import segmentation
+from .fields.paths import DENSE_FIELDS, nearest_segments
 from .font_assets import FontRegistry
 from .model import JSON, Array, Instance, Points, Profile, Sample
 from .spec import (
@@ -25,7 +26,6 @@ from .spec import (
 )
 
 Kind = Literal["blur", "noise", "brightness", "shift", "jpeg", "occlusion", "thumbnail"]
-_DENSE = ("distance", "offset", "tangent", "field_instance", "affinity")
 
 
 class Family(msgspec.Struct, frozen=True):
@@ -136,7 +136,7 @@ def _update_vectors(
     shape: tuple[int, int],
     profile: Profile,
 ) -> None:
-    selected = set(maps).intersection(_DENSE)
+    selected = set(maps).intersection(DENSE_FIELDS)
     if selected and instances:
         dense = nearest_segments(
             instances, shape, profile.field_radius, profile.affinity_steps
