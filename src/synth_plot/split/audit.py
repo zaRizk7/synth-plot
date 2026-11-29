@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..fields.masks import mask_iou
 from ..model import JSON, Sample
 
 if TYPE_CHECKING:
@@ -44,10 +45,7 @@ def shortcuts(sample: Sample) -> dict[str, float]:
             ("color_iou", gap > 40),
             ("darkest_iou", brightness < np.quantile(brightness, 0.04)),
         ):
-            union = int(np.count_nonzero(truth | prediction))
-            result[name] = (
-                float(np.count_nonzero(truth & prediction) / union) if union else 1.0
-            )
+            result[name] = mask_iou(truth, prediction)
     chart = sample.metadata.get("anatomy")
     legend = chart.get("legend") if isinstance(chart, dict) else None
     if isinstance(legend, dict) and isinstance(entries := legend.get("entries"), list):

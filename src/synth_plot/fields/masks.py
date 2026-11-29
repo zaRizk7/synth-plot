@@ -46,3 +46,9 @@ def segmentation(
                 binary, instance.astype(np.uint32) + (1 << 16), 0
             )
     return maps
+
+
+def mask_iou(left: Array, right: Array) -> float:
+    """Return intersection over union for two Boolean masks."""
+    union = np.count_nonzero(left | right)
+    return float(np.count_nonzero(left & right) / union) if union else 1.0

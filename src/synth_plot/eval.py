@@ -11,6 +11,7 @@ import msgspec
 import numpy as np
 from PIL import Image
 
+from .fields.masks import mask_iou
 from .model import JSON, Array, Points, Profile, Sample
 from .sampling.keys import SampleKey
 from .views import (
@@ -26,11 +27,6 @@ from .views import (
 
 if TYPE_CHECKING:
     from .dataset import Generator
-
-
-def _iou(left: Array, right: Array) -> float:
-    union = np.count_nonzero(left | right)
-    return float(np.count_nonzero(left & right) / union) if union else 1.0
 
 
 def mask_matches(
@@ -51,7 +47,7 @@ def mask_matches(
     for row, left in enumerate(true):
         for col, right in enumerate(predicted):
             if left.any() and right.any():
-                scores[row, col] = _iou(left, right)
+                scores[row, col] = mask_iou(left, right)
     if optimal:
         try:
             from scipy.optimize import linear_sum_assignment
@@ -122,7 +118,7 @@ def evaluate_sample(
     metrics: dict[str, JSON] = {}
     metrics.update(evaluate_masks(true_masks, predicted_masks, optimal=optimal))
     if "centerline" in truth.maps and "centerline" in prediction.maps:
-        metrics["centerline_iou"] = _iou(
+        metrics["centerline_iou"] = mask_iou(
             truth.maps["centerline"].any(axis=0),
             prediction.maps["centerline"].any(axis=0),
         )
@@ -178,7 +174,7 @@ def evaluate_sample(
 def darkest_score(sample: Sample) -> float:
     """Score a simple image-only foreground prediction."""
     gray = np.asarray(Image.fromarray(sample.image).convert("L"))
-    return _iou(gray < np.quantile(gray, 0.05), sample.maps["binary"])
+    return mask_iou(gray < np.quantile(gray, 0.05), sample.maps["binary"])
 
 
 def similarity(base: Sample, candidate: Sample) -> float:
@@ -311,7 +307,9 @@ def _measure_sample(
             warp = msgspec.convert(value, type=Warp)
             old_size = (base.image.shape[1], base.image.shape[0])
             restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
-            stats.consistency.append(_iou(base.maps["binary"], restored.maps["binary"]))
+            stats.consistency.append(
+                mask_iou(base.maps["binary"], restored.maps["binary"])
+            )
 
 
 def _summarize_conditions(
