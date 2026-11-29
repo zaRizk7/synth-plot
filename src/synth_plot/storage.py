@@ -5,10 +5,8 @@ from __future__ import annotations
 import os
 import platform
 from collections.abc import Iterable
-from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version
 from io import BytesIO
-from multiprocessing import get_context
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
@@ -27,6 +25,7 @@ from .render import renderer_versions
 from .sampling.keys import digest
 from .serialization import legacy_json, write_json
 from .spec import SEMANTICS_VERSION, SampleSpec
+from .workers import ordered_spawn
 
 if TYPE_CHECKING:
     from .shards.reader import ShardArchive
@@ -208,23 +207,9 @@ def write_dataset(
             previous = Archive(root)
             if previous.configuration != configuration or count < len(previous):
                 raise ValueError("Cannot change the configuration or shrink an archive")
-        if workers == 1:
-            for index in range(count):
-                _generate(index, generator, root, configuration)
-        else:
-            arguments = (
-                (index, generator, root, configuration) for index in range(count)
-            )
-            with ProcessPoolExecutor(
-                max_workers=workers, mp_context=get_context("spawn")
-            ) as pool:
-                # Bound submissions and their retained configuration copies.
-                for start in range(0, count, workers * 4):
-                    batch = [
-                        next(arguments) for _ in range(min(workers * 4, count - start))
-                    ]
-                    for _ in pool.map(_generate_with_arguments, batch):
-                        pass
+        jobs = ((index, generator, root, configuration) for index in range(count))
+        for _ in ordered_spawn(_generate_with_arguments, jobs, workers):
+            pass
         atomic_json(
             manifest,
             {

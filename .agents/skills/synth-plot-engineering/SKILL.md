@@ -49,3 +49,5 @@ For a sample defect, reproduce with the seed, split, index, config, and profile.
 Keep user-tunable defaults in the configuration owner. Keep fixed units and encoding invariants beside their implementation. For extensions, find the nearest existing primitive, style, effect, target, or CLI command. Check its configuration, callers, and tests before adding another path.
 
 Read [commits and versions](references/commits-and-versions.md) before preparing commits, dependency or threshold changes, schema changes, or releases.
+
+Use `workers.ordered_spawn` for indexed jobs that must retain input order. Keep archive publication and locks in the owning writer.

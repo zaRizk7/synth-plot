@@ -138,6 +138,17 @@ def test_subset_manifest_prefix_is_quota_independent(tmp_path: Path) -> None:
         selectors=("validation/id", "test/id"),
         limit=2,
     )
+    parallel = build_manifest(
+        baseline,
+        tmp_path / "parallel.json",
+        selectors=("validation/id", "test/id"),
+        limit=2,
+        workers=2,
+    )
+    assert parallel == original
+    assert (tmp_path / "parallel.json").read_bytes() == (
+        tmp_path / "first.json"
+    ).read_bytes()
     assert resized.samples == original.samples[:1]
     child = select_manifest(
         tmp_path / "first.json", tmp_path / "child.json", ("test/id",)

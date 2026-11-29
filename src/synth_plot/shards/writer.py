@@ -2,9 +2,7 @@
 
 import os
 import tarfile
-from concurrent.futures import ProcessPoolExecutor
 from io import BytesIO
-from multiprocessing import get_context
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
@@ -17,6 +15,7 @@ from ..dataset import Generator
 from ..sampling.keys import digest
 from ..spec import SEMANTICS_VERSION, make_sample
 from ..storage import RENDERER
+from ..workers import ordered_spawn
 from .index import (
     SHARD_SCHEMA,
     Entry,
@@ -190,15 +189,8 @@ def write_shards(
         )
         failure = root / "failure.json"
         try:
-            if workers == 1:
-                for job in jobs:
-                    _generate_shard(job)
-            else:
-                with ProcessPoolExecutor(
-                    max_workers=workers, mp_context=get_context("spawn")
-                ) as executor:
-                    for _ in executor.map(_generate_shard, jobs):
-                        pass
+            for _ in ordered_spawn(_generate_shard, jobs, workers):
+                pass
             atomic_json(manifest_path, msgspec.to_builtins(manifest))
             failure.unlink(missing_ok=True)
         except (ValueError, OSError) as exc:

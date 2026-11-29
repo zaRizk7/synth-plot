@@ -356,6 +356,10 @@ does not contain the font files.
 
 ## Prepare and reproduce a release
 
+Use `--workers` to process manifest rows and shards in parallel. The same
+option is available for `manifest build`, `rebuild`, and `evaluate`. The
+result order is the same as in a one-worker run.
+
 Run `synth-plot release-prep --out candidate --subset test/id --limit 1`
 to build a local release candidate. Remove the limit for the full
 selection. If you omit the subset, the command uses the full quota table.

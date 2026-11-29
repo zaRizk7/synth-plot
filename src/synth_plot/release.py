@@ -60,7 +60,11 @@ def prepare_release(
             check_capacity(config, selectors=selectors, limit=limit),
         )
         manifest = build_manifest(
-            config, root / "manifest.json", selectors=selectors, limit=limit
+            config,
+            root / "manifest.json",
+            selectors=selectors,
+            limit=limit,
+            workers=workers,
         )
         key = ReleaseKey(
             DATASET_VERSION,
@@ -248,6 +252,7 @@ def rebuild(
     reference: Path | None = None,
     selectors: Sequence[str] = (),
     limit: int | None = None,
+    workers: int = 1,
 ) -> bool:
     """Regenerate manifest rows and record whether they match the rebuild key."""
     key = msgspec.json.decode(key_file.read_bytes(), type=ReleaseKey)
@@ -257,7 +262,9 @@ def rebuild(
     )
     if expected is not None and expected.merkle_root != key.manifest_root:
         raise ValueError("Reference manifest does not match the rebuild key")
-    result = build_manifest(config, output, selectors=selectors, limit=limit)
+    result = build_manifest(
+        config, output, selectors=selectors, limit=limit, workers=workers
+    )
     canonical = key.package_version == version(
         "synth-plot"
     ) and key.config_hash == _config_hash(config)

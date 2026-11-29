@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from itertools import combinations
 from math import factorial
 from typing import TYPE_CHECKING
@@ -12,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 from .fields.masks import mask_iou
-from .model import JSON, Array, Points, Profile, Sample
+from .model import JSON, Array, Points, Sample
 from .sampling.keys import SampleKey
 from .views import (
     Catalogue,
@@ -24,6 +25,7 @@ from .views import (
     view_pair,
     warp_sample,
 )
+from .workers import ordered_spawn
 
 if TYPE_CHECKING:
     from .dataset import Generator
@@ -221,6 +223,14 @@ class _ConditionStats(msgspec.Struct):
     flips: int = 0
     destroyed: int = 0
 
+    def extend(self, other: _ConditionStats) -> None:
+        self.pairs.extend(other.pairs)
+        self.relative.extend(other.relative)
+        self.deltas.extend(other.deltas)
+        self.consistency.extend(other.consistency)
+        self.flips += other.flips
+        self.destroyed += other.destroyed
+
 
 type _Conditions = dict[str, tuple[Step, ...]]
 type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
@@ -263,14 +273,17 @@ def _report_conditions(
 
 
 def _measure_sample(
-    base: Sample,
-    profile: Profile,
+    index: int,
+    *,
+    source: Generator,
     conditions: _Conditions,
     settings: ReportSettings,
     score: Callable[[Sample], float],
     measure_similarity: Callable[[Sample, Sample], float],
-    results: dict[str, _ConditionStats],
-) -> None:
+) -> dict[str, _ConditionStats]:
+    profile = source.profile
+    base = source[index]
+    results = {name: _ConditionStats() for name in conditions}
     initial = score(base)
     visible = sum(np.count_nonzero(item.visible) for item in base.instances)
     for name, steps in conditions.items():
@@ -310,6 +323,7 @@ def _measure_sample(
             stats.consistency.append(
                 mask_iou(base.maps["binary"], restored.maps["binary"])
             )
+    return results
 
 
 def _summarize_conditions(
@@ -429,6 +443,7 @@ def robustness_report(
     interactions: bool = False,
     scenarios: bool = False,
     severity_curves: bool = True,
+    workers: int = 1,
 ) -> dict[str, JSON]:
     """Measure ordered paired views from a fixed evaluation prefix."""
     if count < 1:
@@ -441,16 +456,17 @@ def robustness_report(
         scenarios=scenarios,
     )
     results = {name: _ConditionStats() for name in conditions}
-    for index in range(count):
-        _measure_sample(
-            source[index],
-            source.profile,
-            conditions,
-            settings.report,
-            score,
-            measure_similarity,
-            results,
-        )
+    measure = partial(
+        _measure_sample,
+        source=source,
+        conditions=conditions,
+        settings=settings.report,
+        score=score,
+        measure_similarity=measure_similarity,
+    )
+    for measurements in ordered_spawn(measure, range(count), workers):
+        for name, stats in measurements.items():
+            results[name].extend(stats)
     summaries, means = _summarize_conditions(
         results, conditions, settings.report, seed=source.seed
     )

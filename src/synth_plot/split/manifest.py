@@ -16,6 +16,7 @@ from PIL import Image
 from ..archive_files import byte_sha256
 from ..serialization import pretty_json
 from ..spec import canonical_bytes, make_sample
+from ..workers import ordered_spawn
 from .audit import shortcuts
 from .quotas import get_subset, planned_sources, subset_selection
 from .reference import group_keys
@@ -64,7 +65,8 @@ def _merkle(records: Sequence[ManifestSample]) -> str:
     return leaves[0].hex() if leaves else hashlib.sha256(b"").hexdigest()
 
 
-def _record_sample(source: Generator, index: int) -> ManifestSample:
+def _record_sample(job: tuple[Generator, int]) -> ManifestSample:
+    source, index = job
     if source.subset is None:
         raise ValueError("Manifest samples require a named subset")
     spec = source.spec(index)
@@ -125,14 +127,16 @@ def build_manifest(
     *,
     selectors: Sequence[str] = (),
     limit: int | None = None,
+    workers: int = 1,
 ) -> Manifest:
     """Render, fingerprint, and write a new manifest for selected prefixes."""
-    records = [
-        _record_sample(source, index)
+    jobs = (
+        (source, index)
         for _, source, count in planned_sources(config, selectors, limit)
         for index in range(count)
-    ]
-    result = Manifest(config.seed, tuple(selectors), tuple(records), _merkle(records))
+    )
+    records = tuple(ordered_spawn(_record_sample, jobs, workers))
+    result = Manifest(config.seed, tuple(selectors), records, _merkle(records))
     return _write_manifest(output, result)
 
 
@@ -175,7 +179,7 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         for sample in result.samples:
             if (
                 sample.subset not in sources
-                or _record_sample(sources[sample.subset], sample.index) != sample
+                or _record_sample((sources[sample.subset], sample.index)) != sample
             ):
                 raise ValueError(
                     f"Manifest sample does not match {sample.subset}[{sample.index}]"

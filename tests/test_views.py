@@ -152,3 +152,13 @@ def test_science_matching_and_similarity() -> None:
     assert similarity(clean, degraded) < 0.99
     targets = clean.maps["amodal"]
     assert evaluate_masks(targets, targets[::-1], optimal=True)["mask_iou"] == 1
+
+
+def test_parallel_robustness_matches_serial_report() -> None:
+    pytest.importorskip("skimage")
+    from synth_plot.eval import robustness_report
+
+    source = Generator("paired-workers", space=SplitSpace(sizes=((192, 128),)))
+    assert robustness_report(source, count=2, workers=2) == robustness_report(
+        source, count=2
+    )

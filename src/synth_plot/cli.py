@@ -193,13 +193,20 @@ def rebuild_release(
     limit: Annotated[int | None, typer.Option(min=0)] = None,
     config: ConfigPaths = None,
     settings: Settings = None,
+    workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
     """Rebuild a manifest and compare it with a release key."""
     from .release import rebuild
 
     resolved = load_config(*(config or ()), settings=settings or ())
     canonical = rebuild(
-        resolved, key, out, reference=reference, selectors=subset or (), limit=limit
+        resolved,
+        key,
+        out,
+        reference=reference,
+        selectors=subset or (),
+        limit=limit,
+        workers=workers,
     )
     typer.echo("canonical" if canonical else "non-canonical")
     if not canonical:
@@ -243,6 +250,7 @@ def evaluate(
     full: bool = False,
     interactions: bool = False,
     scenarios: bool = False,
+    workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
     """Measure paired corruption severity on the frozen test ID namespace."""
     from .eval import robustness_report
@@ -254,6 +262,7 @@ def evaluate(
         count=count or (1000 if full else 500),
         interactions=interactions,
         scenarios=scenarios,
+        workers=workers,
     )
     with out.open("xb") as stream:
         stream.write(pretty_json(report))
@@ -284,12 +293,15 @@ def manifest_build(
     limit: Annotated[int | None, typer.Option(min=0)] = None,
     config: ConfigPaths = None,
     settings: Settings = None,
+    workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
     """Write a new manifest for selected evaluation subsets."""
     from .split.manifest import build_manifest
 
     resolved = load_config(*(config or ()), settings=settings or ())
-    result = build_manifest(resolved, output, selectors=subset or (), limit=limit)
+    result = build_manifest(
+        resolved, output, selectors=subset or (), limit=limit, workers=workers
+    )
     typer.echo(result.merkle_root)
 
 
