@@ -1,0 +1,1096 @@
+{
+  "version": 1,
+  "seed": "evaluation-training-reference-v1",
+  "spec_hashes": [
+    "03f8d5d3eeee68162f7ada946979dedf2ee44bd2",
+    "50dc186f56cc0c3fd44d432a32203f60b7990d64",
+    "bcbdb73ab542c6bf84cc0bba49b7646ceaca8f25",
+    "d0e79e9889d5ceb189ae4cbec0dc8ff340365024",
+    "7ba32cf82078b8ecf42e0e5819feb6593c4293da",
+    "8ea979e574ff960b211c4e68f3e5f44f7896f568",
+    "756604734e6254a324862620e8e6cbf8e439b01b",
+    "bcd31a875bfac770d53665cf15ac64e88ccd1d8f",
+    "cf30c08c94aaf74e7531e42246c2a5f006e1e38d",
+    "fe04f046dc3f79f4c27fa0a78e5f075d79ee4f5e",
+    "988b948ec7c7eff1842c879ce16eed6eed0f5960",
+    "8fb2a86e7274982d426d1b138d2774b529ea2b40",
+    "6d791d45a83a2e7a506bb6419ab5d4c2f1ef74fa",
+    "8366ca3e2f7cccc10212b051c5447a2d8f0bf779",
+    "3b9bf74f4ec868e28001a373c81a1130dd29c3c9",
+    "1fcc390dd05f1d7c3f96b1baf0570a89315f97ea",
+    "b7ef743838724cdf8206f966583b01e6446acb4a",
+    "9f12d733c5d499c25c93ecefee6c84c25bcdd8c4",
+    "46c823a27e44acb1949c1828c61036b776027c88",
+    "dcd309ec1dde2db82e012d63f357058b56df9bc4",
+    "4370556ab7e69a982da8eac17390c35207fb5b4a",
+    "03b244b0a803124237ae78dbcf36e1fd4df8e237",
+    "56c1eb7213c2ed4321b3a95f25945f0c2936eebd",
+    "e670679083af4483f902c53638b193d9d026d881",
+    "5b511794ada5822174c7fca0313439f988dc5c3e",
+    "069546b8b957b13a4d133dd9571c45537c6001b3",
+    "deda3b9e5ae069202fef3d08526617e0113d5ddb",
+    "74ea26780c5ce6be99317079a4e57454c010f5dc",
+    "1f04ef7a58c5f83d1329413437418f3171885cc7",
+    "597a9bb64a29f64f1e66f6c633131c8765f2282f",
+    "294532b5c41bdbc9a1e65c30f5f6f05e69ae1188",
+    "87860b53c3f6af8de0951637e681c10b299f0450",
+    "977974385e679102fa4c0140d9dc285e37d1bf42",
+    "1f074ced021e7ea200e262844b2465497f12be7b",
+    "7541f7edf497f366bb444a37bc8e50762d3ac6b0",
+    "c3f86b679f7b673ce90307907f6e5fe88f95e158",
+    "c3afd0f03ef231e757e8f3512c7c3c28f1e66f20",
+    "92cba6b4e0aefdb3210328fb561e347fe9f3215c",
+    "4a2eafebe8af8122ced4d5b802b55d4ae2bf879f",
+    "67fb9f022404607d9ef14d1ae2e8b128b9f5b1e5",
+    "f7e9838d818f18f5498831963d31e3d090efd220",
+    "84bbef6613fdfcef52b100bf25f7659dc2280148",
+    "91ec214339fca929d956f563995166cd5bb45cd9",
+    "c1421752b15ec2e9fdfd5860eecbd0fb282e6421",
+    "dcbd495dac55fa2f6dd6fa2450aee764b5bb70c5",
+    "7546466132a1a17fbb91357ff00fc577251467e7",
+    "f14235a8b4c04c4a469e8ec317c4efc1fad9b0e0",
+    "59b5a0331ffc2d23ac21aecc75a5352307359979",
+    "4e82affc6c1d16d78daed3aae5586b1a12d04e72",
+    "581802f95bac6f09afe99af05b41f7ec283e6717",
+    "69d7c47a48fba01a0e6a5d1a23a8d7a5034aa94a",
+    "d53f01299a6586ff2fe0e3680b383d676586e636",
+    "a9bf363b94485008c3e79163dab36f50bbf49b18",
+    "92a77ed21bfc3ab8c9afe16296b7acd3d15c0bce",
+    "78d22b221f5045af1dad730859b8c2cf523eea76",
+    "3dbaaa4021a736baa9feac7fd760dae9db5c41fc",
+    "9f32f638a3a54f9fd46d69942f0abe0158a9922f",
+    "e93e804198bc9090224068353d8860c116b6d9ef",
+    "6186107dd20fa4f3f0bfd5fd5e747adbfe71ee01",
+    "3af925f2e81eb3edc757fb35927959d0a43c88ec",
+    "9d57b467b541bd02213d641bb99ca7881c319589",
+    "56c42072d33633e5a5ead5ba889b5f1b00654521",
+    "e16d668d394741e15ae73dcd93fbb0213d8bb7f1",
+    "5ddc6922b71079d51b9fff31ab2259e21ea172ae"
+  ],
+  "rows": [
+    {
+      "categories": [
+        "spectral,step",
+        "sum(step,spectral)",
+        "bokeh",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        -0.2883346010230584,
+        7.260731101005461
+      ]
+    },
+    {
+      "categories": [
+        "exponential,linear,peak,sigmoid,spectral,stochastic",
+        "linear,sum(stochastic,exponential),sum(sum(spectral,sigmoid),peak)",
+        "bokeh",
+        "linear",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.6947905663036754,
+        15.264284470335706
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,peak,quadratic",
+        "exponential,peak,product(chaotic,exponential),product(quadratic,peak)",
+        "ggplot2",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.28863219128810125,
+        19.835381069579036
+      ]
+    },
+    {
+      "categories": [
+        "quadratic,sigmoid,stochastic",
+        "product(sigmoid,stochastic),quadratic",
+        "altair",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        -0.2876820724517809,
+        13.190134982107015
+      ]
+    },
+    {
+      "categories": [
+        "quadratic,spectral,stochastic",
+        "sum(sum(spectral,stochastic),quadratic)",
+        "seaborn",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.5739586632948269,
+        11.522159842944033
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,step,stochastic",
+        "chaotic,product(peak,chaotic),sum(step,stochastic)",
+        "base-r",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.0,
+        57.89071261396681
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,sigmoid,spectral",
+        "sum(product(spectral,peak),sum(sigmoid,chaotic))",
+        "seaborn",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.28768207245178085,
+        13.063486833495173
+      ]
+    },
+    {
+      "categories": [
+        "exponential,quadratic",
+        "exponential,sum(exponential,quadratic)",
+        "bokeh",
+        "exponential",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.4058261841185867,
+        8.707843539026097
+      ]
+    },
+    {
+      "categories": [
+        "exponential,linear,stochastic",
+        "exponential,linear,stochastic",
+        "ggplot2",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.4049682136880028,
+        12.376303512543354
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,linear,sigmoid,step",
+        "chaotic,product(product(linear,sigmoid),chaotic),product(step,chaotic),step",
+        "base-r",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.4054651081081644,
+        39.24438778695352
+      ]
+    },
+    {
+      "categories": [
+        "linear,quadratic,spectral",
+        "product(quadratic,linear),spectral",
+        "seaborn",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        -0.2869195867114464,
+        14.054226613766714
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,linear,step",
+        "product(sum(step,chaotic),linear)",
+        "ggplot2",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.5766133643039938,
+        8.849955260194806
+      ]
+    },
+    {
+      "categories": [
+        "spectral,stochastic",
+        "product(spectral,stochastic)",
+        "matlab",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.28697759901651715,
+        7.655752393939618
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,linear,peak,spectral,stochastic",
+        "linear,product(exponential,chaotic),product(spectral,stochastic),sum(exponential,peak)",
+        "bokeh",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        -0.2876820724517809,
+        21.104310260743368
+      ]
+    },
+    {
+      "categories": [
+        "linear,peak",
+        "sum(peak,linear)",
+        "matlab",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        -0.2876820724517809,
+        7.388866028980086
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,quadratic,sigmoid",
+        "chaotic,product(product(sigmoid,sigmoid),peak),quadratic",
+        "matplotlib",
+        "linear",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.6931471805599453,
+        39.55440506737663
+      ]
+    },
+    {
+      "categories": [
+        "linear,peak",
+        "sum(product(linear,linear),peak)",
+        "seaborn",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.28822777505741043,
+        9.201932854507984
+      ]
+    },
+    {
+      "categories": [
+        "sigmoid,spectral,step",
+        "sum(product(spectral,sigmoid),step)",
+        "matplotlib",
+        "linear",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        -0.2883840731826108,
+        10.788705658022359
+      ]
+    },
+    {
+      "categories": [
+        "exponential,linear,sigmoid,spectral,step,stochastic",
+        "stochastic,sum(exponential,step),sum(spectral,sigmoid),sum(sum(linear,sigmoid),spectral)",
+        "base-r",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.0,
+        18.39853568121064
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,linear,sigmoid,spectral,step,stochastic",
+        "product(sum(exponential,step),product(linear,stochastic)),product(sum(sigmoid,chaotic),stochastic),sum(spectral,spectral)",
+        "ggplot2",
+        "exponential",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.2880268405986196,
+        23.12363005212148
+      ]
+    },
+    {
+      "categories": [
+        "exponential,sigmoid,spectral,step",
+        "sigmoid,sum(product(exponential,spectral),sigmoid),sum(step,step)",
+        "base-r",
+        "exponential",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.5744050962062875,
+        16.042367037078822
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,linear,quadratic,sigmoid,step,stochastic",
+        "product(product(linear,chaotic),product(step,quadratic)),product(sigmoid,stochastic),product(step,exponential),sum(product(linear,linear),linear)",
+        "altair",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.0,
+        20.497205079864738
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,linear,peak,quadratic,spectral,step",
+        "product(sum(quadratic,step),peak),product(sum(step,step),product(peak,linear)),spectral,sum(step,chaotic)",
+        "bokeh",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.4054651081081644,
+        28.63119995463519
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,stochastic",
+        "sum(chaotic,stochastic)",
+        "seaborn",
+        "linear",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.4054651081081644,
+        13.188024209188205
+      ]
+    },
+    {
+      "categories": [
+        "linear,peak,quadratic,sigmoid,step",
+        "peak,quadratic,sum(sigmoid,peak),sum(step,linear)",
+        "bokeh",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        -0.2876820724517809,
+        14.675703801083733
+      ]
+    },
+    {
+      "categories": [
+        "sigmoid,spectral",
+        "sigmoid,spectral",
+        "bokeh",
+        "linear",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.5770750093071912,
+        8.510651335909962
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,quadratic,sigmoid,step",
+        "peak,product(chaotic,sigmoid),quadratic,step",
+        "matplotlib",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.4054651081081644,
+        24.140876123268733
+      ]
+    },
+    {
+      "categories": [
+        "peak,quadratic,spectral,stochastic",
+        "quadratic,sum(sum(spectral,stochastic),peak)",
+        "matlab",
+        "linear",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.4054651081081644,
+        14.091124296301336
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,quadratic,step,stochastic",
+        "sum(step,chaotic),sum(sum(quadratic,stochastic),quadratic)",
+        "base-r",
+        "linear",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.691675509948489,
+        21.522236844514314
+      ]
+    },
+    {
+      "categories": [
+        "quadratic,sigmoid,spectral",
+        "product(sigmoid,spectral),product(spectral,quadratic)",
+        "matlab",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.6924305914930935,
+        12.700197514769208
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,linear,sigmoid,stochastic",
+        "stochastic,sum(chaotic,sigmoid),sum(sigmoid,linear)",
+        "base-r",
+        "linear",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.40592990012210933,
+        17.87969187645398
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,quadratic,sigmoid,step",
+        "product(quadratic,quadratic),sum(sum(chaotic,step),exponential),sum(sum(sigmoid,chaotic),chaotic)",
+        "ggplot2",
+        "linear",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.0,
+        25.268306812069827
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,linear,sigmoid,spectral,step",
+        "product(chaotic,spectral),product(exponential,linear),step,sum(product(sigmoid,chaotic),product(exponential,spectral))",
+        "matplotlib",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.28768207245178085,
+        29.53819691033309
+      ]
+    },
+    {
+      "categories": [
+        "exponential,linear,quadratic,step",
+        "sum(product(quadratic,linear),sum(exponential,exponential)),sum(step,exponential)",
+        "base-r",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.0,
+        12.00128183936783
+      ]
+    },
+    {
+      "categories": [
+        "exponential,sigmoid,spectral,step,stochastic",
+        "product(product(exponential,step),product(spectral,sigmoid)),sum(stochastic,exponential)",
+        "ggplot2",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.6931471805599453,
+        13.666926382019312
+      ]
+    },
+    {
+      "categories": [
+        "step",
+        "step",
+        "bokeh",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.2864794264860205,
+        3.8350006041303892
+      ]
+    },
+    {
+      "categories": [
+        "quadratic",
+        "quadratic",
+        "matplotlib",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.0,
+        4.836423834028474
+      ]
+    },
+    {
+      "categories": [
+        "sigmoid,spectral,step,stochastic",
+        "product(spectral,sigmoid),product(stochastic,step),spectral",
+        "ggplot2",
+        "linear",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.2884704051689973,
+        14.497151808174717
+      ]
+    },
+    {
+      "categories": [
+        "exponential,quadratic,spectral",
+        "sum(quadratic,exponential),sum(quadratic,spectral)",
+        "base-r",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        -0.2879658006420798,
+        8.666925830952149
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,peak,sigmoid,spectral,step,stochastic",
+        "exponential,product(product(exponential,spectral),sum(sigmoid,chaotic)),stochastic,sum(product(step,spectral),product(peak,spectral))",
+        "matlab",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.6931471805599453,
+        22.071568061931842
+      ]
+    },
+    {
+      "categories": [
+        "stochastic",
+        "stochastic",
+        "base-r",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        -0.287916346788099,
+        4.713053786426101
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,spectral",
+        "product(spectral,chaotic)",
+        "matlab",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.6931471805599453,
+        13.935114776057535
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,quadratic",
+        "chaotic,sum(quadratic,peak)",
+        "base-r",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.0,
+        40.67473009741725
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,peak,sigmoid,stochastic",
+        "product(peak,exponential),product(product(stochastic,sigmoid),chaotic)",
+        "matplotlib",
+        "linear",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.5763189291266777,
+        16.407773532240768
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,linear,step,stochastic",
+        "exponential,linear,product(product(stochastic,chaotic),step),sum(linear,chaotic)",
+        "seaborn",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.2868752954818408,
+        26.808809221114117
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,peak,sigmoid",
+        "peak,sigmoid,sum(sum(exponential,sigmoid),product(chaotic,sigmoid))",
+        "matlab",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.0,
+        21.21011594552389
+      ]
+    },
+    {
+      "categories": [
+        "step",
+        "step",
+        "matlab",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.0,
+        5.981162401765538
+      ]
+    },
+    {
+      "categories": [
+        "linear,peak,quadratic,sigmoid,stochastic",
+        "product(linear,stochastic),product(stochastic,peak),sum(sum(peak,peak),sum(quadratic,sigmoid))",
+        "matlab",
+        "exponential",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.6938779076658984,
+        20.088737448537792
+      ]
+    },
+    {
+      "categories": [
+        "step",
+        "step",
+        "ggplot2",
+        "linear",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.6916490529389233,
+        4.421927486403012
+      ]
+    },
+    {
+      "categories": [
+        "exponential,peak,quadratic,sigmoid,spectral,stochastic",
+        "product(product(stochastic,sigmoid),spectral),stochastic,sum(product(exponential,exponential),sum(peak,quadratic))",
+        "altair",
+        "linear",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.0,
+        24.481468283126603
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,quadratic",
+        "product(exponential,chaotic),quadratic",
+        "base-r",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.6931471805599453,
+        9.97354206371443
+      ]
+    },
+    {
+      "categories": [
+        "linear,spectral,step",
+        "sum(sum(linear,step),spectral)",
+        "altair",
+        "linear",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.5753641449035618,
+        8.522576899791945
+      ]
+    },
+    {
+      "categories": [
+        "stochastic",
+        "stochastic",
+        "seaborn",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.40623820439715286,
+        6.508941493095565
+      ]
+    },
+    {
+      "categories": [
+        "sigmoid,stochastic",
+        "sum(product(sigmoid,stochastic),stochastic)",
+        "seaborn",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.0,
+        9.25614021963705
+      ]
+    },
+    {
+      "categories": [
+        "peak,spectral,step,stochastic",
+        "product(stochastic,peak),sum(sum(spectral,step),spectral)",
+        "matplotlib",
+        "exponential",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.5746285803246078,
+        13.794564438735833
+      ]
+    },
+    {
+      "categories": [
+        "linear,quadratic,sigmoid,spectral,step",
+        "product(sum(quadratic,sigmoid),sum(linear,spectral)),sigmoid,step",
+        "matlab",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.0,
+        17.145853101447678
+      ]
+    },
+    {
+      "categories": [
+        "exponential,linear,step,stochastic",
+        "product(product(linear,stochastic),step),sum(product(exponential,exponential),linear)",
+        "altair",
+        "log",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.0,
+        16.430348415952263
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,spectral,step,stochastic",
+        "product(stochastic,spectral),sum(chaotic,peak),sum(step,stochastic)",
+        "ggplot2",
+        "log",
+        "log",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.40487286645626674,
+        24.69606757520662
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,sigmoid,spectral,step,stochastic",
+        "product(step,spectral),sum(product(chaotic,sigmoid),sum(spectral,stochastic))",
+        "altair",
+        "exponential",
+        "linear",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        2.0,
+        0.0,
+        31.98370745744478
+      ]
+    },
+    {
+      "categories": [
+        "linear,quadratic",
+        "sum(sum(linear,linear),quadratic)",
+        "altair",
+        "exponential",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        0.28946619424528225,
+        7.688457006805444
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,step",
+        "sum(sum(step,chaotic),step)",
+        "base-r",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        1.0,
+        -0.29008303398931906,
+        7.799832515875113
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,sigmoid,spectral,stochastic",
+        "spectral,sum(product(sigmoid,exponential),product(exponential,chaotic)),sum(sum(chaotic,chaotic),stochastic)",
+        "matlab",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        0.4076701806664783,
+        29.923803680403203
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,exponential,linear,peak,sigmoid,spectral",
+        "product(chaotic,sigmoid),sum(peak,spectral),sum(product(peak,peak),product(linear,exponential))",
+        "seaborn",
+        "log",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        3.0,
+        -0.2869399573898926,
+        25.535791286902167
+      ]
+    },
+    {
+      "categories": [
+        "chaotic,peak,quadratic,sigmoid,step,stochastic",
+        "product(product(chaotic,step),product(chaotic,quadratic)),product(product(quadratic,sigmoid),chaotic),sum(quadratic,sigmoid),sum(sum(sigmoid,chaotic),sum(stochastic,peak))",
+        "seaborn",
+        "linear",
+        "symlog",
+        "standard",
+        "False/False"
+      ],
+      "numbers": [
+        4.0,
+        0.4049497769965279,
+        40.40538781125652
+      ]
+    }
+  ]
+}

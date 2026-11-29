@@ -19,7 +19,13 @@ import msgspec
 from .config import Config, load_config
 from .shards import write_shards
 from .spec import canonical_bytes
-from .split import Manifest, build_manifest, subset_selection, verify_manifest
+from .split import (
+    Manifest,
+    build_manifest,
+    check_capacity,
+    subset_selection,
+    verify_manifest,
+)
 
 DATASET_VERSION = "1.0.0"
 
@@ -62,6 +68,10 @@ def prepare_release(
         prefix=".synth-plot-release-", dir=output.parent
     ) as temporary:
         root = Path(temporary)
+        _write_json(
+            root / "capacity.json",
+            check_capacity(config, selectors=selectors, limit=limit),
+        )
         manifest = build_manifest(
             config, root / "manifest.json", selectors=selectors, limit=limit
         )

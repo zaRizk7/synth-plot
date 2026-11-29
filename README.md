@@ -184,7 +184,9 @@ Run `synth-plot schema` to print the current specification schema.
 Build a frozen evaluation manifest with `synth-plot manifest build OUTPUT.json`.
 Use `--subset validation/id` or `--subset test/ood` to select namespaces.
 Use `--limit 2` to check a two-chart prefix per namespace.
-Use `manifest verify PATH` to check the records and their Merkle root.
+Use `manifest plan` to resolve the quota keys and check group capacity before
+drawing the charts. Use `manifest verify PATH` to check the Merkle root.
+Add `--regenerate` and the original configuration to compare each sample.
 Use `manifest select SOURCE OUTPUT --subset test/id` to write a child manifest.
 
 ### Observation and quality settings
@@ -197,6 +199,9 @@ Use the `log` grid for positive domains and `jittered` for small
 changes to regular spacing. Optional noise and outlier settings change the
 plotted values. The latent values stay in the mathematics targets.
 Use `scene_case` to generate a crossing, overlap, or narrow peak.
+The structure holdouts include date axes, vertical time, sparklines,
+inverted axes, and extreme aspect ratios. The evaluation distance uses
+the closest row of a frozen 64-sample training reference.
 Difficulty records tree size, normalized path length, and the count of
 visible chart elements. Levels use a frozen prefix of training specs.
 

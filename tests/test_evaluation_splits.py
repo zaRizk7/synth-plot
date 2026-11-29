@@ -171,3 +171,55 @@ def test_numeric_draws_assemble_instance_count(
     )
     source = load_config(settings=settings).generator(seed="numeric")
     assert len(source.spec(0).content.curves) == 2
+
+
+def test_structure_partition_reserves_dates_and_vertical_time() -> None:
+    import numpy as np
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.fields=false"))
+    validation = config.generator(split="validation", subset="validation/ood/structure")
+    dated = validation[1]
+    anatomy = dated.metadata["anatomy"]
+    assert isinstance(anatomy, dict)
+    assert dated.coordinates.x.kind == "date"
+    assert anatomy["x_ticks"]
+    test = config.generator(split="test", subset="test/ood/structure/far")
+    vertical = test[1]
+    observations = vertical.instances[0]
+    assert vertical.metadata["presentation"] == "vertical_time"
+    assert np.all(np.diff(observations.observations_data[:, 1]) > 0)
+    np.testing.assert_allclose(
+        vertical.to_image(observations.path_data), observations.path_image, atol=1e-6
+    )
+    sparkline = test[2]
+    native = sparkline.metadata["anatomy"]
+    assert sparkline.metadata["presentation"] == "sparkline"
+    assert isinstance(native, dict) and native["text"] == {}
+    assert sparkline.instances
+
+
+def test_mixed_partition_has_two_and_three_shift_axes() -> None:
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    mixed = config.generator(split="test", subset="test/ood/mixed")
+    axes = [mixed[index].metadata["ood_axes"] for index in range(2)]
+    assert [len(value) for value in axes if isinstance(value, list)] == [3, 2]
+    assert 0 <= float(str(mixed[0].metadata["ood_distance"])) <= 1
+
+
+def test_preflight_and_regeneration_check_selected_records(tmp_path: Path) -> None:
+    from synth_plot.split import build_manifest, check_capacity, verify_manifest
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    selector = ("validation/ood/structure", "test/id")
+    plan = check_capacity(config, selectors=selector, limit=2)
+    for subset in selector:
+        entry = plan[subset]
+        assert isinstance(entry, dict) and entry["samples"] == 2
+    path = tmp_path / "manifest.json"
+    expected = build_manifest(config, path, selectors=selector, limit=2)
+    assert verify_manifest(path, config=config) == expected
+    other = load_config(
+        settings=("space.sizes=[[192,128]]", "profile.targets=['points']")
+    )
+    with pytest.raises(ValueError, match="Manifest sample does not match"):
+        verify_manifest(path, config=other)

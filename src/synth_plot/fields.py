@@ -232,11 +232,13 @@ def path_segments(path: Points) -> tuple[Points, Points]:
     return path[:-1][valid], path[1:][valid]
 
 
-def path_relationships(paths: list[Points], masks: np.ndarray) -> list[JSON]:
+def path_relationships(
+    paths: list[Points], masks: np.ndarray, *, vertical: bool = False
+) -> list[JSON]:
     """Describe overlap, crossings, and touches between series in image space."""
     segments = []
     for path in paths:
-        first, last = path_segments(path)
+        first, last = path_segments(path[:, ::-1] if vertical else path)
         if len(first) and first[0, 0] > last[-1, 0]:
             first, last = last[::-1], first[::-1]
         segments.append((first, last))
@@ -292,6 +294,11 @@ def path_relationships(paths: list[Points], masks: np.ndarray) -> list[JSON]:
             i += int(advance_a)
             j += int(advance_b)
         for kind, locations in (("crosses", crossings), ("touches", touches)):
+            if vertical:
+                locations = [
+                    point[::-1] if isinstance(point, list) else point
+                    for point in locations
+                ]
             if locations:
                 relations.append(
                     {
@@ -458,6 +465,7 @@ def derive_targets(
         return [], {}, metadata
     height, width = render.image.shape[:2]
     paths = "paths" in dependencies
+    vertical = spec.content.presentation == "vertical_time"
     transmittance = front
     visible_ink = (
         np.empty_like(ink)
@@ -497,7 +505,9 @@ def derive_targets(
             weight = np.where(clipped, 0, transmittance[row, col])
             attributes = _attributes(
                 curve,
-                render.observations[index],
+                render.observations[index][:, ::-1]
+                if vertical
+                else render.observations[index],
                 "mathematics" in requested,
                 render.strokes[index],
             )
@@ -558,7 +568,16 @@ def derive_targets(
     if "mathematics" in requested:
         paint = spec.appearance
         _, x_quantity, x_unit, y_quantity, y_unit = paint.labels
-        metadata["relationships"] = path_relationships(render.vertices, ink)
+        if vertical:
+            x_quantity, y_quantity, x_unit, y_unit = (
+                y_quantity,
+                x_quantity,
+                y_unit,
+                x_unit,
+            )
+        metadata["relationships"] = path_relationships(
+            render.vertices, ink, vertical=vertical
+        )
         metadata["quantities"] = {
             "x": {"name": x_quantity, "unit": x_unit},
             "y": {"name": y_quantity, "unit": y_unit},
@@ -571,7 +590,10 @@ def derive_targets(
             {"source": "axes", "target": label, "kind": "has_label"}
             for label in ("title", "x_label", "y_label")
         )
-        if paint.legend_location is not None:
+        if (
+            paint.legend_location is not None
+            and spec.content.presentation != "sparkline"
+        ):
             graph.extend(
                 {
                     "source": f"legend:{place}",
@@ -582,7 +604,7 @@ def derive_targets(
                     paint.legend_order or tuple(item.id for item in instances), 1
                 )
             )
-        if paint.annotation is not None:
+        if paint.annotation is not None and spec.content.presentation != "sparkline":
             graph.append({"source": "axes", "target": "annotation", "kind": "contains"})
         metadata["scene_graph"] = graph
     if requested.intersection(_DENSE):

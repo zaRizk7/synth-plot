@@ -1,0 +1,28 @@
+"""Build the fixed training feature prefix for evaluation distances."""
+
+import sys
+from pathlib import Path
+
+import msgspec
+
+from synth_plot.config import load_config
+from synth_plot.split import TrainingReference, reference_row
+
+
+def main(output: Path) -> None:
+    seed = "evaluation-training-reference-v1"
+    source = load_config(settings=(f"seed={seed}",)).generator(subset="train/id")
+    specs = [source.spec(index) for index in range(64)]
+    reference = TrainingReference(
+        1,
+        seed,
+        tuple(spec.sample_id for spec in specs),
+        tuple(reference_row(spec) for spec in specs),
+    )
+    output.write_bytes(
+        msgspec.json.format(msgspec.json.encode(reference), indent=2) + b"\n"
+    )
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

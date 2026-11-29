@@ -18,8 +18,19 @@ near = {styles = ["plotly"]}
 far = {styles = ["dark"]}
 
 [variant.structure]
-near = {reverse_x = true}
-far = {reverse_x = true, reverse_y = true, instances = [6, 8]}
+near = {}
+far = {}
+near_cases = [
+    {reverse_x = true},
+    {x_scales = [{kind = "date"}], observation_domain = [19723.0, 19754.0], clip_rate = 0.0},
+    {x_scales = [{kind = "power"}], y_scales = [{kind = "symlog"}]},
+]
+far_cases = [
+    {reverse_x = true, reverse_y = true, instances = [6, 8]},
+    {presentation = "vertical_time"},
+    {presentation = "sparkline", sizes = [[512, 112]]},
+    {sizes = [[768, 128], [128, 768]]},
+]
 
 [variant.composition]
 near = {operators = ["compose"], depth = [1, 2]}

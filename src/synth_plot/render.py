@@ -16,7 +16,7 @@ import numpy as np
 
 from .defaults import resource
 from .effects import photometric
-from .model import JSON, Coordinates, Points
+from .model import JSON, AxisScale, Coordinates, Points
 from .sampling import Curve, Scene
 from .spec import Effects, SampleSpec
 
@@ -164,11 +164,13 @@ def _native_points(data: Points, transform: Transform, height: int) -> Points:
     return points
 
 
-def _coordinates(scene: Scene, ax: Axes, height: int) -> Coordinates:
+def _coordinates(
+    x_scale: AxisScale, y_scale: AxisScale, ax: Axes, height: int
+) -> Coordinates:
     display = ax.transData.get_affine().get_matrix()
     return Coordinates(
-        scene.x_scale,
-        scene.y_scale,
+        x_scale,
+        y_scale,
         (float(display[0, 0]), -float(display[1, 1])),
         (float(display[0, 2]), float(height - display[1, 2])),
         (
@@ -211,7 +213,7 @@ def _anatomy(
         "text": {
             name: {"text": artist.get_text(), "box": _box(artist, renderer, height)}
             for name, artist in labels.items()
-            if artist.get_text()
+            if ax.axison and artist.get_text()
         },
         "x_limits": [float(value) for value in ax.get_xlim()],
         "y_limits": [float(value) for value in ax.get_ylim()],
@@ -223,7 +225,8 @@ def _anatomy(
         anatomy[f"{key}_ticks"] = [
             _tick(tick.label1, tick.get_loc(), renderer, height)
             for tick in axis.get_major_ticks()
-            if lower <= tick.get_loc() <= upper
+            if ax.axison
+            and lower <= tick.get_loc() <= upper
             and tick.label1.get_text()
             and tick.label1.get_visible()
         ]
@@ -254,6 +257,11 @@ def _render(
 ) -> RenderResult:
     width, height = scene.size
     paint = spec.appearance
+    vertical = spec.content.presentation == "vertical_time"
+    sparkline = spec.content.presentation == "sparkline"
+    x_scale, y_scale = (
+        (scene.y_scale, scene.x_scale) if vertical else (scene.x_scale, scene.y_scale)
+    )
     default_order = tuple(range(len(scene.curves)))
     orderings = []
     for order in (paint.draw_order, paint.legend_order):
@@ -274,9 +282,11 @@ def _render(
     )
     canvas = FigureCanvasAgg(figure)
     ax = figure.add_axes(paint.axes, facecolor=paint.panel)
-    for name, scale in (("x", scene.x_scale), ("y", scene.y_scale)):
+    for name, scale in (("x", x_scale), ("y", y_scale)):
         setter = getattr(ax, f"set_{name}scale")
-        if scale.kind in ("linear", "log"):
+        if scale.kind == "date":
+            getattr(ax, f"{name}axis_date")()
+        elif scale.kind in ("linear", "log"):
             setter(scale.kind)
         elif scale.kind == "symlog":
             setter("symlog", linthresh=scale.linthresh)
@@ -292,6 +302,8 @@ def _render(
         }
     )
     title, x_quantity, x_unit, y_quantity, y_unit = paint.labels
+    if vertical:
+        x_quantity, y_quantity, x_unit, y_unit = y_quantity, x_quantity, y_unit, x_unit
     x_label = x_quantity if x_unit == "1" else f"{x_quantity} ({x_unit})"
     y_label = y_quantity if y_unit == "1" else f"{y_quantity} ({y_unit})"
     for label in (ax.set_title(title), ax.set_xlabel(x_label), ax.set_ylabel(y_label)):
@@ -313,6 +325,8 @@ def _render(
             color=paint.grid_color,
             linestyle=paint.grid_style,
         )
+    if sparkline:
+        ax.set_axis_off()
     ax.set_axisbelow(True)
     lines: list[Line2D] = []
     original: list[Points] = []
@@ -320,8 +334,8 @@ def _render(
     distractors: list[tuple[str, int, Collection]] = []
     for i, (curve, stroke) in enumerate(zip(scene.curves, paint.strokes, strict=True)):
         data, path = _line_data(curve)
-        original.append(data)
-        vertices.append(path)
+        original.append(data[:, ::-1] if vertical else data)
+        vertices.append(path[:, ::-1] if vertical else path)
         if curve.band or curve.errorbar:
             lower = np.full(len(path), curve.uncertainty)
             upper = np.full(len(path), curve.uncertainty_upper or curve.uncertainty)
@@ -334,7 +348,8 @@ def _render(
                 else:
                     upper = np.minimum(upper, paint.log_uncertainty_limit * path[:, 1])
             if curve.band:
-                band = ax.fill_between(
+                fill_band = ax.fill_betweenx if vertical else ax.fill_between
+                band = fill_band(
                     path[:, 0],
                     path[:, 1] - lower,
                     path[:, 1] + upper,
@@ -365,9 +380,10 @@ def _render(
                 errors = np.vstack((low_error, high_error))[:, curve.observed]
                 observed_x, observed_y = data[curve.observed].T
                 bars = ax.errorbar(
-                    observed_x,
-                    observed_y,
-                    yerr=errors,
+                    observed_y if vertical else observed_x,
+                    observed_x if vertical else observed_y,
+                    xerr=errors if vertical else None,
+                    yerr=None if vertical else errors,
                     fmt="none",
                     color=stroke.color,
                     alpha=paint.errorbar_alpha,
@@ -380,7 +396,7 @@ def _render(
                     ("error_bar", i + 1, artist) for artist in bars.lines[2]
                 )
         (line,) = ax.plot(
-            *path.T,
+            *vertices[-1].T,
             color=stroke.color,
             linestyle=stroke.style,
             marker=stroke.marker,
@@ -396,8 +412,8 @@ def _render(
     # A function scale has no domain-aware autoscaling. The inverse of exp
     # requires positive input even when Matplotlib adds a margin.
     for name, scale, limits in (
-        ("x", scene.x_scale, ax.dataLim.intervalx),
-        ("y", scene.y_scale, ax.dataLim.intervaly),
+        ("x", x_scale, ax.dataLim.intervalx),
+        ("y", y_scale, ax.dataLim.intervaly),
     ):
         if scale.kind == "logit":
             low, high = scale.forward(np.asarray(limits))
@@ -412,14 +428,15 @@ def _render(
             )
             getattr(ax, f"set_{name}lim")(*bounds)
     if paint.x_limits is not None:
-        ax.set_xlim(*paint.x_limits)
+        limit_time = ax.set_ylim if vertical else ax.set_xlim
+        limit_time(*paint.x_limits)
     if spec.content.reverse_x:
         ax.invert_xaxis()
     if spec.content.reverse_y:
         ax.invert_yaxis()
     legend = None
     occluders: list[Artist] = []
-    if paint.legend_location is not None:
+    if paint.legend_location is not None and not sparkline:
         legend = ax.legend(
             handles=[lines[index] for index in legend_indices],
             loc=paint.legend_location,
@@ -449,7 +466,7 @@ def _render(
         ax.add_patch(rect)
         occluders.append(rect)
     annotation = None
-    if paint.annotation is not None:
+    if paint.annotation is not None and not sparkline:
         annotation = ax.text(
             *paint.annotation_position,
             paint.annotation,
@@ -462,7 +479,7 @@ def _render(
         occluders.append(annotation)
     _draw_fitted(canvas, ax, width, height)
     image = _chart_image(canvas, spec.effects)
-    coordinates = _coordinates(scene, ax, height)
+    coordinates = _coordinates(x_scale, y_scale, ax, height)
     metadata: dict[str, JSON] = {
         "style": scene.style,
         "dpi": dpi,

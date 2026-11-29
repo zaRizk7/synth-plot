@@ -254,6 +254,24 @@ def evaluate(
         json.dump(report, stream, indent=2, allow_nan=False)
 
 
+@manifest_app.command(name="plan")
+def manifest_plan(
+    subset: Annotated[list[str] | None, typer.Option()] = None,
+    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Check that the evaluation spec namespaces can meet their quotas."""
+    from .split import check_capacity
+
+    resolved = load_config(*(config or ()), settings=settings or ())
+    typer.echo(
+        json.dumps(
+            check_capacity(resolved, selectors=subset or (), limit=limit), indent=2
+        )
+    )
+
+
 @manifest_app.command(name="build")
 def manifest_build(
     output: Path,
@@ -271,11 +289,19 @@ def manifest_build(
 
 
 @manifest_app.command(name="verify")
-def manifest_verify(path: Path) -> None:
-    """Verify manifest records and the Merkle root."""
+def manifest_verify(
+    path: Path,
+    regenerate: bool = False,
+    config: ConfigPaths = None,
+    settings: Settings = None,
+) -> None:
+    """Verify the records and optionally reproduce each sample."""
     from .split import verify_manifest
 
-    typer.echo(verify_manifest(path).merkle_root)
+    resolved = (
+        load_config(*(config or ()), settings=settings or ()) if regenerate else None
+    )
+    typer.echo(verify_manifest(path, config=resolved).merkle_root)
 
 
 @manifest_app.command(name="select")

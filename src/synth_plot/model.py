@@ -48,7 +48,7 @@ STYLES = (
 @dataclass(frozen=True)
 class AxisScale:
     kind: Literal[
-        "linear", "log", "exponential", "symlog", "custom", "logit", "power"
+        "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
     ] = "linear"
     knots: tuple[tuple[float, float], ...] = ()
     # A signed logarithm above this linear threshold, with base 10.
@@ -64,6 +64,7 @@ class AxisScale:
             "custom",
             "logit",
             "power",
+            "date",
         ):
             raise ValueError("Unknown scale")
         if not np.isfinite(self.linthresh) or self.linthresh <= 0:
@@ -376,6 +377,9 @@ class Observation:
 SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
 
 
+Presentation = Literal["standard", "sparkline", "vertical_time"]
+
+
 @dataclass(frozen=True)
 class SplitSpace:
     instances: tuple[int, int] = generation_default(
@@ -435,6 +439,9 @@ class SplitSpace:
     node_budget: int = generation_default("space", "node_budget", int)
     scene_case: SceneCase = cast(
         SceneCase, generation_default("space", "scene_case", str)
+    )
+    presentation: Presentation = cast(
+        Presentation, generation_default("space", "presentation", str)
     )
     quality: tuple[QualityTier, ...] = generation_default(
         "space", "quality", tuple[QualityTier, ...]

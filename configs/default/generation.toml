@@ -31,6 +31,7 @@ reverse_x = false
 reverse_y = false
 node_budget = 511
 scene_case = "random"
+presentation = "standard"
 observation_domain = [0.1, 1.0]
 quality = [
     {name = "low", weight = 30, long_side = [224, 480], dpi = [50, 80], jpeg = [20, 60], blur = [0.12, 0.7], noise = [0.8, 2.5]},

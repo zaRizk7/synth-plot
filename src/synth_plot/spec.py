@@ -11,13 +11,21 @@ import msgspec
 import numpy as np
 
 from .defaults import GENERATION_DEFAULTS
-from .model import JSON, AxisScale, LegendLocation, Profile, Sample, SplitSpace
+from .model import (
+    JSON,
+    AxisScale,
+    LegendLocation,
+    Presentation,
+    Profile,
+    Sample,
+    SplitSpace,
+)
 from .sampling import Curve, Expression, SampleKey, build_scene, digest, sample_scene
 
 if TYPE_CHECKING:
     from .config import Config
 
-SPEC_SCHEMA_VERSION: Literal["0.5"] = "0.5"
+SPEC_SCHEMA_VERSION: Literal["0.6"] = "0.6"
 SEMANTICS_VERSION = "0.3"
 ARCHIVE_SCHEMA = 1
 _SUPPORTED_VERSIONS = {
@@ -25,6 +33,7 @@ _SUPPORTED_VERSIONS = {
     "0.2": "0.2",
     "0.3": "0.3",
     "0.4": "0.3",
+    "0.5": "0.3",
     SPEC_SCHEMA_VERSION: SEMANTICS_VERSION,
 }
 
@@ -91,6 +100,7 @@ class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     scene_case: str = "random"
     rejections: tuple[tuple[str, int], ...] = ()
     draw_trace: tuple[tuple[str, str], ...] = ()
+    presentation: Presentation = "standard"
 
 
 class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -155,7 +165,9 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     effects: Effects
     sample_step: float
     chart_type: Literal["line"] = "line"
-    schema_version: Literal["0.1", "0.2", "0.3", "0.4", "0.5"] = SPEC_SCHEMA_VERSION
+    schema_version: Literal["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"] = (
+        SPEC_SCHEMA_VERSION
+    )
     semantics_version: str = SEMANTICS_VERSION
 
     def encode(self) -> bytes:
@@ -164,9 +176,11 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             return canonical_bytes(self)
         legacy = msgspec.to_builtins(self)
         content = legacy["content"]
-        del legacy["appearance"]["draw_order"]
-        del legacy["appearance"]["legend_order"]
-        if self.schema_version != "0.4":
+        del content["presentation"]
+        if self.schema_version != "0.5":
+            del legacy["appearance"]["draw_order"]
+            del legacy["appearance"]["legend_order"]
+        if self.schema_version not in ("0.4", "0.5"):
             del content["draw_trace"]
         if self.schema_version in ("0.1", "0.2"):
             for field in ("quality", "scene_case", "rejections"):
@@ -240,6 +254,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         space.scene_case,
         scene.rejections,
         scene.draw_trace,
+        space.presentation,
     )
     drawing = space.drawing
     quality = scene.quality
@@ -293,6 +308,9 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
                 antialias=bool(key.rng(*path, "antialias").choice(space.antialias)),
             )
         )
+    labels = drawing.labels[int(key.rng("labels").integers(len(drawing.labels)))]
+    if scene.x_scale.kind == "date":
+        labels = (labels[0], "Date", "1", labels[3], labels[4])
     appearance = Appearance(
         style=scene.style,
         dpi=dpi,
@@ -306,7 +324,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
             float(key.rng("layout", "font-size").uniform(*drawing.font_size)),
             min(scene.size) / 16,
         ),
-        labels=drawing.labels[int(key.rng("labels").integers(len(drawing.labels)))],
+        labels=labels,
         grid_axis=theme.grid_axis
         if key.rng("grid").random() < drawing.grid_rate
         else "none",
@@ -453,19 +471,26 @@ def make_sample(spec: SampleSpec, *, profile: Profile | None = None) -> Sample:
     if spec.semantics_version >= "0.3":
         metadata["difficulty"] = difficulty(spec)
         metadata["quality"] = content.quality
+        if spec.schema_version == SPEC_SCHEMA_VERSION:
+            metadata["presentation"] = content.presentation
         metadata["scene_case"] = content.scene_case
         metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
         metadata["rejections"] = dict(content.rejections)
         if content.draw_trace:
             metadata["draw_trace"] = dict(content.draw_trace)
         if spec.subset is not None and "/" in spec.subset:
-            from .split import get_subset
+            from .split import get_subset, training_distance
 
             reservation = get_subset(spec.split, spec.subset)
+            if spec.schema_version == SPEC_SCHEMA_VERSION:
+                reservation = reservation.for_index(spec.index)
             metadata.update(reservation.metadata())
-            metadata["ood_distance"] = float(len(reservation.axes)) * (
-                2 if reservation.severity == "far" else 1
-            )
+            if spec.schema_version == SPEC_SCHEMA_VERSION:
+                metadata["ood_distance"] = training_distance(spec)
+            else:
+                metadata["ood_distance"] = float(len(reservation.axes)) * (
+                    2 if reservation.severity == "far" else 1
+                )
             annotations: list[JSON] = list(sorted(requested))
             trace: dict[str, JSON] = {
                 "content": [curve.expression.name for curve in content.curves],

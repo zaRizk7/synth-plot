@@ -51,11 +51,10 @@ class Config:
         """Build a generator for a split in the resolved configuration."""
         space = self.space_for(split)
         if subset is not None:
-            from .split import get_subset, subset_space
+            from .split import get_subset
 
             reservation = get_subset(split, subset)
             subset = reservation.name
-            space = subset_space(space, reservation)
         return Generator(
             self.seed if seed is None else seed, split, space, self.profile, subset
         )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, overload
 
@@ -36,29 +37,46 @@ class Generator:
             raise ValueError("Use a string seed and a nonempty split name")
         validate_rules(self.space)
 
+    @cached_property
+    def _reserved_space(self) -> SplitSpace:
+        if self.subset is None:
+            return self.space
+        from .split import get_subset, subset_space
+
+        return subset_space(self.space, get_subset(self.split, self.subset))
+
+    def _space(self, index: int) -> SplitSpace:
+        if self.subset is not None and self.subset.endswith(
+            ("/mixed", "/structure", "/structure/near", "/structure/far")
+        ):
+            from .split import get_subset, subset_space
+
+            return subset_space(self.space, get_subset(self.split, self.subset), index)
+        return self._reserved_space
+
     def scene(self, index: int) -> Scene:
-        return sample_scene(
-            SampleKey(self.seed, self.split, index, self.subset), self.space
-        )
+        key = SampleKey(self.seed, self.split, index, self.subset)
+        return sample_scene(key, self._space(index))
 
     def spec(self, index: int, *, subset: str | None = None) -> SampleSpec:
         """Resolve one sample without drawing it."""
         active = self.subset if subset is None else subset
         key = SampleKey(self.seed, self.split, index, active)
+        space = self._space(index)
         if self.subset is not None and "/complexity" in self.subset:
             from .complexity import difficulty
 
             level = 4 if self.split == "validation" else 5
-            for attempt in range(self.space.attempts):
+            for attempt in range(space.attempts):
                 spec = resolve(
-                    SampleKey(self.seed, self.split, index, active, attempt), self.space
+                    SampleKey(self.seed, self.split, index, active, attempt), space
                 )
                 if difficulty(spec)["level"] == level:
                     return spec
             raise ValueError(
                 f"Could not reserve complexity level {level} for {active}[{index}]"
             )
-        return resolve(key, self.space)
+        return resolve(key, space)
 
     def __getitem__(self, index: int) -> Sample:
         return make_sample(self.spec(index), profile=self.profile)
