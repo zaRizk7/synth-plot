@@ -8,7 +8,6 @@ import numpy as np
 from ..model import DEFAULT_SPACE, AxisScale, QualityTier, SplitSpace
 from .curves import Curve as Curve
 from .curves import sample_curve
-from .expressions import PARAMETERS as PARAMETERS
 from .expressions import Expression as Expression
 from .keys import SampleKey as SampleKey
 from .keys import digest as digest

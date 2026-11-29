@@ -7,7 +7,7 @@ from pathlib import Path
 import msgspec
 
 from .dataset import Generator
-from .defaults import GENERATION_DEFAULTS
+from .defaults import GENERATION_DEFAULTS, GENERATION_FILE
 from .model import (
     AxisScale,
     Choice,
@@ -17,6 +17,7 @@ from .model import (
     Observation,
     Profile,
     QualityTier,
+    SamplingDistributions,
     SplitSpace,
     space_settings,
 )
@@ -156,6 +157,19 @@ def decode_space(table: Table, path: str) -> SplitSpace:
         values[key] = decode_record(
             settings_type, GENERATION_DEFAULTS["space"][key] | options, f"{path}.{key}"
         )
+    if "distributions" in values:
+        options = values["distributions"]
+        if not isinstance(options, dict):
+            raise ValueError(f"{path}.distributions must be a table")
+        values["distributions"] = decode_record(
+            SamplingDistributions,
+            merge_tables(
+                GENERATION_DEFAULTS["space"]["distributions"],
+                options,
+                f"{path}.distributions",
+            ),
+            f"{path}.distributions",
+        )
     return decode_record(SplitSpace, values, path)
 
 
@@ -237,6 +251,14 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         seed,
         quotas,
     )
+
+
+def write_starter(path: Path) -> None:
+    """Write an editable overlay from the same TOML that supplies loader defaults."""
+    if path.suffix.lower() != ".toml":
+        raise ValueError("The starter config path must end in .toml")
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(GENERATION_FILE.read_text(encoding="utf-8"))
 
 
 def generator_from_json(path: str | Path, *, seed: str, split: str) -> Generator:

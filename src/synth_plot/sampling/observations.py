@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.random import Generator as Random
 
-from ..model import AxisScale, Points, SplitSpace
+from ..model import AxisScale, Points, SamplingDistributions, SplitSpace
 from .expressions import Expression
 from .keys import SampleKey
 
@@ -20,18 +20,25 @@ class SampleRejection(ValueError):
 
 
 def _observations(
-    rng: Random, count: int, sampling: str, expression: Expression
+    rng: Random,
+    count: int,
+    sampling: str,
+    expression: Expression,
+    distributions: SamplingDistributions,
 ) -> Points:
     if sampling == "jittered":
-        interior = (np.arange(1, count - 1) + rng.uniform(-0.45, 0.45, count - 2)) / (
-            count - 1
-        )
+        interior = (
+            np.arange(1, count - 1) + rng.uniform(*distributions.jitter, count - 2)
+        ) / (count - 1)
     elif sampling == "irregular":
         interior = rng.uniform(0, 1, count - 2)
     elif sampling == "clustered":
-        centers = rng.uniform(0.1, 0.9, 3)
+        centers = rng.uniform(
+            *distributions.cluster_centers, distributions.cluster_count
+        )
         interior = np.clip(
-            rng.choice(centers, count - 2) + rng.normal(0, 0.06, count - 2),
+            rng.choice(centers, count - 2)
+            + rng.normal(0, distributions.cluster_std, count - 2),
             1e-6,
             1 - 1e-6,
         )
@@ -41,7 +48,9 @@ def _observations(
         )
     elif sampling == "adaptive":
         grid = np.linspace(0, 1, 1025)
-        weights = 0.08 + np.abs(np.diff(expression.evaluate(grid)))
+        weights = distributions.adaptive_baseline + np.abs(
+            np.diff(expression.evaluate(grid))
+        )
         cumulative = np.concatenate(([0.0], np.cumsum(weights)))
         return np.interp(np.linspace(0, cumulative[-1], count), cumulative, grid)
     else:
@@ -71,7 +80,9 @@ def choose_grid(
             ),
         )
     )
-    u = _observations(key.rng(*path, "grid"), length, mode, expression)
+    u = _observations(
+        key.rng(*path, "grid"), length, mode, expression, space.distributions
+    )
     if case == "aliased_peak":
         u = np.linspace(0, 1, length + length % 2)
         length = len(u)
@@ -109,8 +120,13 @@ def observation_effects(
     observed[[0, -1]] = True
     gap = None
     if key.rng(*path, "has-gap").random() < space.missing_rate:
-        start = float(key.rng(*path, "gap-start").uniform(0.24, 0.65))
-        gap = (start, start + float(key.rng(*path, "gap-length").uniform(0.04, 0.15)))
+        distributions = space.distributions
+        start = float(key.rng(*path, "gap-start").uniform(*distributions.gap_start))
+        gap = (
+            start,
+            start
+            + float(key.rng(*path, "gap-length").uniform(*distributions.gap_length)),
+        )
         observed &= (u < gap[0]) | (u > gap[1])
         breaks |= (u[:-1] < gap[1]) & (u[1:] > gap[0])
     noise = None

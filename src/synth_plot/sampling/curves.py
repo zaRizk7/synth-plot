@@ -87,8 +87,9 @@ def sample_curve(
         raise SampleRejection("node budget")
     x, mode = choose_grid(key, path, space, selectors, expression, source, grid)
     low, high = space.observation_domain
-    amplitude = float(key.rng(*path, "amplitude").uniform(0.35, 1.35))
-    offset = float(key.rng(*path, "offset").normal(0, 0.42))
+    distributions = space.distributions
+    amplitude = float(key.rng(*path, "amplitude").uniform(*distributions.amplitude))
+    offset = float(key.rng(*path, "offset").normal(*distributions.offset))
     if source is not None:
         expression, amplitude, offset = (
             source.expression,
@@ -130,7 +131,9 @@ def sample_curve(
         np.abs(response) / response_scale,
     )
     opts = space.observation
-    uncertainty = float(key.rng(*path, "uncertainty").uniform(0.015, 0.09))
+    uncertainty = float(
+        key.rng(*path, "uncertainty").uniform(*distributions.uncertainty)
+    )
     return Curve(
         expression,
         mode,

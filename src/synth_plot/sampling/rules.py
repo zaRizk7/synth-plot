@@ -9,8 +9,7 @@ import msgspec
 import numpy as np
 
 from ..draws import draw_value, ordered_draws
-from ..model import Holdout, SplitSpace
-from .expressions import PARAMETERS
+from ..model import EXPRESSION_PARAMETERS, Holdout, SplitSpace
 from .keys import SampleKey, digest
 
 if TYPE_CHECKING:
@@ -70,7 +69,7 @@ def validate_rules(space: SplitSpace) -> None:
     for rule in (*space.require, *space.exclude):
         for family, index, low, high in rule.parameters:
             if not (
-                0 <= index < len(PARAMETERS.get(family, ()))
+                0 <= index < len(EXPRESSION_PARAMETERS.get(family, ()))
                 and np.isfinite(low)
                 and np.isfinite(high)
                 and low <= high

@@ -5,25 +5,8 @@ from __future__ import annotations
 import msgspec
 import numpy as np
 
-from ..model import JSON, Points, SplitSpace
+from ..model import EXPRESSION_PARAMETERS, JSON, Points, SplitSpace
 from .keys import SampleKey
-
-# Ordered parameter names and uniform bounds for the expression schema.
-PARAMETERS = {
-    "linear": (("slope_factor", 0.5, 1.6),),
-    "quadratic": (("amplitude", 0.5, 1.6), ("center", 0.2, 0.8)),
-    "exponential": (("rate", 0.7, 3.5),),
-    "sigmoid": (("slope_factor", 0.7, 3.5), ("center", 0.2, 0.8)),
-    "spectral": (("frequency", 0.7, 3.5), ("phase", 0, 2 * np.pi)),
-    "step": (("threshold", 0.2, 0.8),),
-    "peak": (("width_factor", 0.7, 3.5), ("center", 0.2, 0.8)),
-    "stochastic": tuple((f"phase_{index}", 0, 2 * np.pi) for index in range(1, 9)),
-    "chaotic": (("rate", 3.85, 3.99), ("initial_state", 0.2, 0.8)),
-    "damped": (("frequency", 1.0, 5.0), ("decay", 0.3, 3.0)),
-    "sawtooth": (("frequency", 1.0, 4.0),),
-    "reciprocal": (("pole", 1.05, 1.5),),
-    "growth": (("rate", 0.5, 3.5), ("midpoint", 0.2, 0.8)),
-}
 
 
 class Expression(msgspec.Struct, frozen=True):
@@ -52,7 +35,7 @@ class Expression(msgspec.Struct, frozen=True):
         return {
             "name": self.name,
             "parameters": list(self.parameters),
-            "parameter_names": [name for name, _, _ in PARAMETERS.get(self.name, ())],
+            "parameter_names": list(EXPRESSION_PARAMETERS.get(self.name, ())),
             "children": [child.metadata() for child in self.children],
         }
 
@@ -198,7 +181,11 @@ def sample_expression(
     return Expression(
         name,
         tuple(
-            float(key.rng(*path, parameter).uniform(low, high))
-            for parameter, low, high in PARAMETERS[name]
+            float(
+                key.rng(*path, parameter).uniform(
+                    *space.distributions.parameters[name][parameter]
+                )
+            )
+            for parameter in EXPRESSION_PARAMETERS[name]
         ),
     )

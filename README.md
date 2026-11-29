@@ -113,14 +113,16 @@ Later files override earlier values. Tables merge and arrays are
 replaced as a unit. Set `replace = true` in a table to discard earlier
 overrides for that table. Unspecified settings use the packaged defaults.
 
-Keep project settings in your workspace. Create the output directory before
-you export a config. The export command refuses to overwrite a file.
+Keep project settings in your workspace. Create the directory for the starter
+file. The `config init` command writes a TOML file with instructions next to
+the default values. Edit the file, validate it, and pass it to generation.
+Both `config init` and `config export` refuse to overwrite a file.
 
 ```sh
 mkdir -p /path/to/workspace/configs
-synth-plot config export /path/to/workspace/configs/project.json
-synth-plot config validate --config /path/to/workspace/configs/project.json
-synth-plot generate /path/to/workspace/data --seed trial --count 1 --config /path/to/workspace/configs/project.json
+synth-plot config init /path/to/workspace/configs/project.toml
+synth-plot config validate --config /path/to/workspace/configs/project.toml
+synth-plot generate /path/to/workspace/data --seed trial --count 1 --config /path/to/workspace/configs/project.toml
 ```
 
 In Python, use `load_config(path)` from `synth_plot.config`. Pass more paths
@@ -152,6 +154,16 @@ Use `config export OUTPUT.json` to save it and `config validate` to verify it.
 Add `--set space.drawing.dpi=72` after the file overlays to set a value for one
 command. Use `[space.drawing]` for layout and stroke settings. Stroke widths
 use points. Set `space.observation_domain` to the two endpoints in data units.
+
+Use `space.distributions.parameters.<family>.<parameter>` to set the uniform
+bounds for an expression parameter. Supply two finite numbers in increasing
+order, or use equal bounds to fix a value. For example, use
+`--set 'space.distributions.parameters.linear.slope_factor=[1.25,1.25]'`.
+Use a positive peak width. Exponential rate bounds must exclude zero, and
+reciprocal pole bounds must lie outside the normalized domain `[0, 1]`.
+Use a chaotic rate in `(0, 4]` and an initial state in `(0, 1)`.
+These settings affect future draws. Stored specs contain their sampled
+parameters for replay.
 
 Use the same loader from Python:
 

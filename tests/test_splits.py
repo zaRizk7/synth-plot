@@ -314,6 +314,7 @@ def test_config_overlay_rejects_unknown_keys(tmp_path: Path) -> None:
 
 
 def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
+    import os
     import subprocess
     import sys
 
@@ -336,12 +337,46 @@ def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
             "import sys; sys.path.insert(0, sys.argv[1]); "
             "from pathlib import Path; import synth_plot; "
             "assert Path(synth_plot.__file__).is_relative_to(sys.argv[1]); "
+            "from synth_plot.complexity import calibration; "
+            "from synth_plot.split.reference import training_reference; "
             "from synth_plot.config import load_config; "
+            "assert calibration()[1]; assert training_reference().rows; "
             "assert load_config().generator(seed='wheel')[0].image.ndim == 3",
             str(target),
         ],
         cwd=tmp_path,
         check=True,
+    )
+
+    env = {**os.environ, "PYTHONPATH": str(target)}
+    command = [sys.executable, "-m", "synth_plot.cli"]
+    path = tmp_path / "starter.toml"
+    subprocess.run(
+        [*command, "config", "init", str(path)], cwd=tmp_path, env=env, check=True
+    )
+    original = path.read_text(encoding="utf-8")
+    starter = original.replace("depth = [0, 2]", "depth = [0, 0]").replace(
+        "[0.5, 1.6]", "[1.25, 1.25]", 1
+    )
+    starter = "\n".join(
+        'families = ["linear"]' if line.startswith("families =") else line
+        for line in starter.splitlines()
+    )
+    path.write_text(starter + "\n", encoding="utf-8")
+    overlay = ["--config", str(path)]
+    subprocess.run(
+        [*command, "config", "validate", *overlay], cwd=tmp_path, env=env, check=True
+    )
+    subprocess.run(
+        [*command, "sample", "--index", "0", "--out", "sample", *overlay],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+    )
+    spec = msgspec.json.decode((tmp_path / "sample/spec.json").read_bytes())
+    assert all(
+        curve["expression"]["parameters"] == [1.25]
+        for curve in spec["content"]["curves"]
     )
 
 
@@ -585,3 +620,58 @@ def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
     assert original.sample_id == "39489f528c184e9a27eb72d95a8dad2b7b9ef4d9"
     packed = original.encode()
     assert msgspec.msgpack.decode(packed, type=SampleSpec).encode() == packed
+
+
+def test_starter_config_changes_expression_parameters(tmp_path: Path) -> None:
+    from synth_plot.config import load_config
+
+    path = tmp_path / "starter.toml"
+    assert main(["config", "init", str(path)]) == 0
+    starter = path.read_text(encoding="utf-8")
+    assert "config validate --config" in starter
+    assert load_config(path).document() == load_config().document()
+    assert main(["config", "init", str(path)]) == 2
+    assert path.read_text(encoding="utf-8") == starter
+
+    custom = tmp_path / "experiment.toml"
+    custom.write_text(
+        '[space]\nfamilies = ["linear"]\ndepth = [0, 0]\n'
+        "[space.distributions.parameters.linear]\nslope_factor = [1.25, 1.25]\n",
+        encoding="utf-8",
+    )
+    config = load_config(path, custom)
+    spec = config.generator().spec(0)
+    for curve in spec.content.curves:
+        assert curve.expression.parameters == (1.25,)
+        assert curve.expression.metadata()["parameter_names"] == ["slope_factor"]
+    assert spec.config_hash != load_config(path).generator().spec(0).config_hash
+
+    export = tmp_path / "resolved.json"
+    assert main(["config", "export", str(export), "--config", str(custom)]) == 0
+    assert load_config(export).generator().spec(0) == load_config(
+        custom
+    ).generator().spec(0)
+
+
+@pytest.mark.parametrize(
+    ("table", "setting", "message"),
+    [
+        ("linear", "slope_factor = [2, 1]", "linear.slope_factor"),
+        ("linear", "slope_factor = [0, inf]", "linear.slope_factor"),
+        ("linear", "typo = [0, 1]", "linear"),
+        ("unknown", "slope_factor = [0, 1]", "unknown"),
+        ("exponential", "rate = [-1, 1]", "exponential.rate"),
+    ],
+)
+def test_config_rejects_invalid_expression_bounds(
+    tmp_path: Path, table: str, setting: str, message: str
+) -> None:
+    from synth_plot.config import load_config
+
+    path = tmp_path / "invalid.toml"
+    path.write_text(
+        f"[space.distributions.parameters.{table}]\n{setting}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=message):
+        load_config(path)

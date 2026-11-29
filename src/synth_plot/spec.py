@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import tomllib
 from typing import TYPE_CHECKING, Literal
 
 import msgspec
 import numpy as np
 
-from .defaults import GENERATION_DEFAULTS
+from .defaults import resource
 from .font_assets import FontAsset, FontRegistry, identify_font
 from .model import (
     DEFAULT_SPACE,
@@ -57,7 +58,10 @@ class Theme(msgspec.Struct, frozen=True):
     grid_style: str
 
 
-THEMES = msgspec.convert(GENERATION_DEFAULTS["themes"], type=dict[str, Theme])
+THEMES = msgspec.convert(
+    tomllib.loads(resource("configs/default/themes.toml").read_text(encoding="utf-8")),
+    type=dict[str, Theme],
+)
 
 
 class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):

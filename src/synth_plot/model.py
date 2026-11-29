@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isfinite
 from typing import Annotated, Any, Literal, cast
 
 import msgspec
@@ -31,6 +32,30 @@ FAMILIES = (
     "reciprocal",
     "growth",
 )
+EXPRESSION_PARAMETERS = {
+    "linear": ("slope_factor",),
+    "quadratic": ("amplitude", "center"),
+    "exponential": ("rate",),
+    "sigmoid": ("slope_factor", "center"),
+    "spectral": ("frequency", "phase"),
+    "step": ("threshold",),
+    "peak": ("width_factor", "center"),
+    "stochastic": (
+        "phase_1",
+        "phase_2",
+        "phase_3",
+        "phase_4",
+        "phase_5",
+        "phase_6",
+        "phase_7",
+        "phase_8",
+    ),
+    "chaotic": ("rate", "initial_state"),
+    "damped": ("frequency", "decay"),
+    "sawtooth": ("frequency",),
+    "reciprocal": ("pole",),
+    "growth": ("rate", "midpoint"),
+}
 OPERATORS = ("sum", "product", "compose")
 SAMPLING = ("regular", "irregular", "clustered", "adaptive", "jittered", "log")
 STYLES = (
@@ -423,6 +448,97 @@ SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_pea
 Presentation = Literal["standard", "sparkline", "vertical_time"]
 
 
+class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """Uniform bounds and distribution settings for expression and curve sampling."""
+
+    parameters: dict[str, dict[str, tuple[float, float]]]
+    amplitude: tuple[float, float]
+    offset: tuple[float, float]
+    uncertainty: tuple[float, float]
+    gap_start: tuple[float, float]
+    gap_length: tuple[float, float]
+    jitter: tuple[float, float]
+    cluster_centers: tuple[float, float]
+    cluster_count: int
+    cluster_std: float
+    adaptive_baseline: float
+
+    def __hash__(self) -> int:
+        bounds = tuple(
+            self.parameters[family][name]
+            for family, names in EXPRESSION_PARAMETERS.items()
+            for name in names
+        )
+        return hash((bounds, *msgspec.structs.astuple(self)[1:]))
+
+    def __post_init__(self) -> None:
+        for family in self.parameters.keys() - EXPRESSION_PARAMETERS.keys():
+            raise ValueError(f"Unknown expression family {family}")
+        for family, names in EXPRESSION_PARAMETERS.items():
+            bounds = self.parameters.get(family, {})
+            if bounds.keys() != set(names):
+                raise ValueError(
+                    f"Expected parameters for {family}: {', '.join(names)}"
+                )
+            for name, (low, high) in bounds.items():
+                if not (isfinite(low) and isfinite(high - low) and low <= high):
+                    raise ValueError(f"{family}.{name} requires ordered finite bounds")
+        rate = self.parameters["exponential"]["rate"]
+        if rate[0] <= 0 <= rate[1]:
+            raise ValueError("exponential.rate bounds cannot include zero")
+        if self.parameters["peak"]["width_factor"][0] <= 0:
+            raise ValueError("peak.width_factor must be positive")
+        pole = self.parameters["reciprocal"]["pole"]
+        if pole[0] <= 1 and pole[1] >= 0:
+            raise ValueError("reciprocal.pole bounds must lie outside [0, 1]")
+        rate = self.parameters["chaotic"]["rate"]
+        state = self.parameters["chaotic"]["initial_state"]
+        if not (0 < rate[0] <= rate[1] <= 4 and 0 < state[0] <= state[1] < 1):
+            raise ValueError(
+                "chaotic.rate must be in (0, 4] and initial_state in (0, 1)"
+            )
+        self._validate_observation_ranges()
+
+    def _validate_observation_ranges(self) -> None:
+        for name, (low, high) in (
+            ("amplitude", self.amplitude),
+            ("uncertainty", self.uncertainty),
+            ("gap_start", self.gap_start),
+            ("gap_length", self.gap_length),
+            ("jitter", self.jitter),
+            ("cluster_centers", self.cluster_centers),
+        ):
+            if not (isfinite(low) and isfinite(high - low) and low <= high):
+                raise ValueError(f"{name} requires ordered finite bounds")
+        if self.amplitude[0] <= 0 or self.uncertainty[0] < 0:
+            raise ValueError("Use positive amplitude and nonnegative uncertainty")
+        if not (
+            self.gap_start[0] > 0
+            and self.gap_length[0] > 0
+            and self.gap_start[1] + self.gap_length[1] < 1
+        ):
+            raise ValueError("Gap start and length must keep gaps inside (0, 1)")
+        if not -0.5 <= self.jitter[0] <= self.jitter[1] <= 0.5:
+            raise ValueError("jitter must be within [-0.5, 0.5]")
+        if not 0 <= self.cluster_centers[0] <= self.cluster_centers[1] <= 1:
+            raise ValueError("cluster_centers must be within [0, 1]")
+        if (
+            self.cluster_count < 1
+            or not 0 <= self.cluster_std < np.inf
+            or not 0 < self.adaptive_baseline < np.inf
+            or not isfinite(self.offset[0])
+            or not 0 <= self.offset[1] < np.inf
+        ):
+            raise ValueError("Invalid cluster, adaptive, or offset distribution")
+
+
+def _sampling_defaults() -> SamplingDistributions:
+    return generation_default("space", "distributions", SamplingDistributions)
+
+
+_DEFAULT_DISTRIBUTIONS = _sampling_defaults()
+
+
 class SplitSpace(msgspec.Struct, frozen=True):
     instances: tuple[int, int] = generation_default(
         "space", "instances", tuple[int, int]
@@ -494,6 +610,9 @@ class SplitSpace(msgspec.Struct, frozen=True):
         "space", "aspect_ratios", tuple[tuple[int, int], ...]
     )
     observation: Observation = generation_default("space", "observation", Observation)
+    distributions: SamplingDistributions = msgspec.field(
+        default_factory=_sampling_defaults
+    )
 
     def __post_init__(self) -> None:
         self._validate_domain()
@@ -605,6 +724,9 @@ def space_settings(
     values: dict[str, Any] = msgspec.to_builtins(space)
     values["x_scales"] = tuple(scale.settings() for scale in space.x_scales)
     values["y_scales"] = tuple(scale.settings() for scale in space.y_scales)
+    # Retain sample identity and archive settings for pre-distribution configs.
+    if space.distributions == _DEFAULT_DISTRIBUTIONS:
+        values.pop("distributions")
     files = values["drawing"].pop("font_files")
     if files and include_font_paths:
         values["drawing"]["font_files"] = files

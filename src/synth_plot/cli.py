@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 import msgspec
 import typer
 
-from .config import load_config
+from .config import load_config, write_starter
 from .dataset import Generator
 from .serialization import pretty_json, write_json
 from .spec import SampleSpec, make_sample
@@ -331,6 +331,12 @@ def manifest_select(
     from .split.manifest import select_manifest
 
     typer.echo(select_manifest(source, output, subset).merkle_root)
+
+
+@config_app.command(name="init")
+def config_init(output: Path) -> None:
+    """Create an editable TOML file with the default generation settings."""
+    write_starter(output)
 
 
 @config_app.command()

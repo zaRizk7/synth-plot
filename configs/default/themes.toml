@@ -1,0 +1,99 @@
+# Style presets used by the renderer.
+[matplotlib]
+background = "white"
+panel = "white"
+ink = "#252525"
+grid = "#dddddd"
+palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
+font = "DejaVu Sans"
+frame = true
+grid_axis = "both"
+grid_style = "-"
+
+[seaborn]
+background = "white"
+panel = "#eaeaf2"
+ink = "#282831"
+grid = "white"
+palette = ["#4c72b0", "#dd8452", "#55a868", "#c44e52"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"
+
+[ggplot2]
+background = "white"
+panel = "#ebebeb"
+ink = "#323232"
+grid = "white"
+palette = ["#f8766d", "#7cae00", "#00bfc4", "#c77cff"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"
+
+[base-r]
+background = "white"
+panel = "white"
+ink = "black"
+grid = "#dedede"
+palette = ["#171717", "#e31a1c", "#2c7e3e", "#214ddd"]
+font = "DejaVu Serif"
+frame = true
+grid_axis = "none"
+grid_style = "-"
+
+[matlab]
+background = "white"
+panel = "white"
+ink = "#262626"
+grid = "#dedede"
+palette = ["#0072bd", "#d95319", "#edb120", "#7e2f8e"]
+font = "DejaVu Sans"
+frame = true
+grid_axis = "both"
+grid_style = ":"
+
+[plotly]
+background = "white"
+panel = "#e5ecf6"
+ink = "#2a3f5f"
+grid = "white"
+palette = ["#636efa", "#ef553b", "#00cc96", "#ab63fa"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"
+
+[altair]
+background = "white"
+panel = "white"
+ink = "#333333"
+grid = "#eeeeee"
+palette = ["#4c78a8", "#f58518", "#54a24b", "#e45756"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "y"
+grid_style = "-"
+
+[bokeh]
+background = "white"
+panel = "white"
+ink = "#444444"
+grid = "#e5e5e5"
+palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "--"
+
+[dark]
+background = "#181b23"
+panel = "#20242d"
+ink = "#f5f5f5"
+grid = "#484d5a"
+palette = ["#61b7f5", "#ff8765", "#79d990", "#ef96d1"]
+font = "DejaVu Sans"
+frame = false
+grid_axis = "both"
+grid_style = "-"

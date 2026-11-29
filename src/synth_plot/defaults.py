@@ -15,9 +15,8 @@ def resource(relative_path: str) -> Path:
     return package.parents[1] / relative_path
 
 
-GENERATION_DEFAULTS = tomllib.loads(
-    resource("configs/default/generation.toml").read_text(encoding="utf-8")
-)
+GENERATION_FILE = resource("configs/default/generation.toml")
+GENERATION_DEFAULTS = tomllib.loads(GENERATION_FILE.read_text(encoding="utf-8"))
 
 
 def generation_default[T](section: str, key: str, value_type: type[T]) -> T:
