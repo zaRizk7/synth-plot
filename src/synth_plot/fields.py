@@ -10,7 +10,7 @@ import numpy as np
 from .model import JSON, Array, Instance, Points, Profile, Tier
 
 if TYPE_CHECKING:
-    from .render import RenderResult
+    from .render.layers import RenderResult
     from .sampling import Curve, Scene
     from .spec import SampleSpec
 

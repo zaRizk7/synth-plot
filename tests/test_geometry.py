@@ -232,7 +232,7 @@ def test_isolated_stroke_alpha_matches_composite(
     from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
     from matplotlib.figure import Figure
 
-    from synth_plot.render import _raster
+    from synth_plot.render.layers import raster
 
     figure = Figure(figsize=(2, 1), dpi=72, facecolor="white")
     canvas = FigureCanvasAgg(figure)
@@ -249,7 +249,7 @@ def test_isolated_stroke_alpha_matches_composite(
         snap=False,
     )
     canvas.draw()
-    coverage = _raster(line, RendererAgg(144, 72, 72))
+    coverage = raster(line, RendererAgg(144, 72, 72))
     np.testing.assert_allclose(
         np.asarray(canvas.buffer_rgba())[:, :, 0].astype(float) / 255,
         1 - coverage,
@@ -274,7 +274,7 @@ def test_translucent_strokes_and_opaque_occluder_composite() -> None:
     from matplotlib.figure import Figure
     from matplotlib.patches import Rectangle
 
-    from synth_plot.render import _raster
+    from synth_plot.render.layers import raster
 
     figure = Figure(figsize=(2, 1), dpi=72, facecolor="white")
     canvas = FigureCanvasAgg(figure)
@@ -288,11 +288,11 @@ def test_translucent_strokes_and_opaque_occluder_composite() -> None:
     canvas.draw()
     layer = RendererAgg(144, 72, 72)
     np.testing.assert_allclose(
-        [_raster(artist, layer)[36, 56] for artist in (back, front, cover)],
+        [raster(artist, layer)[36, 56] for artist in (back, front, cover)],
         [0.5, 0.5, 0],
         atol=1 / 255,
     )
-    assert _raster(cover, layer)[36, 72] == 1
+    assert raster(cover, layer)[36, 72] == 1
     image = np.asarray(canvas.buffer_rgba())[:, :, :3]
     np.testing.assert_allclose(
         image[36, [24, 56, 72, 136]],

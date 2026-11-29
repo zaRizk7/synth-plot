@@ -144,3 +144,21 @@ def test_gate_rejects_layer_and_coverage_regressions(tmp_path: Path) -> None:
     data["totals"]["covered_lines"] = 88
     report.write_bytes(msgspec.json.encode(data))
     gate["coverage_report"](report)
+
+
+def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
+    from runpy import run_path
+
+    import pytest
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "verify.py"
+    layering = run_path(str(tool))["layering"]
+    allowed = tmp_path / "render" / "axes.py"
+    allowed.parent.mkdir()
+    allowed.write_text("import matplotlib\n", encoding="utf-8")
+    assert layering(tmp_path) == {"matplotlib"}
+    forbidden = tmp_path / "sampling" / "observations.py"
+    forbidden.parent.mkdir()
+    forbidden.write_text("import matplotlib.pyplot\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"Layer boundary.*observations.py"):
+        layering(tmp_path)

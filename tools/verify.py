@@ -31,7 +31,8 @@ def command(*args: str, env: dict[str, str] | None = None) -> None:
 def layering(root: Path) -> set[str]:
     """Check import ownership and return the external modules in use."""
     imports = set()
-    for path in sorted(root.glob("*.py")):
+    for path in sorted(root.rglob("*.py")):
+        owner = path.relative_to(root).parts[0].removesuffix(".py")
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 modules = [alias.name for alias in node.names]
@@ -44,8 +45,8 @@ def layering(root: Path) -> set[str]:
                 imports.add(module)
                 if (
                     module == "synth_plot"
-                    or (module == "matplotlib" and path.stem != "render")
-                    or (module == "torch" and path.stem != "torch")
+                    or (module == "matplotlib" and owner != "render")
+                    or (module == "torch" and owner != "torch")
                 ):
                     raise ValueError(
                         f"Layer boundary for {name} in {path}:{node.lineno}"
