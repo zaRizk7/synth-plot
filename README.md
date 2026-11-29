@@ -271,8 +271,10 @@ limits the response range on exponential axes to preserve numerical accuracy.
 
 Run `uv sync --locked --extra torch` to install the optional adapter. The
 adapter pads each batch to its largest image and keeps variable-length
-targets in sample order. Use PyTorch's distributed sampler to partition
-indices across training processes.
+targets in sample order. Use `EpochSampler` to partition indices across
+training processes. Set the epoch before each training pass. Use
+`training=False` for fixed evaluation indices and `drop_last=True` for equal
+partition lengths.
 
 ```python
 from torch.utils.data import DataLoader
