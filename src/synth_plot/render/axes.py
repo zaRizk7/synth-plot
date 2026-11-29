@@ -36,9 +36,7 @@ def style_axes(
 ) -> None:
     """Apply the frame, grid, and text settings."""
     font_size = paint.font_size
-    title, x_quantity, x_unit, y_quantity, y_unit = paint.labels
-    if vertical:
-        x_quantity, y_quantity, x_unit, y_unit = y_quantity, x_quantity, y_unit, x_unit
+    title, x_quantity, x_unit, y_quantity, y_unit = paint.axis_labels(vertical=vertical)
     x_label = x_quantity if x_unit == "1" else f"{x_quantity} ({x_unit})"
     y_label = y_quantity if y_unit == "1" else f"{y_quantity} ({y_unit})"
     for label in (ax.set_title(title), ax.set_xlabel(x_label), ax.set_ylabel(y_label)):

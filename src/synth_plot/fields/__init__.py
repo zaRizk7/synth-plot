@@ -164,14 +164,7 @@ def _describe_scene(
 ) -> None:
     vertical = spec.content.presentation == "vertical_time"
     paint = spec.appearance
-    _, x_quantity, x_unit, y_quantity, y_unit = paint.labels
-    if vertical:
-        x_quantity, y_quantity, x_unit, y_unit = (
-            y_quantity,
-            x_quantity,
-            y_unit,
-            x_unit,
-        )
+    _, x_quantity, x_unit, y_quantity, y_unit = paint.axis_labels(vertical=vertical)
     metadata["relationships"] = path_relationships(
         render.vertices, ink, vertical=vertical
     )

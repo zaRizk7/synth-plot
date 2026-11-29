@@ -11,6 +11,7 @@ import numpy as np
 from .defaults import GENERATION_DEFAULTS
 from .font_assets import FontAsset, FontRegistry, identify_font
 from .model import (
+    DEFAULT_SPACE,
     JSON,
     AxisScale,
     LegendLocation,
@@ -20,7 +21,7 @@ from .model import (
     SplitSpace,
     space_settings,
 )
-from .sampling import build_scene, sample_scene
+from .sampling import Scene, build_scene, sample_scene
 from .sampling.curves import Curve
 from .sampling.expressions import Expression
 from .sampling.keys import SampleKey, digest
@@ -151,6 +152,13 @@ class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     draw_order: tuple[int, ...] | None = None
     legend_order: tuple[int, ...] | None = None
 
+    def axis_labels(self, *, vertical: bool) -> tuple[str, str, str, str, str]:
+        """Return the axis quantities and units in their display order."""
+        title, x_quantity, x_unit, y_quantity, y_unit = self.labels
+        if vertical:
+            return title, y_quantity, y_unit, x_quantity, x_unit
+        return self.labels
+
 
 class Effects(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     blur: float
@@ -234,10 +242,8 @@ def canonical_bytes(value: object) -> bytes:
     return msgspec.msgpack.encode(built, order="deterministic")
 
 
-def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
-    """Sample content, appearance, and effects through independent streams."""
-    scene = sample_scene(key, space)
-    content = ContentSpec(
+def _content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:
+    return ContentSpec(
         scene.size,
         scene.x_scale,
         scene.y_scale,
@@ -268,35 +274,13 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         scene.draw_trace,
         space.presentation,
     )
+
+
+def _stroke_specs(
+    key: SampleKey, scene: Scene, space: SplitSpace, palette: tuple[str, ...]
+) -> tuple[Stroke, ...]:
     drawing = space.drawing
-    quality = scene.quality
-    defaults = SplitSpace()
-    dpi = (
-        float(key.rng("quality", "dpi").uniform(*quality.dpi))
-        if quality is not None and drawing.dpi == defaults.drawing.dpi
-        else drawing.dpi
-    )
-    blur_range = (
-        quality.blur
-        if quality is not None and space.blur == defaults.blur
-        else space.blur
-    )
-    noise_range = (
-        quality.noise
-        if quality is not None and space.noise == defaults.noise
-        else space.noise
-    )
-    jpeg_range = (
-        quality.jpeg
-        if quality is not None and space.jpeg_quality == defaults.jpeg_quality
-        else space.jpeg_quality
-    )
-    theme = THEMES[scene.style]
-    left = float(key.rng("layout", "left").uniform(*drawing.left_margin))
-    bottom = float(key.rng("layout", "bottom").uniform(*drawing.bottom_margin))
-    font_choice = int(key.rng("layout", "font").integers(len(drawing.fonts)))
-    palette = drawing.palette or theme.palette
-    strokes = []
+    strokes: list[Stroke] = []
     for index, curve in enumerate(scene.curves):
         path = ("stroke", index)
         marker = str(key.rng(*path, "marker").choice(drawing.markers))
@@ -320,10 +304,26 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
                 antialias=bool(key.rng(*path, "antialias").choice(space.antialias)),
             )
         )
+    return tuple(strokes)
+
+
+def _appearance_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Appearance:
+    drawing = space.drawing
+    quality = scene.quality
+    dpi = (
+        float(key.rng("quality", "dpi").uniform(*quality.dpi))
+        if quality is not None and drawing.dpi == DEFAULT_SPACE.drawing.dpi
+        else drawing.dpi
+    )
+    theme = THEMES[scene.style]
+    left = float(key.rng("layout", "left").uniform(*drawing.left_margin))
+    bottom = float(key.rng("layout", "bottom").uniform(*drawing.bottom_margin))
+    font_choice = int(key.rng("layout", "font").integers(len(drawing.fonts)))
+    palette = drawing.palette or theme.palette
     labels = drawing.labels[int(key.rng("labels").integers(len(drawing.labels)))]
     if scene.x_scale.kind == "date":
         labels = (labels[0], "Date", "1", labels[3], labels[4])
-    appearance = Appearance(
+    return Appearance(
         style=scene.style,
         dpi=dpi,
         axes=(left, bottom, drawing.right_edge - left, drawing.top_edge - bottom),
@@ -343,7 +343,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         grid_color=theme.grid,
         grid_style=theme.grid_style,
         grid_width=drawing.grid_width,
-        strokes=tuple(strokes),
+        strokes=_stroke_specs(key, scene, space, palette),
         band_alpha=drawing.band_alpha,
         errorbar_alpha=drawing.errorbar_alpha,
         errorbar_width=drawing.errorbar_width,
@@ -376,7 +376,26 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         if key.rng("annotation").random() < drawing.annotation_rate
         else None,
     )
-    effects = Effects(
+
+
+def _effects_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Effects:
+    quality = scene.quality
+    blur_range = (
+        quality.blur
+        if quality is not None and space.blur == DEFAULT_SPACE.blur
+        else space.blur
+    )
+    noise_range = (
+        quality.noise
+        if quality is not None and space.noise == DEFAULT_SPACE.noise
+        else space.noise
+    )
+    jpeg_range = (
+        quality.jpeg
+        if quality is not None and space.jpeg_quality == DEFAULT_SPACE.jpeg_quality
+        else space.jpeg_quality
+    )
+    return Effects(
         float(key.rng("effects", "blur").uniform(*blur_range)),
         float(key.rng("effects", "noise").uniform(*noise_range)),
         key.entropy("effects", "noise-array"),
@@ -384,6 +403,15 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         if jpeg_range is None
         else int(key.rng("effects", "jpeg").integers(jpeg_range[0], jpeg_range[1] + 1)),
     )
+
+
+def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
+    """Sample content, appearance, and effects through independent streams."""
+    scene = sample_scene(key, space)
+    content = _content_spec(scene, space)
+    appearance = _appearance_spec(key, scene, space)
+    effects = _effects_spec(key, scene, space)
+    drawing = space.drawing
     font_asset = (
         identify_font(appearance.font, drawing.font_files)
         if appearance.font in drawing.font_files
@@ -427,7 +455,6 @@ def make_sample(
     font_assets: FontRegistry | None = None,
 ) -> Sample:
     """Build a chart and requested targets from a resolved specification."""
-    from .complexity import difficulty
     from .fields import derive_targets, select_fields
     from .render import render
 
@@ -459,6 +486,21 @@ def make_sample(
     instances, maps, metadata = derive_targets(
         scene, spec, rendered, profile, requested, dependencies
     )
+    _describe_sample(spec, scene, identifier, requested, metadata)
+    return Sample(rendered.image, instances, maps, metadata, rendered.coordinates)
+
+
+def _describe_sample(
+    spec: SampleSpec,
+    scene: Scene,
+    identifier: str,
+    requested: set[str],
+    metadata: dict[str, JSON],
+) -> None:
+    from .complexity import difficulty
+
+    content = spec.content
+    current_layout = spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION)
     metadata.update(
         {
             "schema": ARCHIVE_SCHEMA,
@@ -496,32 +538,43 @@ def make_sample(
     if spec.semantics_version >= "0.3":
         metadata["difficulty"] = difficulty(spec)
         metadata["quality"] = content.quality
-        if spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION):
+        if current_layout:
             metadata["presentation"] = content.presentation
         metadata["scene_case"] = content.scene_case
         metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
         metadata["rejections"] = dict(content.rejections)
         if content.draw_trace:
             metadata["draw_trace"] = dict(content.draw_trace)
-        if spec.subset is not None and "/" in spec.subset:
-            from .split import get_subset, training_distance
+        _describe_reservation(spec, requested, metadata, current_layout=current_layout)
 
-            reservation = get_subset(spec.split, spec.subset)
-            if spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION):
-                reservation = reservation.for_index(spec.index)
-            metadata.update(reservation.metadata())
-            if spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION):
-                metadata["ood_distance"] = training_distance(spec)
-            else:
-                metadata["ood_distance"] = float(len(reservation.axes)) * (
-                    2 if reservation.severity == "far" else 1
-                )
-            annotations: list[JSON] = list(sorted(requested))
-            trace: dict[str, JSON] = {
-                "content": [curve.expression.name for curve in content.curves],
-                "appearance": spec.appearance.style,
-                "annotation": annotations,
-            }
-            trace.update(dict(content.draw_trace))
-            metadata["draw_trace"] = trace
-    return Sample(rendered.image, instances, maps, metadata, rendered.coordinates)
+
+def _describe_reservation(
+    spec: SampleSpec,
+    requested: set[str],
+    metadata: dict[str, JSON],
+    *,
+    current_layout: bool,
+) -> None:
+    content = spec.content
+    if spec.subset is None or "/" not in spec.subset:
+        return
+    from .split import get_subset, training_distance
+
+    reservation = get_subset(spec.split, spec.subset)
+    if current_layout:
+        reservation = reservation.for_index(spec.index)
+    metadata.update(reservation.metadata())
+    if current_layout:
+        metadata["ood_distance"] = training_distance(spec)
+    else:
+        metadata["ood_distance"] = float(len(reservation.axes)) * (
+            2 if reservation.severity == "far" else 1
+        )
+    annotations: list[JSON] = list(sorted(requested))
+    trace: dict[str, JSON] = {
+        "content": [curve.expression.name for curve in content.curves],
+        "appearance": spec.appearance.style,
+        "annotation": annotations,
+    }
+    trace.update(dict(content.draw_trace))
+    metadata["draw_trace"] = trace

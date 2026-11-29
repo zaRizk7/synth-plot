@@ -5,7 +5,7 @@ from collections import Counter
 import msgspec
 import numpy as np
 
-from ..model import AxisScale, QualityTier, SplitSpace
+from ..model import DEFAULT_SPACE, AxisScale, QualityTier, SplitSpace
 from .curves import Curve as Curve
 from .curves import sample_curve
 from .expressions import PARAMETERS as PARAMETERS
@@ -36,7 +36,7 @@ def _quality_shape(
 ) -> tuple[QualityTier | None, tuple[int, int] | None]:
     quality = None
     quality_size: tuple[int, int] | None = None
-    if space.quality and space.sizes == SplitSpace().sizes:
+    if space.quality and space.sizes == DEFAULT_SPACE.sizes:
         weights = np.asarray([tier.weight for tier in space.quality])
         weights /= weights.max()
         quality = space.quality[

@@ -496,6 +496,11 @@ class SplitSpace(msgspec.Struct, frozen=True):
     observation: Observation = generation_default("space", "observation", Observation)
 
     def __post_init__(self) -> None:
+        self._validate_domain()
+        self._validate_ranges()
+        self._validate_render_settings()
+
+    def _validate_domain(self) -> None:
         low, high = self.observation_domain
         if not (-np.inf < low < high < np.inf) or not np.isfinite(high - low):
             raise ValueError("observation_domain must have increasing finite bounds")
@@ -516,6 +521,8 @@ class SplitSpace(msgspec.Struct, frozen=True):
             )
         if "log" in self.sampling and low <= 0:
             raise ValueError("observation_domain must be positive for a log grid")
+
+    def _validate_ranges(self) -> None:
         if not 1 <= self.node_budget <= 511:
             raise ValueError("node_budget must be between 1 and 511")
         if not self.aspect_ratios or any(min(pair) <= 0 for pair in self.aspect_ratios):
@@ -541,6 +548,8 @@ class SplitSpace(msgspec.Struct, frozen=True):
             raise ValueError(
                 "Use at least two observations, depth at most 8, and fewer than 65535 instances"
             )
+
+    def _validate_render_settings(self) -> None:
         for values, support in (
             (self.styles, STYLES),
             (self.families, FAMILIES),
@@ -584,6 +593,9 @@ class SplitSpace(msgspec.Struct, frozen=True):
             lower, upper, buckets = self.provenance
             if not 0 <= lower < upper <= buckets:
                 raise ValueError("Invalid provenance buckets")
+
+
+DEFAULT_SPACE = SplitSpace()
 
 
 def space_settings(
