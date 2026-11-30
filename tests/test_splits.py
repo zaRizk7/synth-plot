@@ -719,3 +719,21 @@ def test_config_validate_rejects_unsupported_settings(
     args = [arg for setting in settings for arg in ("--set", setting)]
     assert main(["config", "validate", *args]) == 2
     assert message in capsys.readouterr().err
+
+
+def test_split_can_clear_inherited_font_table(tmp_path: Path) -> None:
+    from synth_plot.config import load_config
+    from synth_plot.utils.serialization import write_json
+
+    overlay = tmp_path / "fonts.toml"
+    overlay.write_text(
+        '[space.drawing.font_files]\ncustom = "custom.ttf"\n'
+        "[splits.test.drawing.font_files]\nreplace = true\n",
+        encoding="utf-8",
+    )
+    config = load_config(overlay)
+    assert "custom" in config.space.drawing.font_files
+    assert config.space_for("test").drawing.font_files == {}
+    exported = tmp_path / "effective.json"
+    write_json(exported, config.document())
+    assert load_config(exported).space_for("test") == config.space_for("test")

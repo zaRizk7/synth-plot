@@ -15,6 +15,22 @@ if TYPE_CHECKING:
     from ..dataset import Generator
 
 
+def _mark_replacements(common: Table, split: Table) -> None:
+    """Keep removed inherited keys removed when a split is exported.
+
+    Args:
+        common: Serialized common settings.
+        split: Serialized effective split settings to update in place.
+    """
+    for key, value in split.items():
+        inherited = common.get(key)
+        if isinstance(value, dict) and isinstance(inherited, dict):
+            if inherited.keys() - value.keys():
+                value["replace"] = True
+            else:
+                _mark_replacements(inherited, value)
+
+
 class Config(Struct, frozen=True):
     """Common generation settings with overrides for named splits."""
 
@@ -42,6 +58,7 @@ class Config(Struct, frozen=True):
             if "distributions" in common and "distributions" not in settings:
                 # The split resets the common settings to the packaged bounds.
                 settings["distributions"] = to_builtins(space.distributions)
+            _mark_replacements(common, settings)
             splits[name] = settings
         values["space"] = common
         values["splits"] = splits

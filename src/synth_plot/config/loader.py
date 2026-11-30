@@ -31,13 +31,22 @@ if TYPE_CHECKING:
     from ..dataset import Generator
 
 
-def merge_tables(base: Table, overlay: Table, path: str) -> Table:
+def merge_tables(
+    base: Table,
+    overlay: Table,
+    path: str,
+    *,
+    defer_splits: bool = False,
+    split_depth: int | None = None,
+) -> Table:
     """Merge tables in order and replace arrays as a unit.
 
     Args:
         base: Existing data to which the change applies.
         overlay: Values to apply after the base values.
         path: Dotted location used for errors in nested tables.
+        defer_splits: Keep nested replacement markers for split inheritance.
+        split_depth: Remaining levels before an inherited split field.
 
     Returns:
         A new table with the merged options.
@@ -48,14 +57,26 @@ def merge_tables(base: Table, overlay: Table, path: str) -> Table:
     replace = overlay.get("replace", False)
     if not isinstance(replace, bool):
         raise ValueError(f"{path}.replace must be a boolean")
+    preserve_replace = split_depth == 0
     merged = {} if replace else base.copy()
+    if preserve_replace and replace:
+        merged["replace"] = True
+    elif not preserve_replace:
+        merged.pop("replace", None)
     for key, value in overlay.items():
         if key == "replace":
             continue
         previous = merged.get(key)
         merged[key] = (
             merge_tables(
-                previous if isinstance(previous, dict) else {}, value, f"{path}.{key}"
+                previous if isinstance(previous, dict) else {},
+                value,
+                f"{path}.{key}",
+                split_depth=2
+                if defer_splits and key == "splits"
+                else None
+                if split_depth is None
+                else max(0, split_depth - 1),
             )
             if isinstance(value, dict)
             else value
@@ -214,7 +235,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         if not isinstance(overlay, dict):
             raise ValueError(f"{path} must contain a configuration table")
         _resolve_overlay_fonts(overlay, path.absolute().parent)
-        document = merge_tables(document, overlay, str(path))
+        document = merge_tables(document, overlay, str(path), defer_splits=True)
     for setting in settings:
         key, equals, raw = setting.partition("=")
         keys = key.split(".")
@@ -231,7 +252,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         for name in reversed(keys[:-1]):
             option = {name: option}
         _resolve_overlay_fonts(option, Path.cwd())
-        document = merge_tables(document, option, "--set")
+        document = merge_tables(document, option, "--set", defer_splits=True)
     if extra := document.keys() - {"space", "splits", "profile", "seed", "quotas"}:
         raise ValueError(f"Unknown configuration key {sorted(extra)[0]}")
     seed = document.get("seed", GENERATION_DEFAULTS["seed"])
