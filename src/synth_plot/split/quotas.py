@@ -6,7 +6,6 @@ before rendering a manifest.
 
 from __future__ import annotations
 
-import tomllib
 from collections import Counter
 from collections.abc import Sequence
 from functools import cache
@@ -17,11 +16,12 @@ from msgspec.json import decode as decode_json
 from msgspec.json import encode as encode_json
 from msgspec.structs import replace
 
-from ..config.settings import SplitSpace, space_settings
+from ..config.settings import FAMILIES, OPERATORS, STYLES, SplitSpace, space_settings
 from ..sample.types import JSON
 from ..utils.digest import identity_digest
-from ..utils.resources import resource
+from ..utils.resources import bundled_toml
 from .types import (
+    EvaluationVersion,
     _Axes,
     _Buckets,
     _Count,
@@ -58,6 +58,7 @@ class ReleaseDefinition(Struct, frozen=True):
     buckets: _Buckets
     quotas: _Quotas
     variant: _Variant[AxisVariant]
+    version: EvaluationVersion
 
 
 @cache
@@ -67,8 +68,9 @@ def definition() -> ReleaseDefinition:
     Returns:
         The frozen release's quotas and shift definitions.
     """
-    payload = resource("configs/default/evaluation.toml")
-    return convert(tomllib.loads(payload.read_text()), type=ReleaseDefinition)
+    return convert(
+        bundled_toml("configs/default/evaluation.toml"), type=ReleaseDefinition
+    )
 
 
 class Subset(Struct, frozen=True):
@@ -193,23 +195,50 @@ def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpac
     options = decode_json(encode_json(space_settings(space)))
     options["provenance"] = [bucket_low, bucket_high, release.buckets]
     options["provenance_salt"] = release.salt
-    if not subset.axes:
-        options["styles"] = [
-            style for style in space.styles if style not in ("dark", "plotly")
-        ] or ["matplotlib"]
-        options.setdefault("exclude", []).append(
-            {"parameters": [["linear", 0, 1.33, 1.6]]}
-        )
-        options["operators"] = [op for op in space.operators if op != "compose"] or [
-            "sum"
-        ]
-    for axis in subset.for_index(index).axes:
+    axes = subset.for_index(index).axes
+    for axis in axes:
         variant = release.variant[axis]
         override = variant.far if subset.severity == "far" else variant.near
         options = merge_tables(options, override, subset.name)
         cases = variant.far_cases if subset.severity == "far" else variant.near_cases
         if cases:
             options = merge_tables(options, cases[index % len(cases)], subset.name)
+
+    for axis, field, all_values, baseline in (
+        ("appearance", "styles", STYLES, ("matplotlib",)),
+        ("content", "families", FAMILIES, ("linear",)),
+        ("composition", "operators", OPERATORS, ("sum",)),
+    ):
+        variant = release.variant[axis]
+        reserved = {
+            value
+            for settings in (variant.near, variant.far)
+            if isinstance(values := settings.get(field), list)
+            for value in values
+            if isinstance(value, str)
+        }
+        allowed = tuple(value for value in options[field] if value not in reserved)
+        forbidden = reserved
+        if axis in axes:
+            allowed = tuple(options[field])
+            forbidden = set(all_values) - set(allowed)
+            options.setdefault("require", []).append({field: list(allowed)})
+        options[field] = list(allowed or baseline)
+        if forbidden:
+            options.setdefault("exclude", []).append({field: sorted(forbidden)})
+    if "parameter" not in axes:
+        options.setdefault("exclude", []).append(
+            {"parameters": [["linear", 0, 1.33, 1.6]]}
+        )
+    if "structure" not in axes:
+        options["reverse_x"] = options["reverse_y"] = False
+        options["presentation"] = "standard"
+        allowed_scales = [
+            scale
+            for scale in options["x_scales"]
+            if scale.get("kind", "linear") not in ("date", "power")
+        ]
+        options["x_scales"] = allowed_scales or [{"kind": "linear"}]
     return decode_space(options, subset.name)
 
 

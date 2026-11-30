@@ -1,3 +1,4 @@
+version = 2
 salt = "synth-plot-v1-evaluation"
 buckets = 100
 

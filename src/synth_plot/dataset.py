@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from msgspec import Struct, field, to_builtins
+from msgspec.structs import force_setattr, replace
 
 from .config.fonts import identify_font
 from .config.settings import SplitSpace, space_settings
@@ -26,6 +27,7 @@ from .spec.replay import make_sample
 from .spec.resolution import resolve
 
 if TYPE_CHECKING:
+    from .split.quotas import Subset
     from .storage.bundles import Archive
     from .storage.shards.reader import ShardArchive
 
@@ -54,20 +56,35 @@ class Generator(Struct, frozen=True, dict=True):
         ):
             raise ValueError("Use a string seed and a nonempty split name")
         validate_rules(self.space)
+        if self.subset is not None:
+            from .split.quotas import get_subset
+
+            force_setattr(self, "subset", get_subset(self.split, self.subset).name)
+
+    @cached_property
+    def _reservation(self) -> Subset | None:
+        """Return the named evaluation policy, if selected.
+
+        Returns:
+            The reservation used for seed and space selection.
+        """
+        from .split.quotas import get_subset
+
+        return None if self.subset is None else get_subset(self.split, self.subset)
 
     @cached_property
     def _reserved_space(self) -> SplitSpace:
-        """The first reservation space or the common split space.
+        """Return the space for reservations without per-index cases.
 
         Returns:
-            The generation space for the first reserved index or the common
-            split space.
+            The common space or the resolved reservation at index zero.
         """
-        if self.subset is None:
-            return self.space
-        from .split.quotas import get_subset, subset_space
+        from .split.quotas import subset_space
 
-        return subset_space(self.space, get_subset(self.split, self.subset))
+        reservation = self._reservation
+        return (
+            self.space if reservation is None else subset_space(self.space, reservation)
+        )
 
     def _space(self, index: int) -> SplitSpace:
         """Return the applicable space for one sample index.
@@ -78,12 +95,11 @@ class Generator(Struct, frozen=True, dict=True):
         Returns:
             The applicable space for one sample index.
         """
-        if self.subset is not None and self.subset.endswith(
-            ("/mixed", "/structure", "/structure/near", "/structure/far")
-        ):
-            from .split.quotas import get_subset, subset_space
+        reservation = self._reservation
+        if reservation is not None and "structure" in reservation.axes:
+            from .split.quotas import subset_space
 
-            return subset_space(self.space, get_subset(self.split, self.subset), index)
+            return subset_space(self.space, reservation, index)
         return self._reserved_space
 
     def scene(self, index: int) -> Scene:
@@ -112,10 +128,12 @@ class Generator(Struct, frozen=True, dict=True):
             ValueError: No candidate meets the split or reservation rules.
             IndexError: The index is not a nonnegative integer.
         """
-        active = self.subset if subset is None else subset
+        if subset is not None and subset != self.subset:
+            return replace(self, subset=subset).spec(index)
+        active = self.subset
         key = SampleKey(self.seed, self.split, index, active)
         space = self._space(index)
-        if self.subset is not None and "/complexity" in self.subset:
+        if self._reservation is not None and "complexity" in self._reservation.axes:
             from .sampling.complexity import difficulty
 
             level = 4 if self.split == "validation" else 5

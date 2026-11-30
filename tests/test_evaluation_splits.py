@@ -237,3 +237,30 @@ def test_preflight_and_regeneration_check_selected_records(tmp_path: Path) -> No
     )
     with pytest.raises(ValueError, match="Manifest sample does not match"):
         verify_manifest(path, config=other)
+
+
+def test_per_call_reservation_and_cross_axis_isolation() -> None:
+    from synth_plot import Generator
+
+    config = load_config()
+    base = Generator("probe", "test", config.space)
+    reserved = config.generator(seed="probe", split="test", subset="ood/appearance/far")
+    assert base.spec(0, subset="ood/appearance/far") == reserved.spec(0)
+    for subset in ("test/ood/content/far", "test/ood/appearance/far"):
+        source = config.generator(seed="probe", split="test", subset=subset)
+        for index in range(12):
+            spec = source.spec(index)
+            assert all(
+                "compose" not in curve.expression.tags()[1]
+                for curve in spec.content.curves
+            )
+            if "content" in subset:
+                assert spec.appearance.style not in ("dark", "plotly")
+            else:
+                assert spec.appearance.style == "dark"
+                assert all(
+                    not curve.expression.tags()[0].intersection(
+                        {"damped", "growth", "sawtooth", "reciprocal"}
+                    )
+                    for curve in spec.content.curves
+                )

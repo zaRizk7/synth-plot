@@ -141,3 +141,8 @@ type _Rows[T] = Annotated[
     tuple[T, ...],
     describe_field("Training feature rows in their stored order."),
 ]
+
+
+type EvaluationVersion = Annotated[
+    int, describe_field("Version of the evaluation reservation policy.")
+]

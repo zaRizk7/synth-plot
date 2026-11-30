@@ -104,11 +104,6 @@ class Config(Struct, frozen=True):
         from ..dataset import Generator
 
         space = self.space_for(split)
-        if subset is not None:
-            from ..split.quotas import get_subset
-
-            reservation = get_subset(split, subset)
-            subset = reservation.name
         return Generator(
             self.seed if seed is None else seed, split, space, self.profile, subset
         )

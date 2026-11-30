@@ -10,7 +10,6 @@ import hashlib
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -19,14 +18,14 @@ from msgspec.json import decode as decode_json
 from PIL import Image
 
 from ..sample.types import ConfigHash, SampleId, SampleIndex, SplitName
-from ..spec.records import canonical_bytes
 from ..spec.replay import make_sample
 from ..utils.digest import byte_sha256
-from ..utils.serialization import pretty_json
+from ..utils.files import temporary_path
+from ..utils.serialization import deterministic_msgpack, pretty_json
 from ..utils.workers import ordered_spawn
 from . import types as field_types
 from .audit import shortcuts
-from .quotas import get_subset, planned_sources, subset_selection
+from .quotas import definition, get_subset, planned_sources, subset_selection
 from .reference import group_keys
 
 if TYPE_CHECKING:
@@ -63,6 +62,7 @@ class Manifest(Struct, frozen=True, forbid_unknown_fields=True):
     samples: field_types._Samples[ManifestSample]
     merkle_root: field_types._MerkleRoot
     parent_hash: field_types._ParentHash = None
+    evaluation_version: field_types.EvaluationVersion = 1
 
 
 def _merkle(records: Sequence[ManifestSample]) -> str:
@@ -74,7 +74,9 @@ def _merkle(records: Sequence[ManifestSample]) -> str:
     Returns:
         The Merkle root of the ordered sample rows.
     """
-    leaves = [hashlib.sha256(canonical_bytes(record)).digest() for record in records]
+    leaves = [
+        hashlib.sha256(deterministic_msgpack(record)).digest() for record in records
+    ]
     while len(leaves) > 1:
         if len(leaves) % 2:
             leaves.append(leaves[-1])
@@ -106,13 +108,13 @@ def _record_sample(job: tuple[Generator, int]) -> ManifestSample:
         spec, profile=source.profile, font_assets=source.space.drawing.font_files
     )
     array_digest = hashlib.sha256(
-        canonical_bytes([sample.metadata, sample.coordinates.settings()])
+        deterministic_msgpack([sample.metadata, sample.coordinates.settings()])
     )
     for name, array in sorted(sample.maps.items()):
-        array_digest.update(canonical_bytes((name, array.shape, array.dtype.str)))
+        array_digest.update(deterministic_msgpack((name, array.shape, array.dtype.str)))
         array_digest.update(array.tobytes())
     for item in sample.instances:
-        array_digest.update(canonical_bytes([item.id, item.attributes]))
+        array_digest.update(deterministic_msgpack([item.id, item.attributes]))
         for array in (
             item.observations_data,
             item.path_image,
@@ -181,7 +183,13 @@ def build_manifest(
         for index in range(count)
     )
     records = tuple(ordered_spawn(_record_sample, jobs, workers))
-    result = Manifest(config.seed, tuple(selectors), records, _merkle(records))
+    result = Manifest(
+        config.seed,
+        tuple(selectors),
+        records,
+        _merkle(records),
+        evaluation_version=definition().version,
+    )
     return _write_manifest(output, result)
 
 
@@ -195,15 +203,10 @@ def _write_manifest(output: Path, manifest: Manifest) -> Manifest:
     Returns:
         The same manifest that was written to disk.
     """
-    with NamedTemporaryFile(dir=output.parent, delete=False) as writer:
-        temporary = Path(writer.name)
-        try:
-            writer.write(pretty_json(manifest) + b"\n")
-            writer.close()
-            verify_manifest(temporary)
-            os.link(temporary, output)
-        finally:
-            temporary.unlink(missing_ok=True)
+    with temporary_path(output.parent) as temporary:
+        temporary.write_bytes(pretty_json(manifest) + b"\n")
+        verify_manifest(temporary)
+        os.link(temporary, output)
     return manifest
 
 
@@ -235,6 +238,8 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         keys.add(key)
         ids.add(sample.sample_id)
     if config is not None:
+        if result.evaluation_version != definition().version:
+            raise ValueError("Manifest uses an earlier evaluation policy")
         if config.seed != result.root_seed:
             raise ValueError(
                 "Manifest root seed does not match the verification config"
@@ -274,5 +279,6 @@ def select_manifest(source: Path, output: Path, selectors: Sequence[str]) -> Man
         records,
         _merkle(records),
         parent.merkle_root,
+        parent.evaluation_version,
     )
     return _write_manifest(output, result)
