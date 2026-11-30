@@ -6,8 +6,8 @@ resolved curves during replay.
 
 from collections import Counter
 
-import msgspec
 import numpy as np
+from msgspec import Struct
 
 from ..model import DEFAULT_SPACE, AxisScale, QualityTier, SplitSpace
 from .curves import Curve as Curve
@@ -20,7 +20,7 @@ from .rules import draw_selectors, matches, prune
 from .rules import validate_rules as validate_rules
 
 
-class Scene(msgspec.Struct):
+class Scene(Struct):
     """Sampled series and chart settings shared by rendering and annotation.
 
     Attributes:

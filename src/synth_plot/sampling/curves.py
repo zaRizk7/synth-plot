@@ -4,8 +4,8 @@ Use sample_curve with a dedicated curve address. Its latent response and
 measured observations are available independently.
 """
 
-import msgspec
 import numpy as np
+from msgspec import Struct
 
 from ..model import AxisScale, Points, SplitSpace
 from .expressions import Expression, sample_expression
@@ -13,7 +13,7 @@ from .keys import SampleKey, digest
 from .observations import SampleRejection, choose_grid, observation_effects
 
 
-class Curve(msgspec.Struct):
+class Curve(Struct):
     """A latent expression and the positions and effects of its observations.
 
     Attributes:

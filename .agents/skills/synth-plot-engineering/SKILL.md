@@ -46,6 +46,11 @@ For a sample defect, reproduce with the seed, split, index, config, and profile.
 - **Small releases, continuous integration, and sustainable pace.** Complete one coherent slice at a time. Include its tests in the same logical change. Run the applicable `poe verify core|science|torch|all` gates from the configured environment before integration. The [workflow](../../../.github/workflows/verify.yml) calls the same gate. Use `uv` and keep the lock file current. Fix gate failures before advancing.
 - **Acceptance testing and pair-programming equivalent.** Test observable criteria and record the commands, test names, and results in the local plan when present. Review against correctness, simplicity, performance, and compatibility. Use human review for independent feedback in this single-thread workflow. Report that review as pending until it occurs.
 
+Use direct imports for msgspec record definitions and when a module qualifier
+causes Ruff to wrap a line. Use module-level `type` aliases for long
+`Annotated` field types. Keep Typer option metadata inline in command
+signatures. Typer can drop metadata inside a named alias.
+
 Keep user-tunable defaults in the configuration owner. Keep fixed units and encoding invariants beside their implementation. For extensions, find the nearest existing primitive, style, effect, target, or CLI command. Check its configuration, callers, and tests before adding another path.
 
 Read [commits and versions](references/commits-and-versions.md) before preparing commits, dependency or threshold changes, schema changes, or releases.

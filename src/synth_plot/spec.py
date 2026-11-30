@@ -10,8 +10,8 @@ import hashlib
 import tomllib
 from typing import TYPE_CHECKING, Literal
 
-import msgspec
 import numpy as np
+from msgspec import Struct, convert, msgpack, to_builtins
 
 from .defaults import resource
 from .font_assets import FontAsset, FontRegistry, identify_font
@@ -50,7 +50,7 @@ _SUPPORTED_VERSIONS = {
 }
 
 
-class Theme(msgspec.Struct, frozen=True):
+class Theme(Struct, frozen=True):
     """Fallback colors, font, frame, and grid for a style preset.
 
     Attributes:
@@ -95,7 +95,7 @@ class Theme(msgspec.Struct, frozen=True):
 #     noise: Channel noise standard deviation or its bounds in 8-bit levels.
 #     uncertainty_upper: Upper uncertainty size when different from the lower
 #         size.
-class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class CurveSpec(Struct, frozen=True, forbid_unknown_fields=True):
     expression: Expression
     sampling: str
     x: tuple[float, ...]
@@ -168,7 +168,7 @@ class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 #     rejections: Counts grouped by reason a sampling candidate was rejected.
 #     draw_trace: Resolved selectors recorded for the sample.
 #     presentation: Normal, sparkline, or vertical-time chart presentation.
-class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class ContentSpec(Struct, frozen=True, forbid_unknown_fields=True):
     size: tuple[int, int]
     x_scale: AxisScale
     y_scale: AxisScale
@@ -193,7 +193,7 @@ class ContentSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 #     width: Width in pixels or typographic points as specified by the record.
 #     alpha: Opacity from zero to one.
 #     antialias: Available antialias settings or the resolved setting.
-class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class Stroke(Struct, frozen=True, forbid_unknown_fields=True):
     color: str
     style: str
     marker: str
@@ -237,7 +237,7 @@ class Stroke(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 #     annotation: Resolved foreground label, or None when absent.
 #     draw_order: One-based instance IDs in paint order.
 #     legend_order: One-based instance IDs in legend order.
-class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class Appearance(Struct, frozen=True, forbid_unknown_fields=True):
     style: str
     dpi: float
     axes: tuple[float, float, float, float]
@@ -293,7 +293,7 @@ class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 #     noise_seed: Stable hexadecimal seed used for independent channel noise.
 #     jpeg_quality: JPEG encoder quality or its bounds. None skips
 #         compression.
-class Effects(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class Effects(Struct, frozen=True, forbid_unknown_fields=True):
     blur: float
     noise: float
     noise_seed: str
@@ -314,7 +314,7 @@ class Effects(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 #     schema_version: Version of the sample specification fields.
 #     semantics_version: Version of rendering and target generation behavior.
 #     font_asset: Identity of the custom font required for replay, if present.
-class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class SampleSpec(Struct, frozen=True, forbid_unknown_fields=True):
     """Resolved settings that replay one chart without the generation config."""
 
     split: str
@@ -338,7 +338,7 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         Returns:
             The specification fields without an unused font reference.
         """
-        fields: dict[str, object] = msgspec.to_builtins(self)
+        fields: dict[str, object] = to_builtins(self)
         if self.font_asset is None:
             del fields["font_asset"]
         return fields
@@ -356,7 +356,7 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
             return canonical_bytes(self)
         if self.font_asset is not None:
             raise ValueError("Custom font references require specification 1.6")
-        legacy = msgspec.to_builtins(self)
+        legacy = to_builtins(self)
         del legacy["font_asset"]
         if self.schema_version == BASE_SCHEMA_VERSION:
             return canonical_bytes(legacy)
@@ -401,13 +401,9 @@ def canonical_bytes(value: object) -> bytes:
     Returns:
         Canonical MessagePack bytes with sorted map keys.
     """
-    built = (
-        value.document()
-        if isinstance(value, SampleSpec)
-        else msgspec.to_builtins(value)
-    )
+    built = value.document() if isinstance(value, SampleSpec) else to_builtins(value)
     require_finite(built, "Sample specifications require finite floats")
-    return msgspec.msgpack.encode(built, order="deterministic")
+    return msgpack.encode(built, order="deterministic")
 
 
 def _content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:
@@ -645,7 +641,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         digest(
             [
                 settings,
-                msgspec.to_builtins({name: THEMES[name] for name in space.styles}),
+                to_builtins({name: THEMES[name] for name in space.styles}),
             ]
         ),
         content,
@@ -840,7 +836,7 @@ def _describe_reservation(
     metadata["draw_trace"] = trace
 
 
-THEMES = msgspec.convert(
+THEMES = convert(
     tomllib.loads(resource("configs/default/themes.toml").read_text(encoding="utf-8")),
     type=dict[str, Theme],
 )

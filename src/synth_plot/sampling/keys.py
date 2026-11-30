@@ -6,8 +6,8 @@ draw. The same address reproduces the same stream.
 
 import hashlib
 
-import msgspec
 import numpy as np
+from msgspec import Struct
 from numpy.random import Generator as Random
 
 from ..serialization import legacy_json
@@ -26,7 +26,7 @@ def digest(value: object) -> str:
     return hashlib.blake2b(payload, digest_size=20, person=b"synth-plot-v1").hexdigest()
 
 
-class SampleKey(msgspec.Struct, frozen=True):
+class SampleKey(Struct, frozen=True):
     """Seed and address for the independent random streams of one candidate.
 
     Attributes:

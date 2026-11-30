@@ -13,8 +13,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
-import msgspec
 import numpy as np
+from msgspec import Struct, field, json
 from PIL import Image
 
 from ..archive_files import byte_sha256
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from ..dataset import Generator
 
 
-class ManifestSample(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class ManifestSample(Struct, frozen=True, forbid_unknown_fields=True):
     """Identity, fingerprints, and evaluation tags for one sample.
 
     Attributes:
@@ -69,10 +69,10 @@ class ManifestSample(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     groups: dict[str, str]
     features: dict[str, str]
     perceptual_hash: int
-    shortcuts: dict[str, float] = msgspec.field(default_factory=dict)
+    shortcuts: dict[str, float] = field(default_factory=dict)
 
 
-class Manifest(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class Manifest(Struct, frozen=True, forbid_unknown_fields=True):
     """Versioned sample rows and their Merkle root.
 
     Attributes:
@@ -247,7 +247,7 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         ValueError: The manifest contains invalid, repeated, or mismatched
             records.
     """
-    result = msgspec.json.decode(path.read_bytes(), type=Manifest)
+    result = json.decode(path.read_bytes(), type=Manifest)
     if _merkle(result.samples) != result.merkle_root:
         raise ValueError("Manifest digest does not match its sample records")
     keys: set[tuple[str, int]] = set()

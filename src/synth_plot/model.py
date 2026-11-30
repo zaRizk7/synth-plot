@@ -11,8 +11,8 @@ from math import isfinite, log
 from sys import float_info
 from typing import Annotated, Any, Literal, cast
 
-import msgspec
 import numpy as np
+from msgspec import UNSET, Meta, Struct, StructMeta, field, structs, to_builtins
 from numpy.typing import NDArray
 
 from .defaults import generation_default
@@ -95,7 +95,49 @@ type SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliase
 type Presentation = Literal["standard", "sparkline", "vertical_time"]
 
 
-class _AxisScaleMeta(msgspec.StructMeta):
+type AxisKind = Annotated[
+    Literal[
+        "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
+    ],
+    Meta(extra_json_schema={"default": _AXIS_DEFAULTS["kind"]}),
+]
+type ScaleKnots = Annotated[
+    tuple[tuple[float, float], ...],
+    Meta(extra_json_schema={"default": _AXIS_DEFAULTS["knots"]}),
+]
+type SymLogThreshold = Annotated[
+    float, Meta(extra_json_schema={"default": _AXIS_DEFAULTS["linthresh"]})
+]
+type ScalePower = Annotated[
+    float, Meta(extra_json_schema={"default": _AXIS_DEFAULTS["power"]})
+]
+type SharedObservationGrid = Annotated[
+    bool, Meta(description="Use one x grid for every series.")
+]
+type ObservationNoiseStd = Annotated[
+    float, Meta(ge=0, description="Measurement noise in y data units.")
+]
+type ObservationHeteroscedasticity = Annotated[
+    float,
+    Meta(ge=0, description="Noise scale increase with normalized response."),
+]
+type ObservationDropoutBias = Annotated[
+    float,
+    Meta(ge=0, le=1, description="Dropout increase with normalized response."),
+]
+type ObservationOutlierRate = Annotated[
+    float,
+    Meta(ge=0, le=1, description="Probability of a measurement outlier."),
+]
+type ObservationOutlierScale = Annotated[
+    float, Meta(ge=0, description="Outlier scale in y data units.")
+]
+type ObservationUncertaintyAsymmetry = Annotated[
+    float, Meta(gt=0, description="Upper-to-lower uncertainty ratio.")
+]
+
+
+class _AxisScaleMeta(StructMeta):
     """Fill legacy fields during direct construction and keep decoder behavior."""
 
     def __call__(cls, *args: Any, **kwargs: Any) -> AxisScale:
@@ -124,25 +166,13 @@ class _AxisScaleMeta(msgspec.StructMeta):
 #         scale.
 #     linthresh: Extent of the linear region for the symmetric log scale.
 #     power: Exponent for the power scale.
-class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
+class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
     # Decoders leave absent fields unset to retain the archived encoding.
 
-    kind: Annotated[
-        Literal[
-            "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
-        ],
-        msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["kind"]}),
-    ] = cast(Any, msgspec.UNSET)
-    knots: Annotated[
-        tuple[tuple[float, float], ...],
-        msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["knots"]}),
-    ] = cast(Any, msgspec.UNSET)
-    linthresh: Annotated[
-        float, msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["linthresh"]})
-    ] = cast(Any, msgspec.UNSET)
-    power: Annotated[
-        float, msgspec.Meta(extra_json_schema={"default": _AXIS_DEFAULTS["power"]})
-    ] = cast(Any, msgspec.UNSET)
+    kind: AxisKind = cast(Any, UNSET)
+    knots: ScaleKnots = cast(Any, UNSET)
+    linthresh: SymLogThreshold = cast(Any, UNSET)
+    power: ScalePower = cast(Any, UNSET)
 
     def __getattribute__(self, name: str) -> Any:
         """Return the effective value of an archived scale field.
@@ -155,7 +185,7 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
             The effective value of an archived scale field.
         """
         value = super().__getattribute__(name)
-        return _AXIS_DEFAULTS[name] if value is msgspec.UNSET else value
+        return _AXIS_DEFAULTS[name] if value is UNSET else value
 
     def settings(self) -> dict[str, Any]:
         """Return every effective value for config and annotation records.
@@ -311,7 +341,7 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
         return values
 
 
-class Profile(msgspec.Struct, frozen=True):
+class Profile(Struct, frozen=True):
     """Select targets and set the resolution of geometric fields.
 
     Attributes:
@@ -359,7 +389,7 @@ class Profile(msgspec.Struct, frozen=True):
             raise ValueError("affinity_steps must contain nonzero offsets")
 
 
-class Choice(msgspec.Struct, frozen=True):
+class Choice(Struct, frozen=True):
     """A weighted conditional or joint sampling choice.
 
     Attributes:
@@ -373,7 +403,7 @@ class Choice(msgspec.Struct, frozen=True):
     values: tuple[tuple[str, str], ...] = ()
 
 
-class Draw(msgspec.Struct, frozen=True):
+class Draw(Struct, frozen=True):
     """A named categorical or numeric draw with optional dependencies.
 
     Attributes:
@@ -396,10 +426,10 @@ class Draw(msgspec.Struct, frozen=True):
     ]
     arguments: tuple[float | str, ...] = ()
     options: tuple[str, ...] = ()
-    when: dict[str, str] = msgspec.field(default_factory=dict)
+    when: dict[str, str] = field(default_factory=dict)
 
 
-class Holdout(msgspec.Struct, frozen=True):
+class Holdout(Struct, frozen=True):
     """Exclude or require scenes that match every specified criterion.
 
     Attributes:
@@ -422,7 +452,7 @@ class Holdout(msgspec.Struct, frozen=True):
     compositions: tuple[str, ...] = ()
 
 
-class Drawing(msgspec.Struct, frozen=True):
+class Drawing(Struct, frozen=True):
     """Settings for chart layout and paint. Widths and sizes use points.
 
     Attributes:
@@ -502,7 +532,7 @@ class Drawing(msgspec.Struct, frozen=True):
     annotation_rate: float
     annotation_position: tuple[float, float]
     annotation_text: str
-    font_files: dict[str, str] = msgspec.field(default_factory=dict)
+    font_files: dict[str, str] = field(default_factory=dict)
 
     def __hash__(self) -> int:
         """Hash the drawing settings independently of local font paths.
@@ -510,7 +540,7 @@ class Drawing(msgspec.Struct, frozen=True):
         Returns:
             The hash of drawing settings other than the local font registry.
         """
-        values = msgspec.structs.asdict(self)
+        values = structs.asdict(self)
         del values["font_files"]
         return hash(tuple(values.values()))
 
@@ -577,7 +607,7 @@ class Drawing(msgspec.Struct, frozen=True):
             raise ValueError("annotation_position must be between zero and one")
 
 
-class QualityTier(msgspec.Struct, frozen=True):
+class QualityTier(Struct, frozen=True):
     """Weighted resolution, DPI, and effect ranges to draw together.
 
     Attributes:
@@ -619,7 +649,7 @@ class QualityTier(msgspec.Struct, frozen=True):
             raise ValueError("dpi must be positive")
 
 
-class Observation(msgspec.Struct, frozen=True):
+class Observation(Struct, frozen=True):
     """Settings for shared positions, measurement noise, and missing points.
 
     Attributes:
@@ -636,34 +666,13 @@ class Observation(msgspec.Struct, frozen=True):
             lower uncertainty.
     """
 
-    shared_grid: Annotated[
-        bool, msgspec.Meta(description="Use one x grid for every series.")
-    ]
-    noise_std: Annotated[
-        float, msgspec.Meta(ge=0, description="Measurement noise in y data units.")
-    ]
-    heteroscedasticity: Annotated[
-        float,
-        msgspec.Meta(
-            ge=0, description="Noise scale increase with normalized response."
-        ),
-    ]
-    dropout_bias: Annotated[
-        float,
-        msgspec.Meta(
-            ge=0, le=1, description="Dropout increase with normalized response."
-        ),
-    ]
-    outlier_rate: Annotated[
-        float,
-        msgspec.Meta(ge=0, le=1, description="Probability of a measurement outlier."),
-    ]
-    outlier_scale: Annotated[
-        float, msgspec.Meta(ge=0, description="Outlier scale in y data units.")
-    ]
-    uncertainty_asymmetry: Annotated[
-        float, msgspec.Meta(gt=0, description="Upper-to-lower uncertainty ratio.")
-    ]
+    shared_grid: SharedObservationGrid
+    noise_std: ObservationNoiseStd
+    heteroscedasticity: ObservationHeteroscedasticity
+    dropout_bias: ObservationDropoutBias
+    outlier_rate: ObservationOutlierRate
+    outlier_scale: ObservationOutlierScale
+    uncertainty_asymmetry: ObservationUncertaintyAsymmetry
 
     def __post_init__(self) -> None:
         """Validate noise, dropout, outlier, and uncertainty settings.
@@ -683,7 +692,7 @@ class Observation(msgspec.Struct, frozen=True):
             raise ValueError("uncertainty_asymmetry must be positive and finite")
 
 
-class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class SamplingDistributions(Struct, frozen=True, forbid_unknown_fields=True):
     """Uniform bounds and distribution settings for expression and curve sampling.
 
     Attributes:
@@ -724,7 +733,7 @@ class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=T
             for family, names in EXPRESSION_PARAMETERS.items()
             for name in names
         )
-        return hash((bounds, *msgspec.structs.astuple(self)[1:]))
+        return hash((bounds, *structs.astuple(self)[1:]))
 
     def __post_init__(self) -> None:
         """Validate parameter names and numeric distribution bounds.
@@ -814,7 +823,7 @@ def _sampling_defaults() -> SamplingDistributions:
     return generation_default("space", "distributions", SamplingDistributions)
 
 
-class SplitSpace(msgspec.Struct, frozen=True):
+class SplitSpace(Struct, frozen=True):
     """Sampling and drawing constraints for a common or named split.
 
     Attributes:
@@ -915,7 +924,7 @@ class SplitSpace(msgspec.Struct, frozen=True):
     observation_domain: tuple[float, float] = generation_default(
         "space", "observation_domain", tuple[float, float]
     )
-    drawing: Drawing = msgspec.field(
+    drawing: Drawing = field(
         default_factory=lambda: generation_default("space", "drawing", Drawing)
     )
     reverse_x: bool = generation_default("space", "reverse_x", bool)
@@ -934,9 +943,7 @@ class SplitSpace(msgspec.Struct, frozen=True):
         "space", "aspect_ratios", tuple[tuple[int, int], ...]
     )
     observation: Observation = generation_default("space", "observation", Observation)
-    distributions: SamplingDistributions = msgspec.field(
-        default_factory=_sampling_defaults
-    )
+    distributions: SamplingDistributions = field(default_factory=_sampling_defaults)
 
     def __post_init__(self) -> None:
         """Validate split domain, ranges, and rendering settings."""
@@ -1069,7 +1076,7 @@ def space_settings(
     Returns:
         Settings without an empty registry or machine paths, as requested.
     """
-    values: dict[str, Any] = msgspec.to_builtins(space)
+    values: dict[str, Any] = to_builtins(space)
     values["x_scales"] = tuple(scale.settings() for scale in space.x_scales)
     values["y_scales"] = tuple(scale.settings() for scale in space.y_scales)
     # Retain sample identity and archive settings for pre-distribution configs.
@@ -1083,7 +1090,7 @@ def space_settings(
     return values
 
 
-class Instance(msgspec.Struct):
+class Instance(Struct):
     """Observed points, native paths, and visibility for one series.
 
     Attributes:
@@ -1116,7 +1123,7 @@ class Instance(msgspec.Struct):
     ambiguous: NDArray[np.bool_]
     visibility: NDArray[np.float32]
     observation_count: int = 0
-    attributes: dict[str, JSON] = msgspec.field(default_factory=dict)
+    attributes: dict[str, JSON] = field(default_factory=dict)
 
     @property
     def occluded(self) -> NDArray[np.bool_]:
@@ -1129,7 +1136,7 @@ class Instance(msgspec.Struct):
         return ~self.clipped & ~self.visible
 
 
-class Coordinates(msgspec.Struct, frozen=True):
+class Coordinates(Struct, frozen=True):
     """Pixel edge coordinates with image origin at the top left.
 
     Attributes:
@@ -1152,7 +1159,7 @@ class Coordinates(msgspec.Struct, frozen=True):
         Returns:
             The full coordinate record used in stored annotations.
         """
-        fields: dict[str, Any] = msgspec.to_builtins(self)
+        fields: dict[str, Any] = to_builtins(self)
         fields["x"] = self.x.settings()
         fields["y"] = self.y.settings()
         return fields
@@ -1231,7 +1238,7 @@ class Coordinates(msgspec.Struct, frozen=True):
         )
 
 
-class Sample(msgspec.Struct):
+class Sample(Struct):
     """An RGB chart with aligned targets and a data-to-image transform.
 
     Attributes:

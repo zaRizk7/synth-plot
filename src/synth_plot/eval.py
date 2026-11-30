@@ -12,8 +12,8 @@ from itertools import combinations
 from math import factorial
 from typing import TYPE_CHECKING
 
-import msgspec
 import numpy as np
+from msgspec import Struct, convert, field
 from PIL import Image
 
 from .fields.masks import mask_iou
@@ -302,7 +302,7 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
     return [float(value) for value in np.quantile(means, [0.025, 0.975])]
 
 
-class _ConditionStats(msgspec.Struct):
+class _ConditionStats(Struct):
     """Paired scores and diagnostics accumulated for one condition.
 
     Attributes:
@@ -314,10 +314,10 @@ class _ConditionStats(msgspec.Struct):
         destroyed: Number of views that failed the visibility floor.
     """
 
-    pairs: list[JSON] = msgspec.field(default_factory=list)
-    relative: list[float] = msgspec.field(default_factory=list)
-    deltas: list[float] = msgspec.field(default_factory=list)
-    consistency: list[float] = msgspec.field(default_factory=list)
+    pairs: list[JSON] = field(default_factory=list)
+    relative: list[float] = field(default_factory=list)
+    deltas: list[float] = field(default_factory=list)
+    consistency: list[float] = field(default_factory=list)
     flips: int = 0
     destroyed: int = 0
 
@@ -441,7 +441,7 @@ def _measure_sample(
         stats.flips += int((initial >= 0.5) != (final >= 0.5))
         value = derived.metadata.get("warp")
         if isinstance(value, dict) and len(steps) == 1:
-            warp = msgspec.convert(value, type=Warp)
+            warp = convert(value, type=Warp)
             old_size = (base.image.shape[1], base.image.shape[0])
             restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
             stats.consistency.append(

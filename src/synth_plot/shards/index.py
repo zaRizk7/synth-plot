@@ -8,14 +8,14 @@ import tarfile
 from pathlib import Path
 from typing import BinaryIO, Literal
 
-import msgspec
+from msgspec import Struct
 
 from ..archive_files import byte_sha256
 
 SHARD_SCHEMA: Literal[2] = 2
 
 
-class Member(msgspec.Struct, frozen=True):
+class Member(Struct, frozen=True):
     """A tar member's byte range and expected digest.
 
     Attributes:
@@ -29,7 +29,7 @@ class Member(msgspec.Struct, frozen=True):
     sha256: str
 
 
-class Entry(msgspec.Struct, frozen=True):
+class Entry(Struct, frozen=True):
     """Stored components and identity of one indexed sample.
 
     Attributes:
@@ -45,7 +45,7 @@ class Entry(msgspec.Struct, frozen=True):
     image: Member | None
 
 
-class ShardIndex(msgspec.Struct, frozen=True):
+class ShardIndex(Struct, frozen=True):
     """The ordered sample index for one tar shard.
 
     Attributes:
@@ -59,7 +59,7 @@ class ShardIndex(msgspec.Struct, frozen=True):
     entries: tuple[Entry, ...]
 
 
-class ShardManifest(msgspec.Struct, frozen=True):
+class ShardManifest(Struct, frozen=True):
     """Archive settings, identity, and shard layout.
 
     Attributes:

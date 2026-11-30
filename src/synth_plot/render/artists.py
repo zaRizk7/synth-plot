@@ -7,7 +7,6 @@ foreground occluders from resolved settings.
 from pathlib import Path
 from typing import Any
 
-import msgspec
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.collections import Collection
@@ -15,6 +14,7 @@ from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.text import Text
+from msgspec import Struct
 
 from ..model import AxisScale, Points
 from ..sampling import Scene
@@ -23,7 +23,7 @@ from ..spec import Appearance
 from .agg import FontProperties
 
 
-class SeriesArtists(msgspec.Struct):
+class SeriesArtists(Struct):
     """Matplotlib artists grouped by series and by role.
 
     Attributes:

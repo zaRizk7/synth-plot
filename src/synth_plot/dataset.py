@@ -11,7 +11,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
-import msgspec
+from msgspec import Struct, field, to_builtins
 
 from .font_assets import FontRegistry, identify_font
 from .model import Profile, Sample, SplitSpace, space_settings
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 SCHEMA = ARCHIVE_SCHEMA
 
 
-class Generator(msgspec.Struct, frozen=True, dict=True):
+class Generator(Struct, frozen=True, dict=True):
     """Deterministic source of chart specs and rendered samples by index.
 
     Attributes:
@@ -40,7 +40,7 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
     seed: str
     split: str = "train"
-    space: SplitSpace = msgspec.field(default_factory=SplitSpace)
+    space: SplitSpace = field(default_factory=SplitSpace)
     profile: Profile = Profile()
     subset: str | None = None
 
@@ -139,7 +139,7 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
         Returns:
             Archive settings with custom font digests in place of paths.
         """
-        settings: dict[str, Any] = msgspec.to_builtins(self)
+        settings: dict[str, Any] = to_builtins(self)
         space = space_settings(self.space, include_font_paths=False)
         registry = self.space.drawing.font_files
         if registry:

@@ -6,7 +6,7 @@ retaining ragged targets in sample order.
 
 from collections.abc import Iterator, Sized
 
-import msgspec
+from msgspec import Struct
 
 try:
     import torch
@@ -55,7 +55,7 @@ class TorchDataset[T](torch.utils.data.Dataset[T]):
         return self.dataset[index]
 
 
-class Batch(msgspec.Struct):
+class Batch(Struct):
     """Padded image tensor and ordered ragged sample targets.
 
     Attributes:

@@ -7,19 +7,19 @@ the image coordinate system.
 from collections.abc import Sequence
 from copy import copy
 
-import msgspec
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.colors import to_hex
+from msgspec import Struct
 
 from ..model import JSON, Coordinates, Points
 from .artists import SeriesArtists
 from .geometry import native_points
 
 
-class RenderResult(msgspec.Struct):
+class RenderResult(Struct):
     """Native geometry, raster image, and optional artist coverage layers.
 
     Attributes:

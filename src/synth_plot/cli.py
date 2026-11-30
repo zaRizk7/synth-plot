@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 import msgspec
 import typer
+from typer import Option
 
 from .config import load_config, write_starter
 from .dataset import Generator
@@ -27,10 +28,10 @@ app.add_typer(config_app, name="config")
 manifest_app = typer.Typer(help="Build and verify evaluation manifests.")
 app.add_typer(manifest_app, name="manifest")
 
-CONFIG_OPTION = typer.Option("--config", help="Apply a TOML or JSON overlay.")
-SET_OPTION = typer.Option("--set", help="Override a setting with key=value.")
-SEED_OPTION = typer.Option(help="Root seed.")
-COUNT_OPTION = typer.Option(help="Number of samples.")
+CONFIG_OPTION = Option("--config", help="Apply a TOML or JSON overlay.")
+SET_OPTION = Option("--set", help="Override a setting with key=value.")
+SEED_OPTION = Option(help="Root seed.")
+COUNT_OPTION = Option(help="Number of samples.")
 
 
 def benchmark_generator(generator: Generator, count: int) -> dict[str, float | int]:
@@ -76,9 +77,9 @@ def generate(
     count: Annotated[int, COUNT_OPTION],
     workers: int = 1,
     archive_format: Annotated[
-        Literal["zip", "shard", "spec"], typer.Option("--format")
+        Literal["zip", "shard", "spec"], Option("--format")
     ] = "zip",
-    shard_size: Annotated[int, typer.Option(min=1)] = 64,
+    shard_size: Annotated[int, Option(min=1)] = 64,
     subset: str | None = None,
     split: str = "train",
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
@@ -121,9 +122,9 @@ def generate(
 
 @app.command()
 def sample(
-    index: Annotated[int, typer.Option(min=0)],
-    out: Annotated[Path, typer.Option()],
-    seed: Annotated[str | None, typer.Option()] = None,
+    index: Annotated[int, Option(min=0)],
+    out: Annotated[Path, Option()],
+    seed: Annotated[str | None, Option()] = None,
     split: str = "train",
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
     settings: Annotated[list[str] | None, SET_OPTION] = None,
@@ -216,11 +217,11 @@ def benchmark(
 
 @app.command(name="release-prep")
 def release_prep(
-    out: Annotated[Path, typer.Option()],
-    lock: Annotated[Path, typer.Option()] = Path("uv.lock"),
-    subset: Annotated[list[str] | None, typer.Option()] = None,
-    limit: Annotated[int | None, typer.Option(min=0)] = None,
-    workers: Annotated[int, typer.Option(min=1)] = 1,
+    out: Annotated[Path, Option()],
+    lock: Annotated[Path, Option()] = Path("uv.lock"),
+    subset: Annotated[list[str] | None, Option()] = None,
+    limit: Annotated[int | None, Option(min=0)] = None,
+    workers: Annotated[int, Option(min=1)] = 1,
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
     settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
@@ -247,7 +248,7 @@ def release_prep(
 
 
 @app.command()
-def fetch(source: str, out: Annotated[Path, typer.Option()]) -> None:
+def fetch(source: str, out: Annotated[Path, Option()]) -> None:
     """Fetch a release directory and verify its checksums.
 
     Args:
@@ -261,14 +262,14 @@ def fetch(source: str, out: Annotated[Path, typer.Option()]) -> None:
 
 @app.command(name="rebuild")
 def rebuild_release(
-    key: Annotated[Path, typer.Option()],
-    out: Annotated[Path, typer.Option()],
-    reference: Annotated[Path | None, typer.Option()] = None,
-    subset: Annotated[list[str] | None, typer.Option()] = None,
-    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    key: Annotated[Path, Option()],
+    out: Annotated[Path, Option()],
+    reference: Annotated[Path | None, Option()] = None,
+    subset: Annotated[list[str] | None, Option()] = None,
+    limit: Annotated[int | None, Option(min=0)] = None,
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
     settings: Annotated[list[str] | None, SET_OPTION] = None,
-    workers: Annotated[int, typer.Option(min=1)] = 1,
+    workers: Annotated[int, Option(min=1)] = 1,
 ) -> None:
     """Rebuild a manifest and compare it with a release key.
 
@@ -307,8 +308,8 @@ def rebuild_release(
 @app.command()
 def inspect(
     archive: Path,
-    out: Annotated[Path, typer.Option()],
-    limit: Annotated[int, typer.Option(min=1)] = 12,
+    out: Annotated[Path, Option()],
+    limit: Annotated[int, Option(min=1)] = 12,
     style: str | None = None,
     split: str | None = None,
     difficulty: int | None = None,
@@ -346,14 +347,14 @@ def inspect(
 
 @app.command()
 def evaluate(
-    out: Annotated[Path, typer.Option()],
+    out: Annotated[Path, Option()],
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
     settings: Annotated[list[str] | None, SET_OPTION] = None,
-    count: Annotated[int | None, typer.Option(min=1)] = None,
+    count: Annotated[int | None, Option(min=1)] = None,
     full: bool = False,
     interactions: bool = False,
     scenarios: bool = False,
-    workers: Annotated[int, typer.Option(min=1)] = 1,
+    workers: Annotated[int, Option(min=1)] = 1,
 ) -> None:
     """Measure paired corruption severity on the frozen test ID namespace.
 
@@ -385,8 +386,8 @@ def evaluate(
 
 @manifest_app.command(name="plan")
 def manifest_plan(
-    subset: Annotated[list[str] | None, typer.Option()] = None,
-    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    subset: Annotated[list[str] | None, Option()] = None,
+    limit: Annotated[int | None, Option(min=0)] = None,
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
     settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
@@ -413,11 +414,11 @@ def manifest_plan(
 @manifest_app.command(name="build")
 def manifest_build(
     output: Path,
-    subset: Annotated[list[str] | None, typer.Option()] = None,
-    limit: Annotated[int | None, typer.Option(min=0)] = None,
+    subset: Annotated[list[str] | None, Option()] = None,
+    limit: Annotated[int | None, Option(min=0)] = None,
     config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
     settings: Annotated[list[str] | None, SET_OPTION] = None,
-    workers: Annotated[int, typer.Option(min=1)] = 1,
+    workers: Annotated[int, Option(min=1)] = 1,
 ) -> None:
     """Write a new manifest for selected evaluation subsets.
 
@@ -468,7 +469,7 @@ def manifest_verify(
 def manifest_select(
     source: Path,
     output: Path,
-    subset: Annotated[list[str], typer.Option()],
+    subset: Annotated[list[str], Option()],
 ) -> None:
     """Write a subset of an existing manifest.
 

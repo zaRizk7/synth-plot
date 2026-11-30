@@ -7,8 +7,8 @@ rows bundled with the package.
 import math
 from functools import cache
 
-import msgspec
 import numpy as np
+from msgspec import Struct, json
 
 from ..defaults import resource
 from ..sampling.keys import digest
@@ -50,7 +50,7 @@ def group_keys(spec: SampleSpec) -> dict[str, str]:
     }
 
 
-class ReferenceRow(msgspec.Struct, frozen=True):
+class ReferenceRow(Struct, frozen=True):
     """Features for one sample in the frozen training comparison pool.
 
     Attributes:
@@ -62,7 +62,7 @@ class ReferenceRow(msgspec.Struct, frozen=True):
     numbers: tuple[float, ...]
 
 
-class TrainingReference(msgspec.Struct, frozen=True):
+class TrainingReference(Struct, frozen=True):
     """Feature rows and categorical vocabularies for training comparisons.
 
     Attributes:
@@ -124,7 +124,7 @@ def training_reference() -> TrainingReference:
         The versioned training comparison table held in the package.
     """
     path = resource("assets/references/evaluation-reference.json")
-    return msgspec.json.decode(path.read_bytes(), type=TrainingReference)
+    return json.decode(path.read_bytes(), type=TrainingReference)
 
 
 def training_distance(spec: SampleSpec) -> float:

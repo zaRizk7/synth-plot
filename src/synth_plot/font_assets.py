@@ -7,7 +7,7 @@ again when the spec requires that font.
 from collections.abc import Mapping
 from pathlib import Path
 
-import msgspec
+from msgspec import Struct
 
 from .archive_files import byte_sha256
 
@@ -23,7 +23,7 @@ type FontRegistry = Mapping[str, str | Path]
 # Attributes:
 #     name: Name used to identify the record.
 #     sha256: Expected hexadecimal SHA-256 digest.
-class FontAsset(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class FontAsset(Struct, frozen=True, forbid_unknown_fields=True):
     """Identify a custom font by name and content."""
 
     name: str

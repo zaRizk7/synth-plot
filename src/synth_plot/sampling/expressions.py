@@ -9,8 +9,8 @@ from __future__ import annotations
 from math import isfinite
 from typing import Annotated, cast
 
-import msgspec
 import numpy as np
+from msgspec import Meta, Struct
 
 from ..model import (
     EXPRESSION_DERIVATIVE_STEP,
@@ -23,6 +23,18 @@ from ..model import (
 from .expression_functions import DERIVATIVES, EVALUATORS
 from .keys import SampleKey
 
+type ExpressionName = Annotated[
+    str, Meta(extra={"description": "Leaf family or operator."})
+]
+type ExpressionParameters = Annotated[
+    tuple[float, ...],
+    Meta(extra={"description": "Values in the leaf family's parameter order."}),
+]
+type ExpressionChildren = Annotated[
+    tuple[Expression, ...],
+    Meta(extra={"description": "Operator operands in evaluation order."}),
+]
+
 
 # Msgspec uses the class docstring as a published schema description.
 # An expression tree with ordered numeric parameters at each leaf.
@@ -31,20 +43,10 @@ from .keys import SampleKey
 #     name: Name used to identify the record.
 #     parameters: Ordered numeric parameters that define the expression.
 #     children: Child expression nodes in operand order.
-class Expression(msgspec.Struct, frozen=True):
-    name: Annotated[
-        str, msgspec.Meta(extra={"description": "Leaf family or operator."})
-    ]
-    parameters: Annotated[
-        tuple[float, ...],
-        msgspec.Meta(
-            extra={"description": "Values in the leaf family's parameter order."}
-        ),
-    ] = ()
-    children: Annotated[
-        tuple[Expression, ...],
-        msgspec.Meta(extra={"description": "Operator operands in evaluation order."}),
-    ] = ()
+class Expression(Struct, frozen=True):
+    name: ExpressionName
+    parameters: ExpressionParameters = ()
+    children: ExpressionChildren = ()
 
     def __post_init__(self) -> None:
         """Validate node names and arity before evaluation or replay.

@@ -13,8 +13,8 @@ from itertools import chain
 from math import prod
 from typing import Any, Literal
 
-import msgspec
 import numpy as np
+from msgspec import Struct, StructMeta, field
 
 from ..fields.masks import segmentation
 from ..fields.paths import DENSE_FIELDS, nearest_segments
@@ -42,7 +42,7 @@ _DTYPE_NAMES = ("bool", "uint8", "uint16", "uint32", "int64", "float32", "float6
 type Codec = Literal["raw-zlib", "raw-zlib-v1", "bits-v1", "alpha8-v1", "xor-f32-v1"]
 
 
-class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class ArrayRecord(Struct, frozen=True, forbid_unknown_fields=True):
     """Shape, dtype, and compressed bytes for one target array.
 
     Attributes:
@@ -155,7 +155,7 @@ class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         return np.frombuffer(decoded, dtype=dtype).copy().reshape(self.shape)
 
 
-class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class InstanceRecord(Struct, frozen=True, forbid_unknown_fields=True):
     """Point arrays and attributes needed to restore one chart series.
 
     Attributes:
@@ -217,7 +217,7 @@ class InstanceRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
         )
 
 
-class Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class Record(Struct, frozen=True, forbid_unknown_fields=True):
     """Spec bytes and optional ground truth stored for a shard entry.
 
     Attributes:
@@ -237,17 +237,17 @@ class Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     metadata: dict[str, Any] | None = None
     coordinates: Coordinates | None = None
     instances: tuple[InstanceRecord, ...] = ()
-    maps: dict[str, ArrayRecord] = msgspec.field(default_factory=dict)
+    maps: dict[str, ArrayRecord] = field(default_factory=dict)
     dense: tuple[str, ...] = ()
     version: Literal[1, 2] = 2
     deferred_masks: tuple[str, ...] = ()
 
 
-class _MappingStructMeta(msgspec.StructMeta, ABCMeta):
+class _MappingStructMeta(StructMeta, ABCMeta):
     """Combine record fields with the abstract mapping interface."""
 
 
-class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
+class LazyMaps(Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
     """Read-only field mapping that decodes or derives targets on demand.
 
     Attributes:
