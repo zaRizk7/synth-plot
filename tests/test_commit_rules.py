@@ -220,3 +220,27 @@ def test_semantics_trailer_tracks_spec_versions_across_moves(tmp_path: Path) -> 
     )
     assert result.returncode == 1
     assert "Semantics-Change" in result.stderr
+
+
+def test_extra_gate_stops_when_the_active_environment_lacks_a_dependency() -> None:
+    from runpy import run_path
+    from types import ModuleType
+    from unittest.mock import Mock, patch
+
+    from pytest import raises
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "verify.py"
+    verify = run_path(str(tool))["verify"]
+
+    def import_optional(module: str) -> ModuleType:
+        if module == "skimage":
+            raise ModuleNotFoundError(module)
+        return ModuleType(module)
+
+    command = Mock()
+    with patch.dict(
+        verify.__globals__, {"import_module": import_optional, "command": command}
+    ):
+        with raises(ImportError, match="science requires skimage"):
+            verify("science")
+    command.assert_not_called()

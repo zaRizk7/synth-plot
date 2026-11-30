@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from importlib import import_module
 from importlib.metadata import packages_distributions
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,6 +26,7 @@ BENCHMARKS = tomllib.loads(
     (ROOT / "configs/development/benchmarks.toml").read_text(encoding="utf-8")
 )
 STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
+_EXTRA_IMPORTS = {"science": ("scipy", "skimage"), "torch": ("torch",)}
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
@@ -198,7 +200,19 @@ def verify(mode: str) -> None:
 
     Args:
         mode: Dependency environment to verify.
+
+    Raises:
+        ImportError: An optional dependency required by the mode cannot load.
     """
+    for extra, modules in _EXTRA_IMPORTS.items():
+        if mode in (extra, "all"):
+            for module in modules:
+                try:
+                    import_module(module)
+                except ImportError as exc:
+                    raise ImportError(
+                        f"Verification mode {mode} requires {module}. Run uv sync --locked --extra {mode}"
+                    ) from exc
     command("uv", "lock", "--check")
     with TemporaryDirectory(prefix="synth-plot-verify-") as directory:
         temporary = Path(directory)
