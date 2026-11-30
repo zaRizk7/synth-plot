@@ -18,6 +18,9 @@ def digest(value: object) -> str:
 
     Args:
         value: JSON-compatible data to fingerprint.
+
+    Returns:
+        The stable digest of a JSON-compatible key.
     """
     payload = legacy_json(value, sort_keys=True, compact=True)
     return hashlib.blake2b(payload, digest_size=20, person=b"synth-plot-v1").hexdigest()
@@ -58,6 +61,9 @@ class SampleKey(msgspec.Struct, frozen=True):
 
         Args:
             *path: Ordered names and indices that identify a random substream.
+
+        Returns:
+            A stable hexadecimal seed for a named substream.
         """
         if self.attempt:
             path = ("reservation", self.attempt, *path)
@@ -71,5 +77,8 @@ class SampleKey(msgspec.Struct, frozen=True):
 
         Args:
             *path: Ordered names and indices that identify a random substream.
+
+        Returns:
+            An independent random generator for a named substream.
         """
         return Random(np.random.PCG64DXSM(int(self.entropy(*path), 16)))

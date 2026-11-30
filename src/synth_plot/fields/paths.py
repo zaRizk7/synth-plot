@@ -172,6 +172,9 @@ def path_segments(path: Points) -> tuple[Points, Points]:
 
     Args:
         path: Path vertices with non-finite separators between runs.
+
+    Returns:
+        Paired endpoints of consecutive finite vertices.
     """
     finite = np.all(np.isfinite(path), axis=1)
     valid = finite[:-1] & finite[1:]

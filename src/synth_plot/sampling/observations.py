@@ -38,6 +38,9 @@ def _observations(
         sampling: Name of the observation grid mode.
         expression: Latent expression used to place adaptive observations.
         distributions: Validated distribution settings for observation draws.
+
+    Returns:
+        Sorted positions including the endpoints of the unit domain.
     """
     if sampling == "jittered":
         interior = (

@@ -65,6 +65,9 @@ def _file(root: Path, index: int) -> Path:
     Args:
         root: Root directory of the source tree, archive, or release.
         index: Zero-based sample index.
+
+    Returns:
+        The expected ZIP bundle path for an index.
     """
     return root / f"{index:09d}.zip"
 
@@ -136,6 +139,9 @@ def _header(bundle: ZipFile) -> Any:
 
     Args:
         bundle: Open ZIP file containing the sample.
+
+    Returns:
+        The decoded archive header.
 
     Raises:
         ValueError: The ZIP bundle has unsupported schema settings.
@@ -209,6 +215,9 @@ def _valid_sample(path: Path, configuration: str, split: str, index: int) -> boo
             or writer.
         split: Name of the generation or evaluation split.
         index: Zero-based sample index.
+
+    Returns:
+        Whether a bundle can be read under the expected settings.
     """
     if not path.is_file():
         return False
@@ -342,7 +351,11 @@ class Archive:
         self.configuration: str = manifest["configuration"]
 
     def __len__(self) -> int:
-        """Return the number of samples declared in the legacy manifest."""
+        """Return the number of samples declared in the legacy manifest.
+
+        Returns:
+            The number of samples declared in the legacy manifest.
+        """
         return self.count
 
     def __getitem__(self, index: int) -> Sample:

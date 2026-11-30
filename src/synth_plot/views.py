@@ -154,6 +154,9 @@ class Warp(msgspec.Struct, frozen=True):
 
         Args:
             size: Dimensions as (width, height) unless specified otherwise.
+
+        Returns:
+            The output-to-source transform for a source canvas.
         """
         sx, sy = self.scale
         dx, dy = self.offset
@@ -416,6 +419,9 @@ def view_pair(
         steps: Ordered corruption steps applied to the derived view.
         epoch: Nonnegative epoch number used in deterministic ordering.
         profile: Controls which targets to compute and return.
+
+    Returns:
+        The base chart and an independently identified derived view.
 
     Raises:
         ValueError: The sample ID is absent or the epoch is negative.

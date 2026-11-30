@@ -144,7 +144,11 @@ def _curve_distance(first: Points, second: Points) -> float:
     """
 
     def nearest(source: Points, target: Points) -> float:
-        """Return the mean distance from source points to their closest targets."""
+        """Return the mean distance from source points to their closest targets.
+
+        Returns:
+            The mean distance from source points to their closest targets.
+        """
         total = 0.0
         for start in range(0, len(source), 128):
             delta = source[start : start + 128, None, :] - target[None, :, :]

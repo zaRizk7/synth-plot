@@ -256,6 +256,9 @@ class Appearance(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
         Args:
             vertical: Use the vertical-time axis orientation when true.
+
+        Returns:
+            The axis quantities and units in their display order.
         """
         title, x_quantity, x_unit, y_quantity, y_unit = self.labels
         if vertical:
@@ -312,7 +315,11 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     font_asset: FontAsset | None = None
 
     def document(self) -> dict[str, object]:
-        """Return the specification fields without an unused font reference."""
+        """Return the specification fields without an unused font reference.
+
+        Returns:
+            The specification fields without an unused font reference.
+        """
         fields: dict[str, object] = msgspec.to_builtins(self)
         if self.font_asset is None:
             del fields["font_asset"]
@@ -320,6 +327,9 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
     def encode(self) -> bytes:
         """Return deterministic MessagePack with finite floating-point values.
+
+        Returns:
+            Deterministic MessagePack with finite floating-point values.
 
         Raises:
             ValueError: The schema or semantics version cannot be encoded.
@@ -354,7 +364,11 @@ class SampleSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
     @property
     def sample_id(self) -> str:
-        """The digest of the canonical specification."""
+        """The digest of the canonical specification.
+
+        Returns:
+            The hexadecimal digest of the canonical specification.
+        """
         return hashlib.blake2b(
             self.encode(), digest_size=20, person=b"synth-plot-spec"
         ).hexdigest()

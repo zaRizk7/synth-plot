@@ -61,7 +61,11 @@ finally:
 
 
 def renderer_versions() -> tuple[str, str]:
-    """Return the Agg and FreeType versions for archive identity checks."""
+    """Return the Agg and FreeType versions for archive identity checks.
+
+    Returns:
+        The Agg and FreeType versions for archive identity checks.
+    """
     return mpl.__version__, ft2font.__freetype_version__
 
 
@@ -70,6 +74,9 @@ def _packaged_font(name: str) -> Path:
 
     Args:
         name: Supported packaged font family name.
+
+    Returns:
+        The path to a supported packaged font.
 
     Raises:
         ValueError: The name does not identify a packaged font.
@@ -82,7 +89,11 @@ def _packaged_font(name: str) -> Path:
 
 @cache
 def _custom_font_directory() -> Path:
-    """Return the directory used for copies of custom fonts."""
+    """Return the directory used for copies of custom fonts.
+
+    Returns:
+        The directory used for copies of custom fonts.
+    """
     directory = TemporaryDirectory(prefix="synth-plot-fonts-")
     atexit.register(directory.cleanup)
     return Path(directory.name)
@@ -146,6 +157,9 @@ def font_properties(name: str, path: Path | None) -> dict[str, Any]:
     Args:
         name: Resolved font family name.
         path: Explicit font path, or None to use the default font lookup.
+
+    Returns:
+        Matplotlib properties for one chart label.
     """
     if path is None:
         return {"fontfamily": name}

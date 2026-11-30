@@ -23,6 +23,9 @@ def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:
         artist: Matplotlib artist to measure or draw.
         renderer: Agg renderer used to measure the native artist geometry.
         height: Image height in pixels.
+
+    Returns:
+        One artist's bounding box in top-left image coordinates.
     """
     bounds = artist.get_window_extent(renderer)
     return [

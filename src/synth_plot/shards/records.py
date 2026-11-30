@@ -275,11 +275,19 @@ class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta
     mask_cache: dict[str, Array] | None = None
 
     def __iter__(self) -> Iterator[str]:
-        """Return an iterator over the available target names."""
+        """Return an iterator over the available target names.
+
+        Returns:
+            An iterator over the available target names.
+        """
         return chain(self.base, self.dense, self.deferred_masks)
 
     def __len__(self) -> int:
-        """Return the number of available targets."""
+        """Return the number of available targets.
+
+        Returns:
+            The number of available targets.
+        """
         return len(self.base) + len(self.dense) + len(self.deferred_masks)
 
     def __contains__(self, key: object) -> bool:
@@ -287,6 +295,9 @@ class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta
 
         Args:
             key: Sample seed and index used to derive deterministic streams.
+
+        Returns:
+            Whether the target name is available without decoding it.
         """
         return key in self.base or key in self.dense or key in self.deferred_masks
 
@@ -295,6 +306,9 @@ class LazyMaps(msgspec.Struct, Mapping[str, Array], metaclass=_MappingStructMeta
 
         Args:
             key: Sample seed and index used to derive deterministic streams.
+
+        Returns:
+            A decoded or derived target array and cache the result.
         """
         if key in self.deferred_masks:
             if self.mask_cache is None:

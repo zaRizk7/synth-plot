@@ -95,6 +95,9 @@ def _merkle(records: Sequence[ManifestSample]) -> str:
 
     Args:
         records: Ordered records used to compute the manifest root.
+
+    Returns:
+        The Merkle root of the ordered sample rows.
     """
     leaves = [hashlib.sha256(canonical_bytes(record)).digest() for record in records]
     while len(leaves) > 1:

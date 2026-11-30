@@ -32,11 +32,20 @@ class Expression(msgspec.Struct, frozen=True):
     children: tuple[Expression, ...] = ()
 
     def nodes(self) -> tuple[Expression, ...]:
-        """Return this node and its descendants in preorder."""
+        """Return this node and its descendants in preorder.
+
+        Returns:
+            This node and its descendants in preorder.
+        """
         return (self, *(node for child in self.children for node in child.nodes()))
 
     def tags(self) -> tuple[set[str], set[str]]:
-        """Return a tuple of leaf-family names and operator names."""
+        """Return a tuple of leaf-family names and operator names.
+
+        Returns:
+            A pair of sets containing leaf family names and operator names, in
+            that order.
+        """
         nodes = self.nodes()
         return (
             {node.name for node in nodes if not node.children},
@@ -44,7 +53,11 @@ class Expression(msgspec.Struct, frozen=True):
         )
 
     def structure(self) -> str:
-        """Return the ordered tree structure without numeric parameters."""
+        """Return the ordered tree structure without numeric parameters.
+
+        Returns:
+            The ordered tree structure without numeric parameters.
+        """
         if self.children:
             return (
                 f"{self.name}({','.join(child.structure() for child in self.children)})"
@@ -52,7 +65,11 @@ class Expression(msgspec.Struct, frozen=True):
         return self.name
 
     def metadata(self) -> dict[str, JSON]:
-        """Return a JSON tree with parameter names and values."""
+        """Return a JSON tree with parameter names and values.
+
+        Returns:
+            A JSON tree with parameter names and values.
+        """
         return {
             "name": self.name,
             "parameters": list(self.parameters),
@@ -120,6 +137,9 @@ class Expression(msgspec.Struct, frozen=True):
 
         Args:
             latex: Use LaTeX notation when true.
+
+        Returns:
+            An expression with explicit family names and parameters.
         """
         if self.children:
             first, second = (child.notation(latex=latex) for child in self.children)
@@ -230,6 +250,10 @@ def sample_expression(
         space: Sampling and drawing settings for the split.
         family: Force this supported leaf family when supplied.
         operator: Force this binary operator when supplied.
+
+    Returns:
+        A leaf with sampled parameters, or an operator with two child
+        expressions.
     """
     if depth:
         name = operator or str(key.rng(*path, "operator").choice(space.operators))

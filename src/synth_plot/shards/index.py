@@ -89,6 +89,9 @@ def shard_paths(root: Path, shard: int) -> tuple[Path, Path]:
     Args:
         root: Root directory of the source tree, archive, or release.
         shard: Zero-based shard number.
+
+    Returns:
+        The tar file path and the index path for a numbered shard.
     """
     return root / f"{shard:06}.tar", root / f"{shard:06}.json"
 

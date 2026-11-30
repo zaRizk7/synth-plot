@@ -50,7 +50,11 @@ class Curve(msgspec.Struct):
     uncertainty_upper: float | None = None
 
     def values(self) -> Points:
-        """Return the values supplied to the plotted observations."""
+        """Return the values supplied to the plotted observations.
+
+        Returns:
+            The values supplied to the plotted observations.
+        """
         values = self.evaluate(self.x)
         return values if self.noise is None else values + self.noise
 
@@ -72,17 +76,28 @@ class Curve(msgspec.Struct):
 
         Args:
             x: Array of x positions.
+
+        Returns:
+            Latent y values without measurement noise.
         """
         return self.offset + self.amplitude * self.expression.evaluate(
             self.normalize(x)
         )
 
     def provenance(self) -> str:
-        """Return the digest of the expression and its parameters."""
+        """Return the digest of the expression and its parameters.
+
+        Returns:
+            The digest of the expression and its parameters.
+        """
         return digest(self.expression.metadata())
 
     def geometry(self) -> str:
-        """Return the digest of observed positions and retained path edges."""
+        """Return the digest of observed positions and retained path edges.
+
+        Returns:
+            The digest of observed positions and retained path edges.
+        """
         observations = np.round(np.column_stack((self.x, self.values())), 12)
         edges = ~self.breaks & self.observed[:-1] & self.observed[1:]
         return digest(
@@ -116,6 +131,9 @@ def sample_curve(
         source: Existing curve to reuse for an overlap, if supplied.
         series: Zero-based series index in the chart.
         grid: Optional shared x positions and sampling mode.
+
+    Returns:
+        A curve with a sampled expression, positions, and observation effects.
 
     Raises:
         SampleRejection: The expression violates the node limit or produces

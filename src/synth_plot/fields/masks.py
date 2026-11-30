@@ -69,6 +69,9 @@ def mask_iou(left: Array, right: Array) -> float:
     Args:
         left: First input to the comparison.
         right: Second input to the comparison.
+
+    Returns:
+        Intersection over union for two Boolean masks.
     """
     union = np.count_nonzero(left | right)
     return float(np.count_nonzero(left & right) / union) if union else 1.0

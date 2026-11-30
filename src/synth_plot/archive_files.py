@@ -32,6 +32,9 @@ def byte_sha256(payload: bytes) -> str:
 
     Args:
         payload: Bytes to hash or write.
+
+    Returns:
+        The hexadecimal SHA-256 digest of a byte sequence.
     """
     return hashlib.sha256(payload).hexdigest()
 

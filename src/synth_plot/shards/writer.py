@@ -62,6 +62,9 @@ def _current_shard(
         first: First input, or inclusive first index for a shard range.
         stop: Exclusive end of the shard's sample index range.
 
+    Returns:
+        Whether both shard files match the expected index range.
+
     Raises:
         ValueError: Incorrect shard image mode.
     """

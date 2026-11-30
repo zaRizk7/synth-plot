@@ -53,7 +53,11 @@ class ShardArchive:
             raise ValueError("Spec archive requires its original renderer environment")
 
     def __len__(self) -> int:
-        """Return the number of samples declared by the manifest."""
+        """Return the number of samples declared by the manifest.
+
+        Returns:
+            The number of samples declared by the manifest.
+        """
         return self.manifest.count
 
     def __getitem__(self, index: int) -> Sample:

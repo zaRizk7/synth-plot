@@ -27,6 +27,9 @@ def association(left: Sequence[str], right: Sequence[str]) -> float:
         left: First input to the comparison.
         right: Second input to the comparison.
 
+    Returns:
+        Cramér's V for two categorical observations.
+
     Raises:
         ValueError: The two categorical sequences have unequal lengths.
     """

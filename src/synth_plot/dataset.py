@@ -61,7 +61,12 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
     @cached_property
     def _reserved_space(self) -> SplitSpace:
-        """The first reservation space or the common split space."""
+        """The first reservation space or the common split space.
+
+        Returns:
+            The generation space for the first reserved index or the common
+            split space.
+        """
         if self.subset is None:
             return self.space
         from .split.quotas import get_subset, subset_space
@@ -73,6 +78,9 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
         Args:
             index: Zero-based sample index.
+
+        Returns:
+            The applicable space for one sample index.
         """
         if self.subset is not None and self.subset.endswith(
             ("/mixed", "/structure", "/structure/near", "/structure/far")
@@ -87,6 +95,9 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
         Args:
             index: Zero-based sample index.
+
+        Returns:
+            The resolved scene without drawing it.
         """
         key = SampleKey(self.seed, self.split, index, self.subset)
         return sample_scene(key, self._space(index))
@@ -124,7 +135,11 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
         return resolve(key, space)
 
     def settings(self) -> dict[str, Any]:
-        """Return archive settings with custom font digests in place of paths."""
+        """Return archive settings with custom font digests in place of paths.
+
+        Returns:
+            Archive settings with custom font digests in place of paths.
+        """
         settings: dict[str, Any] = msgspec.to_builtins(self)
         space = space_settings(self.space, include_font_paths=False)
         registry = self.space.drawing.font_files
@@ -140,6 +155,9 @@ class Generator(msgspec.Struct, frozen=True, dict=True):
 
         Args:
             index: Zero-based sample index.
+
+        Returns:
+            A rendered chart with the configured profile.
         """
         return make_sample(
             self.spec(index),
@@ -202,6 +220,9 @@ class Dataset[T]:
             count: Number of samples or observations to process.
             transform: Mapping or callable applied to the supplied data or
                 sample.
+
+        Returns:
+            A finite view over an online generator.
         """
         if transform is None:
             return Dataset(generator, count, _identity)
@@ -240,6 +261,9 @@ class Dataset[T]:
                 sample.
             font_assets: Registry that maps custom font names to local TTF or
                 OTF files.
+
+        Returns:
+            A finite view over a stored archive.
         """
         from .storage import open_archive
 
@@ -249,7 +273,11 @@ class Dataset[T]:
         return Dataset(archive, len(archive), transform)
 
     def __len__(self) -> int:
-        """Return the number of samples in the dataset."""
+        """Return the number of samples in the dataset.
+
+        Returns:
+            The number of samples in the dataset.
+        """
         return self.count
 
     def __getitem__(self, index: int) -> T:
@@ -257,6 +285,9 @@ class Dataset[T]:
 
         Args:
             index: Zero-based sample index.
+
+        Returns:
+            One sample after applying the configured transform.
 
         Raises:
             IndexError: The index is outside the dataset.
@@ -275,5 +306,8 @@ def _identity(sample: Sample) -> Sample:
 
     Args:
         sample: Chart image and its aligned annotations.
+
+    Returns:
+        The sample without transformation.
     """
     return sample

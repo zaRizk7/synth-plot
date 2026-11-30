@@ -24,6 +24,9 @@ def git(*args: str) -> str:
     Args:
         *args: Positional arguments passed to the underlying command or
             constructor.
+
+    Returns:
+        The standard output of a repository Git command.
     """
     return subprocess.run(
         ["git", *args], check=True, text=True, capture_output=True

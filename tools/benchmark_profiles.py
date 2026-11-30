@@ -55,7 +55,11 @@ def generator(size: tuple[int, int], instances: int, profile: Profile) -> Genera
 
 
 def peak_mib() -> float:
-    """Return the process high-water resident memory in mebibytes."""
+    """Return the process high-water resident memory in mebibytes.
+
+    Returns:
+        The process high-water resident memory in mebibytes.
+    """
     units = 1024**2 if platform.system() == "Darwin" else 1024
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / units
 

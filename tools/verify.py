@@ -91,6 +91,12 @@ def check_project_references(imports: set[str]) -> None:
     packages = packages_distributions()
 
     def normalize(name: str) -> str:
+        """Normalize a Python distribution name for comparison.
+
+        Returns:
+            The dependency name with lowercase letters and normalized
+            separators.
+        """
         return re.sub(r"[-_.]+", "-", name.lower())
 
     available = {normalize(name) for names in packages.values() for name in names}

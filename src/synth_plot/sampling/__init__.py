@@ -205,6 +205,9 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
         key: Sample seed and index used to derive deterministic streams.
         space: Sampling and drawing settings for the split.
 
+    Returns:
+        A deterministic scene that satisfies the configured sampling rules.
+
     Raises:
         ValueError: No candidate satisfies the sampling constraints.
     """
@@ -267,6 +270,9 @@ def build_scene(
         x_scale: Transform for the data x axis.
         y_scale: Transform for the data y axis.
         curves: Resolved curves in original series order.
+
+    Returns:
+        A scene rebuilt from resolved curves, style, and scales.
     """
     return Scene(
         style,

@@ -26,6 +26,9 @@ def matches(rule: Holdout, scene: Scene) -> bool:
     Args:
         rule: Holdout predicate, with its conditions combined by logical AND.
         scene: Chart layout and sampled curves.
+
+    Returns:
+        Whether the scene meets every criterion of a holdout rule.
     """
     nodes = [node for curve in scene.curves for node in curve.expression.nodes()]
     families = {node.name for node in nodes if not node.children}
@@ -129,6 +132,9 @@ def draw_selectors(
         key: Sample seed and index used to derive deterministic streams.
         path: Scene address used to derive the selector streams.
         space: Sampling and drawing settings for the split.
+
+    Returns:
+        The resolved categorical selectors for a candidate.
 
     Raises:
         ValueError: A conditional draw produces a value outside its allowed

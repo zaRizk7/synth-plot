@@ -97,7 +97,11 @@ class Subset(msgspec.Struct, frozen=True):
         return self
 
     def metadata(self) -> dict[str, JSON]:
-        """Return the evaluation tags for this subset."""
+        """Return the evaluation tags for this subset.
+
+        Returns:
+            The evaluation tags for this subset.
+        """
         return {
             "distribution": "ood" if self.axes else "id",
             "ood_axes": list(self.axes),
@@ -111,7 +115,11 @@ class Subset(msgspec.Struct, frozen=True):
 
 @cache
 def release_subsets() -> tuple[Subset, ...]:
-    """Return the frozen 20,000-chart quota table, excluding aggregate aliases."""
+    """Return the frozen 20,000-chart quota table, excluding aggregate aliases.
+
+    Returns:
+        The frozen 20,000-chart quota table, excluding aggregate aliases.
+    """
     release = definition()
     subsets = [
         Subset(f"{split}/id", split, release.quotas[f"{split}/id"], ())
@@ -248,6 +256,9 @@ def planned_sources(
         selectors: Evaluation namespace selectors in the requested order.
         limit: Maximum number of items to process. Where optional, omit for all
             items.
+
+    Returns:
+        Each selected subset, its generator, and its effective quota.
 
     Raises:
         ValueError: The selected quota or limit is invalid.

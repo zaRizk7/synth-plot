@@ -53,6 +53,9 @@ class Config(msgspec.Struct, frozen=True):
         Args:
             include_font_paths: Keep local font paths when true. Keep only their
                 names otherwise.
+
+        Returns:
+            The effective settings in the overlay format.
         """
         values: Table = msgspec.to_builtins(self)
         common = space_settings(self.space, include_font_paths=include_font_paths)
@@ -72,6 +75,9 @@ class Config(msgspec.Struct, frozen=True):
 
         Args:
             split: Name of the generation or evaluation split.
+
+        Returns:
+            The generation settings for one split.
 
         Raises:
             ValueError: The named split is absent from a config with explicit

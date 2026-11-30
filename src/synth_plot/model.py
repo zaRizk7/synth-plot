@@ -150,12 +150,19 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
         Args:
             name: Attribute name. Absent legacy wire fields use their effective
                 defaults.
+
+        Returns:
+            The effective value of an archived scale field.
         """
         value = super().__getattribute__(name)
         return _AXIS_DEFAULTS[name] if value is msgspec.UNSET else value
 
     def settings(self) -> dict[str, Any]:
-        """Return every effective value for config and annotation records."""
+        """Return every effective value for config and annotation records.
+
+        Returns:
+            Every effective value for config and annotation records.
+        """
         return {name: getattr(self, name) for name in _AXIS_DEFAULTS}
 
     def __eq__(self, other: object) -> bool:
@@ -219,6 +226,9 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
             values: Values to process in their input order.
             inverse: Swap the input and output axes of the interpolation when
                 true.
+
+        Returns:
+            Coordinates interpolated through the custom scale knots.
         """
         knots = np.asarray(self.knots, dtype=float)
         x, y = knots.T[::-1] if inverse else knots.T
@@ -238,6 +248,9 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
 
         Args:
             values: Values to process in their input order.
+
+        Returns:
+            Axis coordinates for the supplied data values.
         """
         if self.kind == "power":
             return np.sign(values) * np.abs(values) ** self.power
@@ -268,6 +281,9 @@ class AxisScale(msgspec.Struct, frozen=True, metaclass=_AxisScaleMeta):
 
         Args:
             values: Values to process in their input order.
+
+        Returns:
+            Data values for the supplied axis coordinates.
         """
         if self.kind == "power":
             return np.sign(values) * np.abs(values) ** (1 / self.power)
@@ -769,7 +785,11 @@ class SamplingDistributions(msgspec.Struct, frozen=True, forbid_unknown_fields=T
 
 
 def _sampling_defaults() -> SamplingDistributions:
-    """Return a fresh distribution record from the packaged defaults."""
+    """Return a fresh distribution record from the packaged defaults.
+
+    Returns:
+        A fresh distribution record from the packaged defaults.
+    """
     return generation_default("space", "distributions", SamplingDistributions)
 
 
@@ -1024,6 +1044,9 @@ def space_settings(
         space: Sampling and drawing settings for the split.
         include_font_paths: Keep local font paths when true. Keep only their
             names otherwise.
+
+    Returns:
+        Settings without an empty registry or machine paths, as requested.
     """
     values: dict[str, Any] = msgspec.to_builtins(space)
     values["x_scales"] = tuple(scale.settings() for scale in space.x_scales)
@@ -1076,7 +1099,12 @@ class Instance(msgspec.Struct):
 
     @property
     def occluded(self) -> NDArray[np.bool_]:
-        """A mask for points inside the plot below the visibility threshold."""
+        """A mask for points inside the plot below the visibility threshold.
+
+        Returns:
+            A Boolean mask for path points inside the plot and below the
+            visibility threshold.
+        """
         return ~self.clipped & ~self.visible
 
 
@@ -1098,7 +1126,11 @@ class Coordinates(msgspec.Struct, frozen=True):
     plot_bounds: tuple[float, float, float, float] | None = None
 
     def settings(self) -> dict[str, Any]:
-        """Return the full coordinate record used in stored annotations."""
+        """Return the full coordinate record used in stored annotations.
+
+        Returns:
+            The full coordinate record used in stored annotations.
+        """
         fields: dict[str, Any] = msgspec.to_builtins(self)
         fields["x"] = self.x.settings()
         fields["y"] = self.y.settings()
@@ -1154,6 +1186,9 @@ class Coordinates(msgspec.Struct, frozen=True):
 
         Args:
             data: Data-coordinate (x, y) pairs.
+
+        Returns:
+            Top-left image coordinates for data points.
         """
         scaled = np.column_stack(
             (self.x.forward(data[:, 0]), self.y.forward(data[:, 1]))
@@ -1165,6 +1200,9 @@ class Coordinates(msgspec.Struct, frozen=True):
 
         Args:
             image: Top-left image-coordinate (x, y) pairs.
+
+        Returns:
+            Data coordinates for top-left image points.
         """
         scaled = (image - self.offset) / self.scale
         return np.column_stack(
@@ -1194,6 +1232,9 @@ class Sample(msgspec.Struct):
 
         Args:
             data: Data to transform or write.
+
+        Returns:
+            Image coordinates for data points in the chart.
         """
         return self.coordinates.to_image(data)
 
@@ -1202,6 +1243,9 @@ class Sample(msgspec.Struct):
 
         Args:
             image: Top-left image-coordinate (x, y) pairs.
+
+        Returns:
+            Data coordinates for image points in the chart.
         """
         return self.coordinates.to_data(image)
 

@@ -22,6 +22,9 @@ def git(*args: str, check: bool = True) -> str:
         check: Raise on a nonzero Git exit status when true.
         *args: Positional arguments passed to the underlying command or
             constructor.
+
+    Returns:
+        The standard output of a repository Git command.
     """
     result = subprocess.run(["git", *args], text=True, capture_output=True, check=check)
     return result.stdout

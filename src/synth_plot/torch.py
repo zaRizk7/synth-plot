@@ -39,7 +39,11 @@ class TorchDataset[T](torch.utils.data.Dataset[T]):
         self.dataset = dataset
 
     def __len__(self) -> int:
-        """Return the wrapped dataset length."""
+        """Return the wrapped dataset length.
+
+        Returns:
+            The wrapped dataset length.
+        """
         return len(self.dataset)
 
     def __getitem__(self, index: int) -> T:
@@ -47,6 +51,9 @@ class TorchDataset[T](torch.utils.data.Dataset[T]):
 
         Args:
             index: Zero-based sample index.
+
+        Returns:
+            A sample from the wrapped dataset.
         """
         return self.dataset[index]
 
@@ -150,7 +157,11 @@ class EpochSampler(torch.utils.data.Sampler[int]):
         self.epoch = epoch
 
     def __len__(self) -> int:
-        """Return this replica's sample count for an epoch."""
+        """Return this replica's sample count for an epoch.
+
+        Returns:
+            This replica's sample count for an epoch.
+        """
         if self.drop_last:
             return self.count // self.num_replicas
         return max(
@@ -158,7 +169,11 @@ class EpochSampler(torch.utils.data.Sampler[int]):
         )
 
     def __iter__(self) -> Iterator[int]:
-        """Return this replica's ordered sample indices for the current epoch."""
+        """Return this replica's ordered sample indices for the current epoch.
+
+        Returns:
+            This replica's ordered sample indices for the current epoch.
+        """
         if self.training:
             entropy = int(digest([self.seed, self.epoch, "torch-epoch"])[:16], 16)
             indices = torch.randperm(

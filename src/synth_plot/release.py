@@ -55,6 +55,9 @@ def _config_hash(config: Config) -> str:
     Args:
         config: Effective configuration. For CLI commands, paths of overlays in
             order.
+
+    Returns:
+        The hash of the effective config without local font paths.
     """
     return byte_sha256(canonical_bytes(config.document(include_font_paths=False)))
 

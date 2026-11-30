@@ -82,6 +82,11 @@ def test_commitizen_maps_release_and_performance_versions(tmp_path: Path) -> Non
     ]
 
     def run(*args: str, cwd: Path = tmp_path) -> str:
+        """Invoke the versioning command in the test repository.
+
+        Returns:
+            The completed versioning subprocess, including its captured output.
+        """
         return subprocess.run(
             args, cwd=cwd, check=True, capture_output=True, text=True
         ).stdout
