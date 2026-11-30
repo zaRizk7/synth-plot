@@ -189,6 +189,44 @@ def test_assignment_prefers_more_eligible_pairs() -> None:
     assert assign_pairs(scores, eligible, optimal=True) == [(0, 1, -3.0), (1, 0, -10.0)]
 
 
+def test_sparse_transforms_match_full_targets_after_archive_round_trip(
+    tmp_path: Path,
+) -> None:
+    from synth_plot import Dataset, Profile, write_dataset
+    from synth_plot.shards import write_shards
+    from synth_plot.views import Step, Warp, view_pair, warp_sample
+
+    targets = ("visible_coverage", "occluded_coverage", "offset")
+    space = SplitSpace(sizes=((192, 128),), quality=())
+    sparse = Generator(
+        "sparse transform", space=space, profile=Profile(targets=targets)
+    )
+    full = Generator(
+        "sparse transform",
+        space=space,
+        profile=Profile(targets=(*targets, "points", "coverage")),
+    )[0]
+    zip_root, shard_root = tmp_path / "zip", tmp_path / "shard"
+    write_dataset(sparse, zip_root, 1)
+    write_shards(sparse, shard_root, 1)
+    warp = Warp((-1, 1), (192, 0), (192, 128))
+    steps = (Step("occlusion", 5),)
+    expected = view_pair(warp_sample(full, warp), steps)[1]
+    for sample in (
+        sparse[0],
+        Dataset.offline(zip_root)[0],
+        Dataset.offline(shard_root)[0],
+    ):
+        assert not sample.instances
+        transformed = view_pair(warp_sample(sample, warp), steps)[1]
+        assert set(transformed.maps) == set(targets)
+        assert not transformed.instances
+        for target in targets:
+            np.testing.assert_array_equal(
+                transformed.maps[target], expected.maps[target]
+            )
+
+
 def test_robustness_reports_missing_evidence_without_inventing_scores() -> None:
     from synth_plot.eval import robustness_report
 

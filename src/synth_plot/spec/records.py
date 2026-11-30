@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import tomllib
 from typing import Literal
 
 import numpy as np
 from msgspec import Struct, convert, to_builtins
-from msgspec.msgpack import encode as encode_msgpack
 
 from ..config.fonts import FontAsset
 from ..sample.coordinates import AxisScale
@@ -22,22 +20,22 @@ from ..sample.types import (
 from ..sampling.curves import Curve
 from ..sampling.expressions import Expression
 from ..sampling.types import LatentExpression
-from ..utils.resources import resource
-from ..utils.serialization import require_finite
+from ..utils.resources import bundled_toml
+from ..utils.serialization import deterministic_msgpack
 from . import types as field_types
 
 BASE_SCHEMA_VERSION: Literal["0.6"] = "0.6"
 SPEC_SCHEMA_VERSION: Literal["0.7"] = "0.7"
-SEMANTICS_VERSION = "0.3"
+SEMANTICS_VERSION = "0.4"
 ARCHIVE_SCHEMA = 1
 _SUPPORTED_VERSIONS = {
-    "0.1": "0.1",
-    "0.2": "0.2",
-    "0.3": "0.3",
-    "0.4": "0.3",
-    "0.5": "0.3",
-    BASE_SCHEMA_VERSION: SEMANTICS_VERSION,
-    SPEC_SCHEMA_VERSION: SEMANTICS_VERSION,
+    "0.1": ("0.1",),
+    "0.2": ("0.2",),
+    "0.3": ("0.3",),
+    "0.4": ("0.3",),
+    "0.5": ("0.3",),
+    BASE_SCHEMA_VERSION: ("0.3", SEMANTICS_VERSION),
+    SPEC_SCHEMA_VERSION: ("0.3", SEMANTICS_VERSION),
 }
 
 
@@ -286,12 +284,13 @@ def canonical_bytes(value: object) -> bytes:
     Returns:
         Canonical MessagePack bytes with sorted map keys.
     """
-    built = value.document() if isinstance(value, SampleSpec) else to_builtins(value)
-    require_finite(built, "Sample specifications require finite floats")
-    return encode_msgpack(built, order="deterministic")
+    return deterministic_msgpack(
+        value.document() if isinstance(value, SampleSpec) else value,
+        error="Sample specifications require finite floats",
+    )
 
 
 THEMES = convert(
-    tomllib.loads(resource("configs/default/themes.toml").read_text(encoding="utf-8")),
+    bundled_toml("configs/default/themes.toml"),
     type=dict[str, Theme],
 )

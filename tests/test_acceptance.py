@@ -94,3 +94,29 @@ def test_resume_repairs_bundle_with_corrupt_deflate_data(tmp_path: Path) -> None
             bundle.writestr(name, payload)
     synth_plot.write_dataset(source, tmp_path, 1)
     assert synth_plot.Dataset.offline(tmp_path)[0].metadata == source[0].metadata
+
+
+def test_narrow_domain_derivatives_write_to_zip(tmp_path: Path) -> None:
+    space = synth_plot.SplitSpace(
+        families=("exponential",),
+        depth=(0, 0),
+        instances=(1, 1),
+        observation_domain=(1e-9, 2e-9),
+        x_scales=(synth_plot.AxisScale("linear"),),
+        y_scales=(synth_plot.AxisScale("linear"),),
+    )
+    source = synth_plot.Generator(
+        "narrow",
+        space=space,
+        profile=synth_plot.Profile(targets=("points", "mathematics")),
+    )
+    sample = source[0]
+    assert sample.instances
+    derivatives = sample.instances[0].attributes["derivative"]
+    assert isinstance(derivatives, list)
+    assert all(isinstance(value, float) and np.isfinite(value) for value in derivatives)
+    synth_plot.write_dataset(source, tmp_path, 1)
+    assert (
+        synth_plot.Dataset.offline(tmp_path)[0].instances[0].attributes["derivative"]
+        == derivatives
+    )

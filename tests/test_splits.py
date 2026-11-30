@@ -614,9 +614,11 @@ def test_generation_records_support_struct_updates_and_fresh_registries() -> Non
 
 
 def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
+    from msgspec.structs import replace
+
     from synth_plot import SampleSpec
 
-    original = Generator("refactor-parity").spec(0)
+    original = replace(Generator("refactor-parity").spec(0), semantics_version="0.3")
     assert original.sample_id == "39489f528c184e9a27eb72d95a8dad2b7b9ef4d9"
     packed = original.encode()
     assert decode_msgpack(packed, type=SampleSpec).encode() == packed

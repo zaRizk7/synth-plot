@@ -201,3 +201,14 @@ type _Coordinates[T] = Annotated[
     T,
     describe_field("Coordinate mapping or transform for the sample."),
 ]
+
+
+type _TargetPaths[T] = Annotated[
+    list[T] | None, describe_field("Paths retained for dense target transforms.")
+]
+type _TargetCoverage = Annotated[
+    Array | None, describe_field("Coverage retained for occlusion transforms.")
+]
+type _TargetProfile[T] = Annotated[
+    T | None, describe_field("Field settings used to derive transformed targets.")
+]

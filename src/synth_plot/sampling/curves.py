@@ -7,7 +7,7 @@ measured observations are available independently.
 import numpy as np
 from msgspec import Struct
 
-from ..config.settings import SplitSpace
+from ..config.settings import EXPRESSION_DERIVATIVE_STEP, SplitSpace
 from ..sample.coordinates import AxisScale
 from ..sample.types import Points
 from ..utils.digest import identity_digest
@@ -84,6 +84,43 @@ class Curve(Struct):
         return self.offset + self.amplitude * self.expression.evaluate(
             self.normalize(x)
         )
+
+    def derivatives(self, *, legacy: bool) -> list[float | None]:
+        """Measure slope in data units at each observed x position.
+
+        Args:
+            legacy: Use the data-space stencil of earlier render semantics.
+
+        Returns:
+            Slopes, with None at discontinuities or non-finite values.
+        """
+        width = self.domain[1] - self.domain[0]
+        step = EXPRESSION_DERIVATIVE_STEP
+        lower: list[Points] = []
+        upper: list[Points] = []
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            if legacy:
+                values = (
+                    self.evaluate(self.x + step) - self.evaluate(self.x - step)
+                ) / (2 * step)
+                self.expression.evaluate(self.normalize(self.x, step), upper)
+                self.expression.evaluate(self.normalize(self.x, -step), lower)
+            else:
+                normalized = self.normalize(self.x)
+                right = self.expression.evaluate(
+                    normalized + step, upper, track_poles=True
+                )
+                left = self.expression.evaluate(
+                    normalized - step, lower, track_poles=True
+                )
+                values = (right - left) * self.amplitude / (2 * step) / width
+        valid = np.isfinite(values)
+        for left_branch, right_branch in zip(lower, upper, strict=True):
+            valid &= left_branch == right_branch
+        return [
+            float(value) if ok else None
+            for value, ok in zip(values, valid, strict=True)
+        ]
 
     def provenance(self) -> str:
         """Return the digest of the expression and its parameters.

@@ -12,8 +12,8 @@ from PIL import Image
 from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Points
-from ..spec.records import canonical_bytes
 from ..utils.digest import byte_sha256
+from ..utils.serialization import deterministic_msgpack
 from .types import _Offset, _Scale, _Size
 
 
@@ -138,11 +138,41 @@ def _update_vectors(
         profile: Controls which targets to compute and return.
     """
     selected = set(maps).intersection(DENSE_FIELDS)
-    if selected and instances:
+    if selected:
+        if not instances:
+            raise ValueError("Dense target transforms require retained instance paths")
         dense = nearest_segments(
             instances, shape, profile.field_radius, profile.affinity_steps
         )
         maps.update({name: dense[name] for name in selected})
+
+
+def _resample_spatial(
+    values: Array,
+    rows: Array,
+    cols: Array,
+    valid: Array,
+    *,
+    channels_last: bool = False,
+    fill: float = 0,
+) -> Array:
+    """Resample a spatial array on the output pixel-center grid.
+
+    Args:
+        values: Source field.
+        rows: Source row indices for the output grid.
+        cols: Source column indices for the output grid.
+        valid: Mask of output pixels inside the source canvas.
+        channels_last: Whether channels follow both spatial axes.
+        fill: Value outside the source canvas.
+
+    Returns:
+        Field values on the output grid.
+    """
+    spatial = np.moveaxis(values, -1, 0) if channels_last else values
+    target = spatial[..., rows[:, None], cols]
+    target[..., ~valid] = fill
+    return np.moveaxis(target, 0, -1) if channels_last else target
 
 
 def warp_sample(
@@ -190,13 +220,18 @@ def warp_sample(
     ]
     rows = np.clip(y, 0, old_height - 1)
     cols = np.clip(x, 0, old_width - 1)
-    mapped = {}
-    for name, values in sample.maps.items():
-        channels_last = name in ("offset", "tangent", "affinity")
-        spatial = np.moveaxis(values, -1, 0) if channels_last else values
-        target = spatial[..., rows[:, None], cols]
-        target[..., ~valid] = np.inf if name == "distance" else 0
-        mapped[name] = np.moveaxis(target, 0, -1) if channels_last else target
+
+    mapped = {
+        name: _resample_spatial(
+            values,
+            rows,
+            cols,
+            valid,
+            channels_last=name in ("offset", "tangent", "affinity"),
+            fill=np.inf if name == "distance" else 0,
+        )
+        for name, values in sample.maps.items()
+    }
     instances = [
         _visibility(
             replace(
@@ -206,9 +241,12 @@ def warp_sample(
             ),
             (height, width),
         )
-        for item in sample.instances
+        for item in (
+            sample.target_paths if sample.target_paths is not None else sample.instances
+        )
     ]
-    _update_vectors(mapped, instances, (height, width), profile or Profile())
+    active = profile or sample.target_profile or Profile()
+    _update_vectors(mapped, instances, (height, width), active)
     base_frame = sample.coordinates
     bounds = base_frame.plot_bounds
     frame = replace(
@@ -247,6 +285,18 @@ def warp_sample(
     if isinstance(source_id := sample.metadata.get("sample_id"), str):
         metadata["base_sample_id"] = source_id
         metadata["sample_id"] = byte_sha256(
-            canonical_bytes([source_id, metadata["warp"]])
+            deterministic_msgpack([source_id, metadata["warp"]])
         )
-    return Sample(warped, instances, mapped, metadata, frame)
+    hidden = sample.target_paths is not None
+    return Sample(
+        warped,
+        [] if hidden else instances,
+        mapped,
+        metadata,
+        frame,
+        target_paths=instances if hidden else None,
+        target_coverage=None
+        if sample.target_coverage is None
+        else _resample_spatial(sample.target_coverage, rows, cols, valid),
+        target_profile=active if sample.target_profile is not None else None,
+    )

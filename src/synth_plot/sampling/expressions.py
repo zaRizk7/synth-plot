@@ -177,8 +177,8 @@ class Expression(Struct, frozen=True):
             "discontinuities": grid[1:][~continuous].tolist(),
             "asymptotes": [pole] if pole is not None else [],
             "domain": [low, high],
-            "infix": self.notation(),
-            "latex": self.notation(latex=True),
+            "infix": self.notation(legacy=legacy),
+            "latex": self.notation(latex=True, legacy=legacy),
             "roots": _feature_positions(
                 grid, values, continuous, legacy=legacy, roots=True
             ),
@@ -187,19 +187,26 @@ class Expression(Struct, frozen=True):
             ),
         }
 
-    def notation(self, *, latex: bool = False) -> str:
+    def notation(self, *, latex: bool = False, legacy: bool = False) -> str:
         """Return an expression with explicit family names and parameters.
 
         Args:
             latex: Use LaTeX notation when true.
+            legacy: Use the notation stored by earlier render semantics.
 
         Returns:
             An expression with explicit family names and parameters.
         """
         if self.children:
-            first, second = (child.notation(latex=latex) for child in self.children)
+            first, second = (
+                child.notation(latex=latex, legacy=legacy) for child in self.children
+            )
             if self.name == "compose":
                 symbol = r"\circ" if latex else "∘"
+                if not legacy:
+                    tanh = r"	anh" if latex else "tanh"
+                    times = r"\cdot" if latex else "*"
+                    return f"({second} {symbol} (0.5 + 0.48 {times} {tanh}({first})))"
             elif self.name == "product":
                 symbol = r"\cdot" if latex else "*"
             else:

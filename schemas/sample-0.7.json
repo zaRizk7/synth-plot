@@ -683,7 +683,7 @@
           ]
         },
         "semantics_version": {
-          "default": "0.3",
+          "default": "0.4",
           "type": "string"
         },
         "split": {

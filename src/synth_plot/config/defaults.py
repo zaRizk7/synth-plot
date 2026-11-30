@@ -3,11 +3,9 @@
 Use generation_default for values shared by the config loader and direct constructors.
 """
 
-import tomllib
-
 from msgspec import convert
 
-from ..utils.resources import resource
+from ..utils.resources import bundled_toml, resource
 
 
 def generation_default[T](section: str, key: str, value_type: type[T]) -> T:
@@ -24,5 +22,6 @@ def generation_default[T](section: str, key: str, value_type: type[T]) -> T:
     return convert(GENERATION_DEFAULTS[section][key], type=value_type)
 
 
-GENERATION_FILE = resource("configs/default/generation.toml")
-GENERATION_DEFAULTS = tomllib.loads(GENERATION_FILE.read_text(encoding="utf-8"))
+_GENERATION_PATH = "configs/default/generation.toml"
+GENERATION_FILE = resource(_GENERATION_PATH)
+GENERATION_DEFAULTS = bundled_toml(_GENERATION_PATH)

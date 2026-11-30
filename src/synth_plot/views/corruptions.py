@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import tomllib
 from functools import cache
 
 import numpy as np
@@ -10,18 +9,18 @@ from msgspec import Struct, convert
 from msgspec.structs import replace
 
 from ..config.types import FontRegistry
-from ..fields.masks import segmentation
+from ..fields.masks import VISIBLE_FIELDS
 from ..render.effects import photometric
 from ..sample.records import Profile, Sample
 from ..spec.records import (
     BASE_SCHEMA_VERSION,
     SPEC_SCHEMA_VERSION,
     SampleSpec,
-    canonical_bytes,
 )
 from ..spec.replay import make_sample
 from ..utils.digest import byte_sha256
-from ..utils.resources import resource
+from ..utils.resources import bundled_toml
+from ..utils.serialization import deterministic_msgpack
 from .transforms import Warp, _update_vectors, _visibility, warp_sample
 from .types import (
     _BootstrapDraws,
@@ -69,8 +68,7 @@ def catalogue() -> Catalogue:
     Returns:
         The validated corruption protocol, including per-severity settings.
     """
-    payload = resource("configs/default/corruptions.toml")
-    return convert(tomllib.loads(payload.read_text()), type=Catalogue)
+    return convert(bundled_toml("configs/default/corruptions.toml"), type=Catalogue)
 
 
 class Step(Struct, frozen=True):
@@ -116,34 +114,33 @@ def _occlude(
     occluded = np.zeros((height, width), dtype=bool)
     occluded[box] = True
     maps = dict(sample.maps)
-    if "visible_coverage" in maps and "coverage" in maps:
-        coverage = maps["visible_coverage"].copy()
-        coverage[:, occluded] = 0
-        original_order = sample.metadata.get("draw_order")
-        order = (
-            tuple(int(str(identifier)) - 1 for identifier in original_order)
-            if isinstance(original_order, list)
-            else None
-        )
-        maps.update(segmentation(maps["coverage"], coverage, set(maps), order))
-    else:
-        for name in (
-            "binary",
-            "semantic",
-            "instance",
-            "panoptic",
-            "soft",
-            "visible_multilabel",
-        ):
-            if name in maps:
-                layer = maps[name].copy()
-                layer[..., occluded] = 0
-                maps[name] = layer
+    for name in VISIBLE_FIELDS:
+        if name in maps:
+            layer = maps[name].copy()
+            layer[..., occluded] = 0
+            maps[name] = layer
+    if "occluded_coverage" in maps:
+        coverage = maps.get("coverage", sample.target_coverage)
+        if coverage is None:
+            raise ValueError("Occluded coverage requires retained source coverage")
+        layer = maps["occluded_coverage"].copy()
+        layer[..., occluded] = coverage[..., occluded]
+        maps["occluded_coverage"] = layer
+    hidden = sample.target_paths is not None
     instances = [
-        _visibility(item, (height, width), occluded) for item in sample.instances
+        _visibility(item, (height, width), occluded)
+        for item in (
+            sample.target_paths if sample.target_paths is not None else sample.instances
+        )
     ]
     _update_vectors(maps, instances, (height, width), profile)
-    return replace(sample, image=image, instances=instances, maps=maps)
+    return replace(
+        sample,
+        image=image,
+        instances=[] if hidden else instances,
+        maps=maps,
+        target_paths=instances if hidden else None,
+    )
 
 
 def view_pair(
@@ -174,12 +171,12 @@ def view_pair(
         raise ValueError("Epoch must be nonnegative")
     configuration = catalogue()
     payload = [identifier, epoch, configuration.version, steps]
-    view_id = byte_sha256(canonical_bytes(payload))
+    view_id = byte_sha256(deterministic_msgpack(payload))
     view = sample
-    active = profile or Profile()
+    active = profile or sample.target_profile or Profile()
     for index, step in enumerate(steps):
         magnitude = configuration.family[step.kind].levels[step.severity - 1]
-        entropy = int(byte_sha256(canonical_bytes([payload, index])), 16)
+        entropy = int(byte_sha256(deterministic_msgpack([payload, index])), 16)
         if step.kind == "occlusion":
             view = _occlude(
                 view,
@@ -275,7 +272,7 @@ def counterfactual(
             schema_version=SPEC_SCHEMA_VERSION
             if spec.font_asset
             else BASE_SCHEMA_VERSION,
-            semantics_version="0.3",
+            semantics_version=max("0.3", spec.semantics_version),
             appearance=appearance,
         ),
         profile=profile,

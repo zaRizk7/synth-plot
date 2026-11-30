@@ -305,25 +305,31 @@ def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record
     Returns:
         The encoded spec and the fields required to rebuild the sample.
     """
-    dense = tuple(
-        name for name in DENSE_FIELDS if sample.instances and name in sample.maps
+    instances = (
+        sample.target_paths if sample.target_paths is not None else sample.instances
     )
+    dense = tuple(name for name in DENSE_FIELDS if instances and name in sample.maps)
     masks = (
         tuple(sorted(DERIVED_MASKS.intersection(sample.maps)))
         if ("coverage" in sample.maps and "visible_coverage" in sample.maps)
         else ()
     )
+    arrays = {
+        name: ArrayRecord.from_array(name, values, sample.maps.get("coverage"))
+        for name, values in sample.maps.items()
+        if name not in dense and name not in masks
+    }
+    if sample.target_coverage is not None:
+        arrays["_target_coverage"] = ArrayRecord.from_array(
+            "coverage", sample.target_coverage
+        )
     return Record(
         encoded_spec,
         profile,
         sample.metadata,
         sample.coordinates,
-        tuple(InstanceRecord.from_instance(item) for item in sample.instances),
-        {
-            name: ArrayRecord.from_array(name, values, sample.maps.get("coverage"))
-            for name, values in sample.maps.items()
-            if name not in dense and name not in masks
-        },
+        tuple(InstanceRecord.from_instance(item) for item in instances),
+        arrays,
         dense,
         deferred_masks=masks,
     )
@@ -356,6 +362,9 @@ def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
     indices = (
         tuple(int(value) - 1 for value in order) if isinstance(order, list) else None
     )
+    retained_coverage = maps.pop("_target_coverage", None)
+    tiers = record.metadata.get("field_tiers")
+    hidden = bool(record.dense and isinstance(tiers, dict) and "points" not in tiers)
     targets = LazyMaps(
         maps,
         record.dense,
@@ -366,4 +375,15 @@ def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
         deferred_masks=record.deferred_masks,
         draw_order=indices,
     )
-    return Sample(image, instances, targets, record.metadata, record.coordinates)
+    return Sample(
+        image,
+        [] if hidden else instances,
+        targets,
+        record.metadata,
+        record.coordinates,
+        target_paths=instances if hidden else None,
+        target_coverage=retained_coverage,
+        target_profile=record.profile
+        if record.dense or not set(DENSE_FIELDS).isdisjoint(maps)
+        else None,
+    )

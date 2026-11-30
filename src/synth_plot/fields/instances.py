@@ -22,7 +22,12 @@ if TYPE_CHECKING:
 
 
 def _attributes(
-    curve: Curve, observations: Points, mathematics: bool, stroke: dict[str, JSON]
+    curve: Curve,
+    observations: Points,
+    mathematics: bool,
+    stroke: dict[str, JSON],
+    *,
+    legacy: bool,
 ) -> dict[str, JSON]:
     """Collect curve metadata from observations, expressions, and stroke settings.
 
@@ -31,6 +36,7 @@ def _attributes(
         observations: Observed data points or observation count bounds.
         mathematics: Include expression and analytic metadata when true.
         stroke: Resolved style for one plotted series.
+        legacy: Keep the historical data-space derivative stencil.
 
     Returns:
         The JSON-compatible attributes for one series.
@@ -48,15 +54,6 @@ def _attributes(
         "uncertainty_band": curve.band,
     }
     if mathematics:
-        x = curve.x
-        derivatives = (curve.evaluate(x + 1e-5) - curve.evaluate(x - 1e-5)) / 2e-5
-        branches: list[Points] = []
-        curve.expression.evaluate(curve.normalize(x, 1e-5), branches)
-        other: list[Points] = []
-        curve.expression.evaluate(curve.normalize(x, -1e-5), other)
-        valid = np.ones(x.shape, dtype=bool)
-        for left, right in zip(branches, other, strict=True):
-            valid &= left == right
         attributes.update(
             {
                 "expression": curve.expression.metadata(),
@@ -65,10 +62,7 @@ def _attributes(
                 "offset": curve.offset,
                 "gap": list(curve.gap) if curve.gap else None,
                 "nodes": len(curve.expression.nodes()),
-                "derivative": [
-                    float(value) if ok else None
-                    for value, ok in zip(derivatives, valid, strict=True)
-                ],
+                "derivative": list[JSON](curve.derivatives(legacy=legacy)),
                 "uncertainty": curve.uncertainty
                 if curve.errorbar or curve.band
                 else None,
@@ -124,9 +118,12 @@ def derive_instance(
         render.observations[index][:, ::-1] if vertical else render.observations[index],
         "mathematics" in requested,
         render.strokes[index],
+        legacy=spec.semantics_version < "0.4",
     )
     if spec.semantics_version >= "0.3" and "mathematics" in requested:
-        attributes["expression_analysis"] = curve.expression.analysis(legacy=True)
+        attributes["expression_analysis"] = curve.expression.analysis(
+            legacy=spec.semantics_version < "0.4"
+        )
         if curve.noise is not None:
             attributes["latent_values"] = curve.evaluate(curve.x).tolist()
         if curve.uncertainty_upper is not None and (curve.band or curve.errorbar):

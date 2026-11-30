@@ -87,6 +87,9 @@ class Sample(Struct):
     maps: field_types._Maps
     metadata: field_types._Metadata
     coordinates: field_types._Coordinates[Coordinates]
+    target_paths: field_types._TargetPaths[Instance] = None
+    target_coverage: field_types._TargetCoverage = None
+    target_profile: field_types._TargetProfile[Profile] = None
 
     def to_image(self, data: Points) -> Points:
         """Return image coordinates for data points in the chart.

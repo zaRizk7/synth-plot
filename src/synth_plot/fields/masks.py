@@ -8,6 +8,18 @@ import numpy as np
 
 from ..sample.types import Array
 
+VISIBLE_FIELDS = frozenset(
+    (
+        "binary",
+        "semantic",
+        "instance",
+        "panoptic",
+        "soft",
+        "visible_multilabel",
+        "visible_coverage",
+    )
+)
+
 
 def segmentation(
     coverage: np.ndarray,

@@ -6,8 +6,8 @@ from msgspec import Struct
 
 from ..config.records import Config
 from ..sample.types import ConfigHash
-from ..spec.records import canonical_bytes
 from ..utils.digest import byte_sha256
+from ..utils.serialization import deterministic_msgpack
 from .types import _DatasetVersion, _ManifestRoot, _PackageVersion, _RootSeed
 
 DATASET_VERSION = "1.0.0"
@@ -33,4 +33,4 @@ def _config_hash(config: Config) -> str:
     Returns:
         The hash of the effective config without local font paths.
     """
-    return byte_sha256(canonical_bytes(config.document(include_font_paths=False)))
+    return byte_sha256(deterministic_msgpack(config.document(include_font_paths=False)))

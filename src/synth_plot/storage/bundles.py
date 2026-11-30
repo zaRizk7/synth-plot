@@ -5,20 +5,22 @@ from __future__ import annotations
 import os
 from io import BytesIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
 from zlib import error as DeflateError
 
 import numpy as np
+from msgspec import convert, to_builtins
 from msgspec.json import decode as decode_json
 from PIL import Image
 
 from ..dataset import SCHEMA, Generator
 from ..sample.coordinates import AxisScale, Coordinates
-from ..sample.records import Instance, Sample
+from ..sample.records import Instance, Profile, Sample
 from ..spec.records import SEMANTICS_VERSION, SampleSpec
 from ..utils.digest import byte_sha256, identity_digest
+from ..utils.files import temporary_path
+from ..utils.images import decode_rgb, encode_png
 from ..utils.serialization import legacy_json, write_json
 from ..utils.workers import ordered_spawn
 from .files import atomic_json, lock_writer
@@ -49,7 +51,11 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
     """
     arrays = dict(sample.maps)
     records = []
-    for item in sample.instances:
+    if sample.target_coverage is not None:
+        arrays["_target_coverage"] = sample.target_coverage
+    for item in (
+        sample.target_paths if sample.target_paths is not None else sample.instances
+    ):
         records.append(
             {
                 "id": item.id,
@@ -59,32 +65,27 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
         )
         for name in INSTANCE_ARRAYS:
             arrays[f"instance_{item.id}_{name}"] = getattr(item, name)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        temp = Path(handle.name)
-        try:
-            metadata = {
-                "sample": sample.metadata,
-                "configuration": configuration,
-                "instances": records,
-                "maps": sorted(sample.maps),
-                "coordinates": sample.coordinates.settings(),
-                "image_digest": byte_sha256(sample.image.tobytes()),
-            }
-            with (
-                ZipFile(handle, "w") as bundle,
-                BytesIO() as image,
-                BytesIO() as packed,
-            ):
-                Image.fromarray(sample.image).save(image, format="PNG")
-                np.savez_compressed(packed, allow_pickle=False, **arrays)  # pyright: ignore[reportCallIssue]
-                bundle.writestr(ZipInfo("rgb.png"), image.getvalue())
-                bundle.writestr(ZipInfo("arrays.npz"), packed.getvalue())
-                bundle.writestr(ZipInfo("sample.json"), legacy_json(metadata))
-            handle.flush()
-            handle.close()
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
+    with temporary_path(path.parent) as temp:
+        metadata: dict[str, object] = {
+            "sample": sample.metadata,
+            "configuration": configuration,
+            "instances": records,
+            "maps": sorted(sample.maps),
+            "coordinates": sample.coordinates.settings(),
+            "image_digest": byte_sha256(sample.image.tobytes()),
+        }
+        if sample.target_paths is not None:
+            metadata["target_paths_only"] = True
+        if sample.target_profile is not None:
+            metadata["target_profile"] = to_builtins(sample.target_profile)
+        with ZipFile(temp, "w") as bundle, BytesIO() as packed:
+            np.savez_compressed(packed, allow_pickle=False, **arrays)  # pyright: ignore[reportCallIssue]
+            bundle.writestr(
+                ZipInfo("rgb.png"), encode_png(Image.fromarray(sample.image))
+            )
+            bundle.writestr(ZipInfo("arrays.npz"), packed.getvalue())
+            bundle.writestr(ZipInfo("sample.json"), legacy_json(metadata))
+        os.replace(temp, path)
 
 
 def write_sample_files(output: Path, spec: SampleSpec, sample: Sample) -> None:
@@ -143,12 +144,12 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
             or info["sample"]["split"] != split
         ):
             raise ValueError(f"Sample identity mismatch in {path}")
-        with Image.open(BytesIO(bundle.read("rgb.png"))) as decoded:
-            image = np.array(decoded.convert("RGB"))
+        image = decode_rgb(bundle.read("rgb.png"))
         if byte_sha256(image.tobytes()) != info["image_digest"]:
             raise ValueError(f"Image checksum mismatch in {path}")
         with np.load(BytesIO(bundle.read("arrays.npz")), allow_pickle=False) as arrays:
             maps = {name: arrays[name] for name in info["maps"]}
+            retained_coverage = arrays.get("_target_coverage")
             instances = [
                 Instance(
                     **record,
@@ -169,7 +170,17 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
         tuple(params["offset"]),
         tuple(params["plot_bounds"]) if params.get("plot_bounds") else None,
     )
-    return Sample(image, instances, maps, info["sample"], coordinates)
+    hidden = info.get("target_paths_only", False)
+    return Sample(
+        image,
+        [] if hidden else instances,
+        maps,
+        info["sample"],
+        coordinates,
+        target_paths=instances if hidden else None,
+        target_coverage=retained_coverage,
+        target_profile=convert(info.get("target_profile"), Profile | None),
+    )
 
 
 def _valid_sample(path: Path, configuration: str, split: str, index: int) -> bool:

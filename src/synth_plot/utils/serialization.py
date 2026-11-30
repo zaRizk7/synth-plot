@@ -11,6 +11,7 @@ from pathlib import Path
 from msgspec import to_builtins
 from msgspec.json import encode as encode_json
 from msgspec.json import format as format_json
+from msgspec.msgpack import encode as encode_msgpack
 
 
 def legacy_json(
@@ -87,3 +88,20 @@ def write_json(path: Path, value: object, *, sort_keys: bool = False) -> None:
     payload = pretty_json(value, sort_keys=sort_keys)
     with path.open("xb") as stream:
         stream.write(payload + b"\n")
+
+
+def deterministic_msgpack(
+    value: object, *, error: str = "MessagePack requires finite floats"
+) -> bytes:
+    """Encode a finite value with map keys in deterministic order.
+
+    Args:
+        value: MessagePack-compatible value or typed record.
+        error: Message to report for a non-finite value.
+
+    Returns:
+        Deterministic MessagePack bytes.
+    """
+    built = to_builtins(value)
+    require_finite(built, error)
+    return encode_msgpack(built, order="deterministic")

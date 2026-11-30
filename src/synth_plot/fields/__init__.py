@@ -14,6 +14,7 @@ from ..sample.records import Instance, Profile
 from ..sample.types import JSON, Array, Tier
 from .instances import derive_instance
 from .landmarks import landmark_fields, landmark_heatmaps
+from .masks import VISIBLE_FIELDS
 from .masks import segmentation as segmentation
 from .paths import DENSE_FIELDS, nearest_segments, path_relationships
 from .paths import densify_path as densify_path
@@ -153,18 +154,7 @@ def _composite_instances(
     transmittance = front
     visible_ink = (
         np.empty_like(ink)
-        if requested.intersection(
-            (
-                "binary",
-                "semantic",
-                "instance",
-                "panoptic",
-                "visible_multilabel",
-                "visible_coverage",
-                "occluded_coverage",
-                "soft",
-            )
-        )
+        if not requested.isdisjoint(VISIBLE_FIELDS | {"occluded_coverage"})
         else None
     )
     instances: list[Instance] = []
@@ -308,10 +298,4 @@ def derive_targets(
         metadata["instances"] = [
             {"id": item.id, **item.attributes} for item in instances
         ]
-    if "points" not in requested:
-        instances = []
-    return (
-        instances,
-        {name: array for name, array in maps.items() if name in requested},
-        metadata,
-    )
+    return instances, maps, metadata

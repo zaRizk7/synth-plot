@@ -37,9 +37,10 @@ def make_sample(
             replayed.
     """
     from ..fields import derive_targets, select_fields
+    from ..fields.paths import DENSE_FIELDS
     from ..render import render
 
-    if _SUPPORTED_VERSIONS.get(spec.schema_version) != spec.semantics_version:
+    if spec.semantics_version not in _SUPPORTED_VERSIONS.get(spec.schema_version, ()):
         raise ValueError(
             f"Unsupported sample specification versions {spec.schema_version}/{spec.semantics_version}"
         )
@@ -68,7 +69,20 @@ def make_sample(
         scene, spec, rendered, profile, requested, dependencies
     )
     _describe_sample(spec, scene, identifier, requested, metadata)
-    return Sample(rendered.image, instances, maps, metadata, rendered.coordinates)
+    dense = not requested.isdisjoint(DENSE_FIELDS)
+    points = "points" in requested
+    return Sample(
+        rendered.image,
+        instances if points else [],
+        {name: array for name, array in maps.items() if name in requested},
+        metadata,
+        rendered.coordinates,
+        target_paths=instances if dense and not points else None,
+        target_coverage=rendered.ink
+        if "occluded_coverage" in requested and "coverage" not in requested
+        else None,
+        target_profile=profile if dense else None,
+    )
 
 
 def _describe_sample(
