@@ -196,7 +196,16 @@ class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
         if self.kind == "power":
             return np.sign(values) * np.abs(values) ** (1 / self.power)
         if self.kind == "logit":
-            return (1 + np.tanh(values / 2)) / 2
+            # Preserve existing values unless rounding leaves the open domain.
+            restored = (1 + np.tanh(values / 2)) / 2
+            rounded = np.isfinite(values) & ((restored == 0) | (restored == 1))
+            if np.any(rounded):
+                stable = np.exp(-np.logaddexp(0, -values))
+                interior = np.clip(
+                    stable, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)
+                )
+                return np.where(rounded, interior, restored)
+            return restored
         if self.kind == "log":
             return 10.0**values
         if self.kind == "exponential":

@@ -1,5 +1,7 @@
 """Compare chart pixels and aligned targets with native renderer geometry."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -791,3 +793,43 @@ def test_composition_latex_uses_the_correct_operation() -> None:
     assert isinstance(latex, str)
     assert r"\circ" in latex
     assert r"\tanh" not in latex
+
+
+@pytest.mark.parametrize("domain", ("[1e-20,0.001]", "[0.5,0.9999999999999999]"))
+def test_logit_axis_near_domain_boundary(domain: str, tmp_path: Path) -> None:
+    from synth_plot.cli import main
+    from synth_plot.config import load_config
+
+    options = (
+        'space.x_scales=[{kind="logit"}]',
+        f"space.observation_domain={domain}",
+        "space.sizes=[[192,128]]",
+        "space.quality=[]",
+        "space.errorbar_rate=1",
+        "space.band_rate=0",
+        'profile.targets=["points","anatomy"]',
+    )
+    source = load_config(settings=options).generator(seed="review")
+    sample = source[0]
+    for item in sample.instances:
+        assert np.isfinite(item.path_image).all()
+        assert np.isfinite(item.path_data).all()
+        np.testing.assert_allclose(
+            sample.to_image(item.observations_data), item.observations_image, atol=1e-6
+        )
+    args = [arg for option in options for arg in ("--set", option)]
+    assert (
+        main(
+            [
+                "sample",
+                "--index",
+                "0",
+                "--seed",
+                "review",
+                "--out",
+                str(tmp_path / "sample"),
+                *args,
+            ]
+        )
+        == 0
+    )

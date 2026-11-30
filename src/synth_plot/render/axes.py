@@ -33,6 +33,11 @@ def set_scales(ax: Axes, x_scale: AxisScale, y_scale: AxisScale) -> None:
             setter("symlog", linthresh=scale.linthresh)
         else:
             setter("function", functions=(scale.forward, scale.inverse))
+            if scale.kind == "logit":
+                # Error bars query the affine transform before final limits.
+                getattr(ax, f"set_{name}lim")(
+                    np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)
+                )
 
 
 def style_axes(
