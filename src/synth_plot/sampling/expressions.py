@@ -58,8 +58,10 @@ class Expression(msgspec.Struct, frozen=True):
                     f"{self.name!r} expression requires two children and no parameters"
                 )
         elif self.name in EXPRESSION_PARAMETERS:
-            if self.children or len(self.parameters) != len(
-                EXPRESSION_PARAMETERS[self.name]
+            # Stored stochastic expressions can contain any number of phases.
+            if self.children or (
+                self.name != "stochastic"
+                and len(self.parameters) != len(EXPRESSION_PARAMETERS[self.name])
             ):
                 raise ValueError(
                     f"{self.name!r} expression has invalid parameters or children"

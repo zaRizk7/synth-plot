@@ -728,3 +728,17 @@ def test_resolved_curve_checks_array_lengths_before_build() -> None:
         malformed = {**document, field: [True] if field != "noise" else [0.0]}
         with pytest.raises(ValueError, match=field):
             msgspec.convert(malformed, type=CurveSpec)
+
+
+def test_legacy_stochastic_spec_accepts_two_phases() -> None:
+    from synth_plot import SampleSpec, make_sample
+
+    spec = Generator("legacy-stochastic").spec(0)
+    document = msgspec.to_builtins(spec)
+    document["content"]["curves"][0]["expression"] = {
+        "name": "stochastic",
+        "parameters": [0.2, 0.4],
+    }
+    restored = msgspec.msgpack.decode(msgspec.msgpack.encode(document), type=SampleSpec)
+    assert restored.content.curves[0].expression.parameters == (0.2, 0.4)
+    assert make_sample(restored, profile=Profile(targets=("points",))).instances
