@@ -8,7 +8,8 @@ from PIL import Image
 from ..fields.masks import mask_iou
 from ..sample.records import Sample
 from ..sample.types import JSON, Array, Points
-from ..utils.assignment import Match, assign_pairs
+from ..utils.assignment import assign_pairs
+from ..utils.assignment.types import Match
 
 
 def mask_matches(

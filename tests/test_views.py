@@ -194,6 +194,25 @@ def test_assignment_prefers_more_eligible_pairs() -> None:
     ]
 
 
+def test_assignment_accepts_all_pairs_by_default() -> None:
+    from synth_plot.utils.assignment import assign_exact, assign_greedy, assign_pairs
+
+    scores = np.array([[5.0, 4.0], [3.0, 0.0]])
+    greedy = [(0, 0, 5.0), (1, 1, 0.0)]
+    assert assign_pairs(scores) == assign_greedy(scores) == greedy
+    exact = [(0, 1, 4.0), (1, 0, 3.0)]
+    pytest.importorskip("scipy")
+    assert assign_pairs(scores, optimal=True) == assign_exact(scores) == exact
+
+
+@pytest.mark.parametrize("optimal", (False, True))
+def test_assignment_rejects_nonfinite_scores_without_a_mask(optimal: bool) -> None:
+    from synth_plot.utils.assignment import assign_pairs
+
+    with pytest.raises(ValueError, match="scores must be finite"):
+        assign_pairs(np.array([[np.nan]]), optimal=optimal)
+
+
 def test_sparse_transforms_match_full_targets_after_archive_round_trip(
     tmp_path: Path,
 ) -> None:
