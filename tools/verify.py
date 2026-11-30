@@ -17,8 +17,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-import msgspec
 import typer
+from msgspec.json import decode as decode_json
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCHMARKS = tomllib.loads(
@@ -133,7 +133,7 @@ def coverage_report(path: Path) -> None:
         ValueError: Coverage does not meet the statement and branch-reporting
             gate.
     """
-    totals = msgspec.json.decode(path.read_bytes())["totals"]
+    totals = decode_json(path.read_bytes())["totals"]
     statements = 100 * totals["covered_lines"] / max(1, totals["num_statements"])
     branches = 100 * totals["covered_branches"] / max(1, totals["num_branches"])
     print(

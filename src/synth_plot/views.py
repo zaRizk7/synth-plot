@@ -10,8 +10,9 @@ import tomllib
 from functools import cache
 from typing import Literal, cast
 
-import msgspec
 import numpy as np
+from msgspec import Struct, convert
+from msgspec.structs import replace
 from PIL import Image
 
 from .archive_files import byte_sha256
@@ -34,7 +35,7 @@ type Kind = Literal[
 ]
 
 
-class Family(msgspec.Struct, frozen=True):
+class Family(Struct, frozen=True):
     """Five severity settings for a corruption family.
 
     Attributes:
@@ -46,7 +47,7 @@ class Family(msgspec.Struct, frozen=True):
     levels: tuple[float, float, float, float, float]
 
 
-class ReportSettings(msgspec.Struct, frozen=True):
+class ReportSettings(Struct, frozen=True):
     """Controls for the packaged robustness evaluation protocol.
 
     Attributes:
@@ -61,7 +62,7 @@ class ReportSettings(msgspec.Struct, frozen=True):
     visibility_floor: float
 
 
-class Catalogue(msgspec.Struct, frozen=True):
+class Catalogue(Struct, frozen=True):
     """Packaged corruption families, evaluation settings, and capture scenarios.
 
     Attributes:
@@ -85,10 +86,10 @@ def catalogue() -> Catalogue:
         The validated corruption protocol, including per-severity settings.
     """
     payload = resource("configs/default/corruptions.toml")
-    return msgspec.convert(tomllib.loads(payload.read_text()), type=Catalogue)
+    return convert(tomllib.loads(payload.read_text()), type=Catalogue)
 
 
-class Step(msgspec.Struct, frozen=True):
+class Step(Struct, frozen=True):
     """One corruption family at an integer severity from one to five.
 
     Attributes:
@@ -111,7 +112,7 @@ class Step(msgspec.Struct, frozen=True):
             raise ValueError("Corruption severity must be from one to five")
 
 
-class Warp(msgspec.Struct, frozen=True):
+class Warp(Struct, frozen=True):
     """Axis-aligned affine transform in pixel-edge coordinates.
 
     Attributes:
@@ -214,7 +215,7 @@ def _visibility(
         visibility[visible] *= ~occlusion[
             y[visible].astype(int), x[visible].astype(int)
         ]
-    return msgspec.structs.replace(
+    return replace(
         item,
         clipped=clipped,
         visibility=visibility,
@@ -299,7 +300,7 @@ def warp_sample(
         mapped[name] = np.moveaxis(target, 0, -1) if channels_last else target
     instances = [
         _visibility(
-            msgspec.structs.replace(
+            replace(
                 item,
                 observations_image=warp.points(item.observations_image),
                 path_image=warp.points(item.path_image),
@@ -311,7 +312,7 @@ def warp_sample(
     _update_vectors(mapped, instances, (height, width), profile or Profile())
     base_frame = sample.coordinates
     bounds = base_frame.plot_bounds
-    frame = msgspec.structs.replace(
+    frame = replace(
         base_frame,
         scale=(
             base_frame.scale[0] * warp.scale[0],
@@ -404,7 +405,7 @@ def _occlude(
         _visibility(item, (height, width), occluded) for item in sample.instances
     ]
     _update_vectors(maps, instances, (height, width), profile)
-    return msgspec.structs.replace(sample, image=image, instances=instances, maps=maps)
+    return replace(sample, image=image, instances=instances, maps=maps)
 
 
 def view_pair(
@@ -466,9 +467,9 @@ def view_pair(
             view = warp_sample(view, warp, profile=active)
         elif step.kind == "brightness":
             image = np.clip(np.rint(view.image * magnitude), 0, 255).astype(np.uint8)
-            view = msgspec.structs.replace(view, image=image)
+            view = replace(view, image=image)
         else:
-            view = msgspec.structs.replace(
+            view = replace(
                 view,
                 image=photometric(
                     view.image,
@@ -488,7 +489,7 @@ def view_pair(
             "image_digest": byte_sha256(view.image.tobytes()),
         }
     )
-    return sample, msgspec.structs.replace(view, metadata=metadata)
+    return sample, replace(view, metadata=metadata)
 
 
 def counterfactual(
@@ -517,21 +518,21 @@ def counterfactual(
         A sample with the same data and a new appearance.
     """
     strokes = tuple(
-        msgspec.structs.replace(
+        replace(
             stroke,
             color=palette[index % len(palette)] if palette else stroke.color,
             marker=markers[index % len(markers)] if markers else stroke.marker,
         )
         for index, stroke in enumerate(spec.appearance.strokes)
     )
-    appearance = msgspec.structs.replace(
+    appearance = replace(
         spec.appearance,
         strokes=strokes,
         draw_order=draw_order,
         legend_order=legend_order,
     )
     changed = make_sample(
-        msgspec.structs.replace(
+        replace(
             spec,
             schema_version=SPEC_SCHEMA_VERSION
             if spec.font_asset

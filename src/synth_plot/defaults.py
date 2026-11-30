@@ -8,7 +8,7 @@ constructors.
 import tomllib
 from pathlib import Path
 
-import msgspec
+from msgspec import convert
 
 
 def resource(relative_path: str) -> Path:
@@ -40,7 +40,7 @@ def generation_default[T](section: str, key: str, value_type: type[T]) -> T:
     Returns:
         The packaged value converted to the requested type.
     """
-    return msgspec.convert(GENERATION_DEFAULTS[section][key], type=value_type)
+    return convert(GENERATION_DEFAULTS[section][key], type=value_type)
 
 
 GENERATION_FILE = resource("configs/default/generation.toml")

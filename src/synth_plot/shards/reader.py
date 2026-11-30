@@ -7,8 +7,9 @@ renderer and any custom fonts required for replay.
 from io import BytesIO
 from pathlib import Path
 
-import msgspec
 import numpy as np
+from msgspec.json import decode as decode_json
+from msgspec.msgpack import decode as decode_msgpack
 from PIL import Image
 
 from ..font_assets import FontRegistry
@@ -43,7 +44,7 @@ class ShardArchive:
         """
         self.font_assets = dict(font_assets or {})
         self.root = root.resolve()
-        self.manifest = msgspec.json.decode(
+        self.manifest = decode_json(
             (root / "manifest.json").read_bytes(), type=ShardManifest
         )
         self.split = self.manifest.split
@@ -78,7 +79,7 @@ class ShardArchive:
             raise IndexError(index)
         ordinal, slot = divmod(index, self.manifest.shard_size)
         tar, idx = shard_paths(self.root, ordinal)
-        table = msgspec.json.decode(idx.read_bytes(), type=ShardIndex)
+        table = decode_json(idx.read_bytes(), type=ShardIndex)
         if table.configuration != self.manifest.configuration or slot >= len(
             table.entries
         ):
@@ -89,10 +90,8 @@ class ShardArchive:
         ):
             raise ValueError(f"Invalid shard entry for sample {index}")
         with tar.open("rb") as archive:
-            record = msgspec.msgpack.decode(
-                read_member(archive, entry.record), type=Record
-            )
-            spec = msgspec.msgpack.decode(record.spec, type=SampleSpec)
+            record = decode_msgpack(read_member(archive, entry.record), type=Record)
+            spec = decode_msgpack(record.spec, type=SampleSpec)
             if (spec.sample_id, spec.split, spec.subset, spec.index) != (
                 entry.sample_id,
                 self.split,

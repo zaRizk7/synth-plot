@@ -126,7 +126,7 @@ def test_commitizen_maps_release_and_performance_versions(tmp_path: Path) -> Non
 def test_gate_rejects_layer_and_coverage_regressions(tmp_path: Path) -> None:
     from runpy import run_path
 
-    import msgspec
+    from msgspec.json import encode as encode_json
     from pytest import raises
 
     gate = run_path(str(Path(__file__).resolve().parents[1] / "tools" / "verify.py"))
@@ -145,11 +145,11 @@ def test_gate_rejects_layer_and_coverage_regressions(tmp_path: Path) -> None:
         }
     }
     report = tmp_path / "coverage.json"
-    report.write_bytes(msgspec.json.encode(data))
+    report.write_bytes(encode_json(data))
     with raises(ValueError, match="Coverage does not meet"):
         gate["coverage_report"](report)
     data["totals"]["covered_lines"] = 88
-    report.write_bytes(msgspec.json.encode(data))
+    report.write_bytes(encode_json(data))
     gate["coverage_report"](report)
 
 

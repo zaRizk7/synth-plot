@@ -8,7 +8,8 @@ import math
 from functools import cache
 
 import numpy as np
-from msgspec import Struct, json
+from msgspec import Struct
+from msgspec.json import decode as decode_json
 
 from ..defaults import resource
 from ..sampling.keys import digest
@@ -124,7 +125,7 @@ def training_reference() -> TrainingReference:
         The versioned training comparison table held in the package.
     """
     path = resource("assets/references/evaluation-reference.json")
-    return json.decode(path.read_bytes(), type=TrainingReference)
+    return decode_json(path.read_bytes(), type=TrainingReference)
 
 
 def training_distance(spec: SampleSpec) -> float:

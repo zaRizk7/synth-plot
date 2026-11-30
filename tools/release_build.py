@@ -12,10 +12,11 @@ import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
 from zipfile import ZipFile
 
 import typer
+
+from synth_plot.cli_types import PathOption
 
 
 def git(*args: str) -> str:
@@ -118,7 +119,7 @@ def build(output: Path) -> None:
             stamped.replace(output / stamped.name)
 
 
-def main(out: Annotated[Path, typer.Option()]) -> None:
+def main(out: PathOption) -> None:
     """Build the current clean release tag.
 
     Args:

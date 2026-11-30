@@ -11,7 +11,8 @@ import tomllib
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from msgspec import Struct, convert, msgpack, to_builtins
+from msgspec import Struct, convert, to_builtins
+from msgspec.msgpack import encode as encode_msgpack
 
 from .defaults import resource
 from .font_assets import FontAsset, FontRegistry, identify_font
@@ -403,7 +404,7 @@ def canonical_bytes(value: object) -> bytes:
     """
     built = value.document() if isinstance(value, SampleSpec) else to_builtins(value)
     require_finite(built, "Sample specifications require finite floats")
-    return msgpack.encode(built, order="deterministic")
+    return encode_msgpack(built, order="deterministic")
 
 
 def _content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:

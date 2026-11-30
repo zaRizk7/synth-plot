@@ -8,7 +8,9 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-import msgspec
+from msgspec import Struct, ValidationError, convert, field, to_builtins
+from msgspec.json import decode as decode_json
+from msgspec.structs import fields
 
 from .dataset import Generator
 from .defaults import GENERATION_DEFAULTS, GENERATION_FILE
@@ -30,7 +32,7 @@ from .model import (
 type Table = dict[str, object]
 
 
-class Config(msgspec.Struct, frozen=True):
+class Config(Struct, frozen=True):
     """Common generation settings with overrides for named splits.
 
     Attributes:
@@ -45,7 +47,7 @@ class Config(msgspec.Struct, frozen=True):
     splits: dict[str, SplitSpace]
     profile: Profile
     seed: str
-    quotas: dict[str, int] = msgspec.field(default_factory=dict)
+    quotas: dict[str, int] = field(default_factory=dict)
 
     def document(self, *, include_font_paths: bool = True) -> Table:
         """Return the effective config in the overlay format.
@@ -57,14 +59,14 @@ class Config(msgspec.Struct, frozen=True):
         Returns:
             The effective settings in the overlay format.
         """
-        values: Table = msgspec.to_builtins(self)
+        values: Table = to_builtins(self)
         common = space_settings(self.space, include_font_paths=include_font_paths)
         splits = {}
         for name, space in self.splits.items():
             settings = space_settings(space, include_font_paths=include_font_paths)
             if "distributions" in common and "distributions" not in settings:
                 # The split resets the common settings to the packaged bounds.
-                settings["distributions"] = msgspec.to_builtins(space.distributions)
+                settings["distributions"] = to_builtins(space.distributions)
             splits[name] = settings
         values["space"] = common
         values["splits"] = splits
@@ -167,14 +169,14 @@ def decode_record[T](record: type[T], value: object, path: str) -> T:
     """
     if not isinstance(value, dict):
         raise ValueError(f"{path} must be a table")
-    if not issubclass(record, msgspec.Struct):
+    if not issubclass(record, Struct):
         raise TypeError("Configuration record types must be msgspec structs")
-    allowed = {field.name for field in msgspec.structs.fields(record)}
+    allowed = {field.name for field in fields(record)}
     if extra := value.keys() - allowed:
         raise ValueError(f"Unknown configuration key {path}.{sorted(extra)[0]}")
     try:
-        return msgspec.convert(value, type=record)
-    except msgspec.ValidationError as exc:
+        return convert(value, type=record)
+    except ValidationError as exc:
         message, _, location = str(exc).partition(" - at `$")
         location = location.removesuffix("`")
         raise ValueError(f"{path}{location}: {message}") from exc
@@ -296,7 +298,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         overlay = (
             tomllib.loads(path.read_text(encoding="utf-8"))
             if path.suffix.lower() == ".toml"
-            else msgspec.json.decode(path.read_bytes())
+            else decode_json(path.read_bytes())
         )
         if not isinstance(overlay, dict):
             raise ValueError(f"{path} must contain a configuration table")

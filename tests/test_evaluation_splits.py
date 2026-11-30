@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-import msgspec
 import pytest
+from msgspec.json import decode as decode_json
+from msgspec.json import encode as encode_json
 
 from synth_plot.config import load_config
 
@@ -51,9 +52,9 @@ def test_manifest_verifies_payload_and_selection(tmp_path: Path) -> None:
     assert [sample.index for sample in manifest.samples] == [0, 1]
     assert manifest.selectors == ("validation/id",)
     assert manifest.samples[0].spec_digest != manifest.samples[1].spec_digest
-    payload = msgspec.json.decode(path.read_text(encoding="utf-8"))
+    payload = decode_json(path.read_text(encoding="utf-8"))
     payload["samples"][0]["image_digest"] = "bad"
-    path.write_bytes(msgspec.json.encode(payload))
+    path.write_bytes(encode_json(payload))
     with pytest.raises(ValueError, match="Manifest digest"):
         verify_manifest(path)
 

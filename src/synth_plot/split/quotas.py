@@ -12,7 +12,10 @@ from collections.abc import Sequence
 from functools import cache
 from typing import TYPE_CHECKING
 
-import msgspec
+from msgspec import Struct, convert
+from msgspec.json import decode as decode_json
+from msgspec.json import encode as encode_json
+from msgspec.structs import replace
 
 from ..defaults import resource
 from ..model import JSON, SplitSpace, space_settings
@@ -23,7 +26,7 @@ if TYPE_CHECKING:
     from ..dataset import Generator
 
 
-class AxisVariant(msgspec.Struct, frozen=True):
+class AxisVariant(Struct, frozen=True):
     """Near and far overrides for one evaluation shift axis.
 
     Attributes:
@@ -39,7 +42,7 @@ class AxisVariant(msgspec.Struct, frozen=True):
     far_cases: tuple[dict[str, object], ...] = ()
 
 
-class ReleaseDefinition(msgspec.Struct, frozen=True):
+class ReleaseDefinition(Struct, frozen=True):
     """Packaged quotas, shift cases, and provenance reservation settings.
 
     Attributes:
@@ -63,10 +66,10 @@ def definition() -> ReleaseDefinition:
         The frozen release's quotas and shift definitions.
     """
     payload = resource("configs/default/evaluation.toml")
-    return msgspec.convert(tomllib.loads(payload.read_text()), type=ReleaseDefinition)
+    return convert(tomllib.loads(payload.read_text()), type=ReleaseDefinition)
 
 
-class Subset(msgspec.Struct, frozen=True):
+class Subset(Struct, frozen=True):
     """One evaluation namespace with a quota and shift settings.
 
     Attributes:
@@ -93,7 +96,7 @@ class Subset(msgspec.Struct, frozen=True):
             The reservation at this index with its applicable axes.
         """
         if self.name == "test/ood/mixed" and index % 2:
-            return msgspec.structs.replace(self, axes=self.axes[:-1])
+            return replace(self, axes=self.axes[:-1])
         return self
 
     def metadata(self) -> dict[str, JSON]:
@@ -193,7 +196,7 @@ def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpac
     release = definition()
     bounds = {"train": (0, 70), "validation": (70, 80), "test": (80, 100)}
     bucket_low, bucket_high = bounds[subset.split]
-    options = msgspec.json.decode(msgspec.json.encode(space_settings(space)))
+    options = decode_json(encode_json(space_settings(space)))
     options["provenance"] = [bucket_low, bucket_high, release.buckets]
     options["provenance_salt"] = release.salt
     if not subset.axes:

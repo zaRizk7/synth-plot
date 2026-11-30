@@ -11,7 +11,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
 
-import msgspec
+from msgspec import DecodeError, to_builtins
+from msgspec.json import decode as decode_json
+from msgspec.msgpack import encode as encode_msgpack
 from PIL import Image
 
 from ..archive_files import atomic_json, byte_sha256, file_sha256, lock_writer
@@ -70,7 +72,7 @@ def _current_shard(
     """
     spec_only = manifest.format == "spec"
     try:
-        previous = msgspec.json.decode(idx.read_bytes(), type=ShardIndex)
+        previous = decode_json(idx.read_bytes(), type=ShardIndex)
         if (
             previous.configuration == manifest.configuration
             and tuple(item.index for item in previous.entries)
@@ -85,7 +87,7 @@ def _current_shard(
                     if entry.image is not None:
                         read_member(archive, entry.image)
             return True
-    except (OSError, ValueError, msgspec.DecodeError):
+    except (OSError, ValueError, DecodeError):
         pass
     return False
 
@@ -121,9 +123,7 @@ def _write_entry(
             Image.fromarray(sample.image).save(encoded, format="PNG")
             image = _add(archive, f"{identifier}.png", encoded.getvalue())
         record = pack_sample(encoded_spec, generator.profile, sample)
-    ground_truth = _add(
-        archive, f"{identifier}.gt.msgpack", msgspec.msgpack.encode(record)
-    )
+    ground_truth = _add(archive, f"{identifier}.gt.msgpack", encode_msgpack(record))
     return Entry(index, identifier, ground_truth, image)
 
 
@@ -168,7 +168,7 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
                 manifest.configuration, file_sha256(temporary), tuple(entries)
             )
             os.replace(temporary, tar)
-            atomic_json(idx, msgspec.to_builtins(shard))
+            atomic_json(idx, to_builtins(shard))
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -235,9 +235,7 @@ def write_shards(
         if (root / "configuration.json").exists():
             raise ValueError("This directory contains a ZIP archive")
         if manifest_path.exists():
-            previous = msgspec.json.decode(
-                manifest_path.read_bytes(), type=ShardManifest
-            )
+            previous = decode_json(manifest_path.read_bytes(), type=ShardManifest)
             if previous.configuration != identity or count < previous.count:
                 raise ValueError(
                     "Cannot change the configuration or shrink a shard archive"
@@ -255,7 +253,7 @@ def write_shards(
         try:
             for _ in ordered_spawn(_generate_shard, jobs, workers):
                 pass
-            atomic_json(manifest_path, msgspec.to_builtins(manifest))
+            atomic_json(manifest_path, to_builtins(manifest))
             failure.unlink(missing_ok=True)
         except (ValueError, OSError) as exc:
             atomic_json(failure, {"configuration": identity, "error": str(exc)})

@@ -1,10 +1,14 @@
 """Compare chart pixels and aligned targets with native renderer geometry."""
 
-import msgspec
 import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from msgspec import convert, to_builtins
+from msgspec.json import decode as decode_json
+from msgspec.msgpack import decode as decode_msgpack
+from msgspec.msgpack import encode as encode_msgpack
+from msgspec.structs import replace
 
 from synth_plot import AxisScale, Generator, Profile, SplitSpace
 
@@ -355,7 +359,7 @@ def test_geometric_coverage_is_independent_of_opacity() -> None:
         missing_rate=0,
         errorbar_rate=0,
         band_rate=0,
-        drawing=msgspec.structs.replace(
+        drawing=replace(
             SplitSpace().drawing,
             legend_rate=0,
             grid_rate=0,
@@ -371,9 +375,7 @@ def test_geometric_coverage_is_independent_of_opacity() -> None:
     sample = make_sample(spec)
     opaque = Generator(
         "opacity",
-        space=msgspec.structs.replace(
-            space, drawing=msgspec.structs.replace(space.drawing, line_alpha=(1.0,))
-        ),
+        space=replace(space, drawing=replace(space.drawing, line_alpha=(1.0,))),
     )[0]
     alpha = sample.maps["geometric_coverage"][0]
     np.testing.assert_array_equal(alpha, opaque.maps["geometric_coverage"][0])
@@ -390,7 +392,7 @@ def test_geometric_coverage_is_independent_of_opacity() -> None:
 def test_dash_gap_has_path_but_no_ink() -> None:
 
     default = SplitSpace()
-    space = msgspec.structs.replace(
+    space = replace(
         default,
         sizes=((320, 240),),
         instances=(1, 1),
@@ -400,7 +402,7 @@ def test_dash_gap_has_path_but_no_ink() -> None:
         clip_rate=0,
         occlusion_rate=0,
         sample_step=0.25,
-        drawing=msgspec.structs.replace(
+        drawing=replace(
             default.drawing,
             line_styles=("--",),
             markers=("None",),
@@ -421,7 +423,7 @@ def test_field_selection_checks_tiers_and_preserves_values() -> None:
 
     source = Generator("target-selection")
     full = source[0]
-    chosen = msgspec.structs.replace(
+    chosen = replace(
         source, profile=Profile(targets=("distance", "coverage"), tiers=("derived",))
     )[0]
     assert set(chosen.maps) == {"distance", "coverage"}
@@ -460,10 +462,10 @@ def test_nearest_segment_projects_between_samples() -> None:
     assert not fields["affinity"][0, 3, 0]
 
     for invalid in (-1, len(points)):
-        malformed = msgspec.structs.replace(item, edges=np.array([[0, invalid]]))
+        malformed = replace(item, edges=np.array([[0, invalid]]))
         with pytest.raises(ValueError, match="path edge"):
             nearest_segments([malformed], (3, 5), radius=2)
-    degenerate = msgspec.structs.replace(item, edges=np.array([[1, 1]]))
+    degenerate = replace(item, edges=np.array([[1, 1]]))
     point_fields = nearest_segments([degenerate], (1, 5), radius=1)
     assert point_fields["distance"][0, 4] == 0
     assert not point_fields["affinity"][0, -1].any()
@@ -474,7 +476,7 @@ def test_reference_render_and_targets() -> None:
 
     from golden_reference import reference
 
-    expected = msgspec.json.decode(
+    expected = decode_json(
         (Path(__file__).parent / "fixtures" / "render-reference.json").read_text(
             encoding="utf-8"
         )
@@ -495,9 +497,7 @@ def test_soft_mask_and_landmark_heatmap_are_selectable() -> None:
 
     source = Generator("heatmap", space=SplitSpace(sizes=((192, 128),)))
     full = source[0]
-    chosen = msgspec.structs.replace(
-        source, profile=Profile(targets=("soft", "landmark_heatmap"))
-    )[0]
+    chosen = replace(source, profile=Profile(targets=("soft", "landmark_heatmap")))[0]
     assert not chosen.instances
     np.testing.assert_allclose(
         chosen.maps["soft"], full.maps["visible_coverage"].sum(axis=0)
@@ -713,9 +713,9 @@ def test_expression_analysis_window_and_endpoints() -> None:
 def test_expression_rejects_invalid_tree_on_decode(document: dict[str, object]) -> None:
     from synth_plot.sampling.expressions import Expression
 
-    payload = msgspec.msgpack.encode(document)
+    payload = encode_msgpack(document)
     with pytest.raises(ValueError, match="expression"):
-        msgspec.msgpack.decode(payload, type=Expression)
+        decode_msgpack(payload, type=Expression)
 
 
 def test_resolved_curve_checks_array_lengths_before_build() -> None:
@@ -723,11 +723,11 @@ def test_resolved_curve_checks_array_lengths_before_build() -> None:
     from synth_plot.spec import CurveSpec
 
     curve = Generator("curve-shapes").spec(0).content.curves[0]
-    document = msgspec.to_builtins(curve)
+    document = to_builtins(curve)
     for field in ("observed", "breaks", "noise"):
         malformed = {**document, field: [True] if field != "noise" else [0.0]}
         with pytest.raises(ValueError, match=field):
-            msgspec.convert(malformed, type=CurveSpec)
+            convert(malformed, type=CurveSpec)
 
 
 def test_expression_analysis_skips_poles_in_nested_nodes_and_stencils() -> None:
@@ -754,11 +754,11 @@ def test_legacy_stochastic_spec_accepts_two_phases() -> None:
     from synth_plot import SampleSpec, make_sample
 
     spec = Generator("legacy-stochastic").spec(0)
-    document = msgspec.to_builtins(spec)
+    document = to_builtins(spec)
     document["content"]["curves"][0]["expression"] = {
         "name": "stochastic",
         "parameters": [0.2, 0.4],
     }
-    restored = msgspec.msgpack.decode(msgspec.msgpack.encode(document), type=SampleSpec)
+    restored = decode_msgpack(encode_msgpack(document), type=SampleSpec)
     assert restored.content.curves[0].expression.parameters == (0.2, 0.4)
     assert make_sample(restored, profile=Profile(targets=("points",))).instances

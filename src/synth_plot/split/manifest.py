@@ -14,7 +14,8 @@ from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 import numpy as np
-from msgspec import Struct, field, json
+from msgspec import Struct, field
+from msgspec.json import decode as decode_json
 from PIL import Image
 
 from ..archive_files import byte_sha256
@@ -247,7 +248,7 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         ValueError: The manifest contains invalid, repeated, or mismatched
             records.
     """
-    result = json.decode(path.read_bytes(), type=Manifest)
+    result = decode_json(path.read_bytes(), type=Manifest)
     if _merkle(result.samples) != result.merkle_root:
         raise ValueError("Manifest digest does not match its sample records")
     keys: set[tuple[str, int]] = set()

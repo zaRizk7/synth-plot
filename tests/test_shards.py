@@ -3,9 +3,11 @@
 from pathlib import Path
 from tarfile import open as open_tar
 
-import msgspec
 import numpy as np
 import pytest
+from msgspec.json import decode as decode_json
+from msgspec.json import encode as encode_json
+from msgspec.msgpack import decode as decode_msgpack
 
 from synth_plot import Dataset, Generator, SplitSpace
 
@@ -84,9 +86,9 @@ def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
     assert first.maps.cache is not None
     index = tmp_path / "000000.json"
     good = index.read_bytes()
-    payload = msgspec.json.decode(good)
+    payload = decode_json(good)
     payload["entries"][0]["record"]["offset"] += 1
-    index.write_bytes(msgspec.json.encode(payload))
+    index.write_bytes(encode_json(payload))
     with pytest.raises(ValueError, match="checksum"):
         Dataset.offline(tmp_path)[0]
     write_shards(generator, tmp_path, 1)
@@ -102,9 +104,7 @@ def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
     generator = Generator("fails", space=SplitSpace(exclude=(Holdout(),), attempts=1))
     with pytest.raises(ValueError, match=r"Sample train/default\[0\]"):
         write_shards(generator, tmp_path, 1)
-    report = msgspec.json.decode(
-        (tmp_path / "failure.json").read_text(encoding="utf-8")
-    )
+    report = decode_json((tmp_path / "failure.json").read_text(encoding="utf-8"))
     assert report["error"].startswith("Sample train/default[0]")
     assert not (tmp_path / "manifest.json").exists()
 
@@ -121,7 +121,7 @@ def test_compact_record_recovers_exact_paths_and_masks(tmp_path: Path) -> None:
         )
         stream = bundle.extractfile(member)
         assert stream is not None
-        record = msgspec.msgpack.decode(stream.read(), type=Record)
+        record = decode_msgpack(stream.read(), type=Record)
     assert record.version == 2
     assert "instance" in record.deferred_masks and "instance" not in record.maps
     assert all("path_data" not in item.arrays for item in record.instances)

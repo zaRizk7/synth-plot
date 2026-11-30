@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-import msgspec
 import pytest
+from msgspec.json import decode as decode_json
+from msgspec.structs import replace
 
 
 def test_local_release_fetch_and_rebuild_check_hashes(tmp_path: Path) -> None:
@@ -55,7 +56,7 @@ def test_local_release_fetch_and_rebuild_check_hashes(tmp_path: Path) -> None:
         )
         == 0
     )
-    report = msgspec.json.decode(rebuilt.with_suffix(".status.json").read_text())
+    report = decode_json(rebuilt.with_suffix(".status.json").read_text())
     assert report["canonical"] is True
     (copied / "config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Checksum"):
@@ -129,6 +130,6 @@ def test_unsupported_version_fails_before_render() -> None:
     from synth_plot import Generator, make_sample
 
     spec = Generator("unsupported").spec(0)
-    modified = msgspec.structs.replace(spec, semantics_version="0.999")
+    modified = replace(spec, semantics_version="0.999")
     with pytest.raises(ValueError, match="Unsupported sample specification versions"):
         make_sample(modified)

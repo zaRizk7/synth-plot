@@ -12,7 +12,8 @@ from sys import float_info
 from typing import Annotated, Any, Literal, cast
 
 import numpy as np
-from msgspec import UNSET, Meta, Struct, StructMeta, field, structs, to_builtins
+from msgspec import UNSET, Meta, Struct, StructMeta, field, to_builtins
+from msgspec.structs import asdict, astuple
 from numpy.typing import NDArray
 
 from .defaults import generation_default
@@ -540,7 +541,7 @@ class Drawing(Struct, frozen=True):
         Returns:
             The hash of drawing settings other than the local font registry.
         """
-        values = structs.asdict(self)
+        values = asdict(self)
         del values["font_files"]
         return hash(tuple(values.values()))
 
@@ -733,7 +734,7 @@ class SamplingDistributions(Struct, frozen=True, forbid_unknown_fields=True):
             for family, names in EXPRESSION_PARAMETERS.items()
             for name in names
         )
-        return hash((bounds, *structs.astuple(self)[1:]))
+        return hash((bounds, *astuple(self)[1:]))
 
     def __post_init__(self) -> None:
         """Validate parameter names and numeric distribution bounds.

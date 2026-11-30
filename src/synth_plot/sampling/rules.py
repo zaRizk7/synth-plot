@@ -9,8 +9,8 @@ from __future__ import annotations
 from itertools import groupby
 from typing import TYPE_CHECKING
 
-import msgspec
 import numpy as np
+from msgspec.structs import replace
 
 from ..draws import draw_value, ordered_draws
 from ..model import EXPRESSION_PARAMETERS, Holdout, SplitSpace
@@ -212,7 +212,7 @@ def prune(space: SplitSpace) -> SplitSpace:
             changes[field] = options
     if not changes:
         return space
-    return msgspec.structs.replace(
+    return replace(
         space,
         styles=changes.get("styles", space.styles),
         families=changes.get("families", space.families),

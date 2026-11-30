@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
 from zlib import error as DeflateError
 
-import msgspec
 import numpy as np
+from msgspec.json import decode as decode_json
 from PIL import Image
 from PIL import __version__ as pillow_version
 
@@ -146,7 +146,7 @@ def _header(bundle: ZipFile) -> Any:
     Raises:
         ValueError: The ZIP bundle has unsupported schema settings.
     """
-    info = msgspec.json.decode(bundle.read("sample.json"))
+    info = decode_json(bundle.read("sample.json"))
     if info["sample"]["schema"] != SCHEMA:
         raise ValueError(f"Unsupported sample schema {info['sample']['schema']}")
     return info
@@ -297,10 +297,7 @@ def write_dataset(
         if (root / "shard-configuration.json").exists():
             raise ValueError("This directory contains an indexed shard archive")
         if identity.exists():
-            if (
-                msgspec.json.decode(identity.read_bytes())["configuration"]
-                != configuration
-            ):
+            if decode_json(identity.read_bytes())["configuration"] != configuration:
                 raise ValueError("Archive configuration differs from generator")
         else:
             atomic_json(identity, {"configuration": configuration})
@@ -343,7 +340,7 @@ class Archive:
             ValueError: The manifest does not identify a supported ZIP archive.
         """
         self.root = root.resolve()
-        manifest = msgspec.json.decode((root / "manifest.json").read_bytes())
+        manifest = decode_json((root / "manifest.json").read_bytes())
         if manifest["schema"] != SCHEMA:
             raise ValueError(f"Unsupported archive schema {manifest['schema']}")
         self.count: int = manifest["count"]
@@ -390,7 +387,7 @@ def open_archive(
     Returns:
         The reader appropriate to the archive's stored format.
     """
-    header = msgspec.json.decode((root / "manifest.json").read_bytes())
+    header = decode_json((root / "manifest.json").read_bytes())
     if header.get("format") in ("shard", "spec"):
         from .shards.reader import ShardArchive
 

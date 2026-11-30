@@ -17,7 +17,9 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 from urllib.parse import quote, urlsplit
 
-import msgspec
+from msgspec import Struct
+from msgspec.json import decode as decode_json
+from msgspec.structs import replace
 
 from .archive_files import byte_sha256, file_sha256
 from .config import Config, load_config
@@ -31,7 +33,7 @@ from .split.quotas import check_capacity, subset_selection
 DATASET_VERSION = "1.0.0"
 
 
-class ReleaseKey(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+class ReleaseKey(Struct, frozen=True, forbid_unknown_fields=True):
     """Hashes and versions needed to reconstruct a dataset release.
 
     Attributes:
@@ -217,7 +219,7 @@ def verify_release(root: Path) -> ReleaseKey:
             or file_sha256(path) != expected
         ):
             raise ValueError(f"Checksum mismatch for {name}")
-    key = msgspec.json.decode((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
+    key = decode_json((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
     manifest = verify_manifest(root / "manifest.json")
     if manifest.merkle_root != key.manifest_root or manifest.root_seed != key.root_seed:
         raise ValueError("Release manifest does not match its rebuild key")
@@ -366,8 +368,8 @@ def rebuild(
     Raises:
         ValueError: The reference manifest does not match the supplied key.
     """
-    key = msgspec.json.decode(key_file.read_bytes(), type=ReleaseKey)
-    config = msgspec.structs.replace(config, seed=key.root_seed)
+    key = decode_json(key_file.read_bytes(), type=ReleaseKey)
+    config = replace(config, seed=key.root_seed)
     expected: Manifest | None = (
         verify_manifest(reference) if reference is not None else None
     )

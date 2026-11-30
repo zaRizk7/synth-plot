@@ -2,8 +2,12 @@
 
 from pathlib import Path
 
-import msgspec
 import pytest
+from msgspec.json import decode as decode_json
+from msgspec.json import encode as encode_json
+from msgspec.json import schema as json_schema
+from msgspec.msgpack import decode as decode_msgpack
+from msgspec.structs import replace
 
 from synth_plot import (
     Choice,
@@ -375,7 +379,7 @@ def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
         env=env,
         check=True,
     )
-    spec = msgspec.json.decode((tmp_path / "sample/spec.json").read_bytes())
+    spec = decode_json((tmp_path / "sample/spec.json").read_bytes())
     assert all(
         curve["expression"]["parameters"] == [1.25]
         for curve in spec["content"]["curves"]
@@ -399,7 +403,7 @@ def test_config_cli_exports_effective_values(
         "profile.fields=false",
     ]
     assert main(["config", "show", *args]) == 0
-    assert msgspec.json.decode(capsys.readouterr().out)["space"]["drawing"]["dpi"] == 72
+    assert decode_json(capsys.readouterr().out)["space"]["drawing"]["dpi"] == 72
     export = tmp_path / "resolved.json"
     assert main(["config", "export", str(export), *args]) == 0
     restored = load_config(export)
@@ -421,7 +425,7 @@ def test_spec_encoding_is_canonical() -> None:
     spec = source.spec(7)
     assert spec.effects.noise_seed == "16464ae5a8b081fd54940b530ab3b186"
     payload = spec.encode()
-    restored = msgspec.msgpack.decode(payload, type=SampleSpec)
+    restored = decode_msgpack(payload, type=SampleSpec)
     assert restored == spec
     assert restored.encode() == payload
     assert restored.sample_id == source[7].metadata["sample_id"]
@@ -437,16 +441,10 @@ def test_spec_encoding_is_canonical() -> None:
     )
     assert process.stdout.strip() == spec.sample_id
     with pytest.raises(ValueError, match="finite"):
-        msgspec.structs.replace(
-            spec, appearance=msgspec.structs.replace(spec.appearance, dpi=float("nan"))
-        ).encode()
-    altered = msgspec.structs.replace(
-        spec.content.x_scale, linthresh=0.20000000000000004
-    )
+        replace(spec, appearance=replace(spec.appearance, dpi=float("nan"))).encode()
+    altered = replace(spec.content.x_scale, linthresh=0.20000000000000004)
     assert (
-        msgspec.msgpack.decode(
-            canonical_bytes(altered), type=type(altered)
-        ).linthresh.hex()
+        decode_msgpack(canonical_bytes(altered), type=type(altered)).linthresh.hex()
         == altered.linthresh.hex()
     )
 
@@ -500,7 +498,7 @@ def test_sample_cli_uses_resolved_spec(tmp_path: Path) -> None:
         )
         == 0
     )
-    spec = msgspec.json.decode((output / "spec.json").read_bytes(), type=SampleSpec)
+    spec = decode_json((output / "spec.json").read_bytes(), type=SampleSpec)
     expected = make_sample(spec)
     assert (
         expected.metadata["sample_id"] == Generator("example")[7].metadata["sample_id"]
@@ -524,9 +522,9 @@ def test_spec_schema_matches_published_file() -> None:
         / "schemas"
         / f"sample-{SPEC_SCHEMA_VERSION}.json"
     )
-    assert msgspec.json.decode(
-        schema.read_text(encoding="utf-8")
-    ) == msgspec.json.decode(msgspec.json.encode(msgspec.json.schema(SampleSpec)))
+    assert decode_json(schema.read_text(encoding="utf-8")) == decode_json(
+        encode_json(json_schema(SampleSpec))
+    )
 
 
 def test_quality_tiers_resolve_size_and_dpi() -> None:
@@ -605,8 +603,8 @@ def test_generation_records_support_struct_updates_and_fresh_registries() -> Non
 
     first = SplitSpace()
     second = SplitSpace()
-    adjusted = msgspec.structs.replace(first.drawing, dpi=83)
-    updated = msgspec.structs.replace(first, drawing=adjusted)
+    adjusted = replace(first.drawing, dpi=83)
+    updated = replace(first, drawing=adjusted)
     source = Generator("record-parity", space=updated)
     restored = pickle.loads(pickle.dumps(source))
     assert restored.spec(0).encode() == source.spec(0).encode()
@@ -621,7 +619,7 @@ def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
     original = Generator("refactor-parity").spec(0)
     assert original.sample_id == "39489f528c184e9a27eb72d95a8dad2b7b9ef4d9"
     packed = original.encode()
-    assert msgspec.msgpack.decode(packed, type=SampleSpec).encode() == packed
+    assert decode_msgpack(packed, type=SampleSpec).encode() == packed
 
 
 def test_starter_config_changes_expression_parameters(tmp_path: Path) -> None:

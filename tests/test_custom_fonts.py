@@ -4,9 +4,9 @@ from hashlib import sha256
 from pathlib import Path
 
 import matplotlib as mpl
-import msgspec
 import numpy as np
 import pytest
+from msgspec.json import decode as decode_json
 
 from synth_plot import Dataset, SampleSpec, make_sample
 from synth_plot.cli import main
@@ -50,9 +50,7 @@ def test_custom_font_replays_after_relocation(
         == 0
     )
     assert (
-        msgspec.json.decode(
-            (chart / "spec.json").read_bytes(), type=SampleSpec
-        ).font_asset
+        decode_json((chart / "spec.json").read_bytes(), type=SampleSpec).font_asset
         == spec.font_asset
     )
 

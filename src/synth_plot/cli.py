@@ -10,12 +10,26 @@ import tracemalloc
 from pathlib import Path
 from statistics import median
 from time import perf_counter
-from typing import Annotated, Literal
 
-import msgspec
 import typer
-from typer import Option
+from msgspec.json import schema as json_schema
 
+from .cli_types import (
+    ArchiveFormat,
+    ConfigPaths,
+    Count,
+    NonnegativeIntOption,
+    OptionalNonnegativeIntOption,
+    OptionalPathOption,
+    OptionalPositiveIntOption,
+    OptionalTextListOption,
+    OptionalTextOption,
+    PathOption,
+    PositiveIntOption,
+    Seed,
+    Settings,
+    TextListOption,
+)
 from .config import load_config, write_starter
 from .dataset import Generator
 from .serialization import pretty_json, write_json
@@ -27,17 +41,6 @@ config_app = typer.Typer(help="Inspect and write effective configuration.")
 app.add_typer(config_app, name="config")
 manifest_app = typer.Typer(help="Build and verify evaluation manifests.")
 app.add_typer(manifest_app, name="manifest")
-
-# Typer reads option metadata from the runtime Annotated object.
-ConfigPaths = Annotated[
-    list[Path] | None, Option("--config", help="Apply a TOML or JSON overlay.")
-]
-Settings = Annotated[
-    list[str] | None, Option("--set", help="Override a setting with key=value.")
-]
-Seed = Annotated[str, Option(help="Root seed.")]
-Count = Annotated[int, Option(help="Number of samples.")]
-ArchiveFormat = Annotated[Literal["zip", "shard", "spec"], Option("--format")]
 
 
 def benchmark_generator(generator: Generator, count: int) -> dict[str, float | int]:
@@ -83,7 +86,7 @@ def generate(
     count: Count,
     workers: int = 1,
     archive_format: ArchiveFormat = "zip",
-    shard_size: Annotated[int, Option(min=1)] = 64,
+    shard_size: PositiveIntOption = 64,
     subset: str | None = None,
     split: str = "train",
     config: ConfigPaths = None,
@@ -126,9 +129,9 @@ def generate(
 
 @app.command()
 def sample(
-    index: Annotated[int, Option(min=0)],
-    out: Annotated[Path, Option()],
-    seed: Annotated[str | None, Option()] = None,
+    index: NonnegativeIntOption,
+    out: PathOption,
+    seed: OptionalTextOption = None,
     split: str = "train",
     config: ConfigPaths = None,
     settings: Settings = None,
@@ -160,7 +163,7 @@ def sample(
 @app.command()
 def schema() -> None:
     """Print the JSON Schema for a resolved sample specification."""
-    typer.echo(pretty_json(msgspec.json.schema(SampleSpec), sort_keys=True).decode())
+    typer.echo(pretty_json(json_schema(SampleSpec), sort_keys=True).decode())
 
 
 @app.command()
@@ -221,11 +224,11 @@ def benchmark(
 
 @app.command(name="release-prep")
 def release_prep(
-    out: Annotated[Path, Option()],
-    lock: Annotated[Path, Option()] = Path("uv.lock"),
-    subset: Annotated[list[str] | None, Option()] = None,
-    limit: Annotated[int | None, Option(min=0)] = None,
-    workers: Annotated[int, Option(min=1)] = 1,
+    out: PathOption,
+    lock: PathOption = Path("uv.lock"),
+    subset: OptionalTextListOption = None,
+    limit: OptionalNonnegativeIntOption = None,
+    workers: PositiveIntOption = 1,
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
@@ -252,7 +255,7 @@ def release_prep(
 
 
 @app.command()
-def fetch(source: str, out: Annotated[Path, Option()]) -> None:
+def fetch(source: str, out: PathOption) -> None:
     """Fetch a release directory and verify its checksums.
 
     Args:
@@ -266,14 +269,14 @@ def fetch(source: str, out: Annotated[Path, Option()]) -> None:
 
 @app.command(name="rebuild")
 def rebuild_release(
-    key: Annotated[Path, Option()],
-    out: Annotated[Path, Option()],
-    reference: Annotated[Path | None, Option()] = None,
-    subset: Annotated[list[str] | None, Option()] = None,
-    limit: Annotated[int | None, Option(min=0)] = None,
+    key: PathOption,
+    out: PathOption,
+    reference: OptionalPathOption = None,
+    subset: OptionalTextListOption = None,
+    limit: OptionalNonnegativeIntOption = None,
     config: ConfigPaths = None,
     settings: Settings = None,
-    workers: Annotated[int, Option(min=1)] = 1,
+    workers: PositiveIntOption = 1,
 ) -> None:
     """Rebuild a manifest and compare it with a release key.
 
@@ -312,8 +315,8 @@ def rebuild_release(
 @app.command()
 def inspect(
     archive: Path,
-    out: Annotated[Path, Option()],
-    limit: Annotated[int, Option(min=1)] = 12,
+    out: PathOption,
+    limit: PositiveIntOption = 12,
     style: str | None = None,
     split: str | None = None,
     difficulty: int | None = None,
@@ -351,14 +354,14 @@ def inspect(
 
 @app.command()
 def evaluate(
-    out: Annotated[Path, Option()],
+    out: PathOption,
     config: ConfigPaths = None,
     settings: Settings = None,
-    count: Annotated[int | None, Option(min=1)] = None,
+    count: OptionalPositiveIntOption = None,
     full: bool = False,
     interactions: bool = False,
     scenarios: bool = False,
-    workers: Annotated[int, Option(min=1)] = 1,
+    workers: PositiveIntOption = 1,
 ) -> None:
     """Measure paired corruption severity on the frozen test ID namespace.
 
@@ -390,8 +393,8 @@ def evaluate(
 
 @manifest_app.command(name="plan")
 def manifest_plan(
-    subset: Annotated[list[str] | None, Option()] = None,
-    limit: Annotated[int | None, Option(min=0)] = None,
+    subset: OptionalTextListOption = None,
+    limit: OptionalNonnegativeIntOption = None,
     config: ConfigPaths = None,
     settings: Settings = None,
 ) -> None:
@@ -418,11 +421,11 @@ def manifest_plan(
 @manifest_app.command(name="build")
 def manifest_build(
     output: Path,
-    subset: Annotated[list[str] | None, Option()] = None,
-    limit: Annotated[int | None, Option(min=0)] = None,
+    subset: OptionalTextListOption = None,
+    limit: OptionalNonnegativeIntOption = None,
     config: ConfigPaths = None,
     settings: Settings = None,
-    workers: Annotated[int, Option(min=1)] = 1,
+    workers: PositiveIntOption = 1,
 ) -> None:
     """Write a new manifest for selected evaluation subsets.
 
@@ -473,7 +476,7 @@ def manifest_verify(
 def manifest_select(
     source: Path,
     output: Path,
-    subset: Annotated[list[str], Option()],
+    subset: TextListOption,
 ) -> None:
     """Write a subset of an existing manifest.
 

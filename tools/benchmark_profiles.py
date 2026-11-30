@@ -18,10 +18,11 @@ from statistics import median
 from time import perf_counter
 from typing import Annotated
 
-import msgspec
 import typer
+from msgspec.structs import replace
 
 from synth_plot import Generator, Profile, SplitSpace
+from synth_plot.cli_types import NonnegativeIntOption, PathOption, PositiveIntOption
 from synth_plot.serialization import pretty_json
 from synth_plot.storage import RENDERER
 
@@ -33,7 +34,7 @@ LEAN = Profile(targets=("points",))
 SEGMENTATION = Profile(
     points=True, anatomy=False, mathematics=False, fields=False, landmarks=False
 )
-DENSE = msgspec.structs.replace(SEGMENTATION, fields=True)
+DENSE = replace(SEGMENTATION, fields=True)
 
 
 def generator(size: tuple[int, int], instances: int, profile: Profile) -> Generator:
@@ -189,10 +190,10 @@ def timed_scaling(count: int) -> list[dict[str, float]]:
 
 
 def main(
-    out: Annotated[Path, typer.Option()],
-    count: Annotated[int, typer.Option(min=1)] = WORK["count"],
-    drift_count: Annotated[int, typer.Option(min=0)] = 0,
-    scaling_count: Annotated[int, typer.Option(min=0)] = 0,
+    out: PathOption,
+    count: PositiveIntOption = WORK["count"],
+    drift_count: NonnegativeIntOption = 0,
+    scaling_count: NonnegativeIntOption = 0,
     full: Annotated[bool, typer.Option("--full")] = False,
     drift_only: Annotated[bool, typer.Option("--drift-only")] = False,
 ) -> None:

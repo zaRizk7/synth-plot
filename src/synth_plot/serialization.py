@@ -8,7 +8,9 @@ import json
 import math
 from pathlib import Path
 
-import msgspec
+from msgspec import to_builtins
+from msgspec.json import encode as encode_json
+from msgspec.json import format as format_json
 
 
 def legacy_json(
@@ -64,10 +66,10 @@ def pretty_json(value: object, *, sort_keys: bool = False) -> bytes:
     Returns:
         Validated JSON bytes with two-space indentation.
     """
-    built = msgspec.to_builtins(value)
+    built = to_builtins(value)
     require_finite(built, "JSON requires finite floats")
-    return msgspec.json.format(
-        msgspec.json.encode(built, order="sorted" if sort_keys else None), indent=2
+    return format_json(
+        encode_json(built, order="sorted" if sort_keys else None), indent=2
     )
 
 

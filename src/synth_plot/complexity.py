@@ -10,8 +10,8 @@ from bisect import bisect_right
 from functools import cache
 from typing import TYPE_CHECKING
 
-import msgspec
 import numpy as np
+from msgspec.json import decode as decode_json
 
 from .defaults import resource
 from .model import JSON
@@ -78,9 +78,7 @@ def calibration() -> tuple[int, tuple[float, ...]]:
     Returns:
         The calibration version and four ascending score cutoffs.
     """
-    data = msgspec.json.decode(
-        resource("assets/references/complexity.json").read_bytes()
-    )
+    data = decode_json(resource("assets/references/complexity.json").read_bytes())
     return int(data["version"]), tuple(float(value) for value in data["cutoffs"])
 
 

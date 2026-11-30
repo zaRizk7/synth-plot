@@ -7,7 +7,8 @@ and write them to an explicit path.
 import sys
 from pathlib import Path
 
-import msgspec
+from msgspec.json import encode as encode_json
+from msgspec.json import format as format_json
 
 from synth_plot.config import load_config
 from synth_plot.split.reference import TrainingReference, reference_row
@@ -28,9 +29,7 @@ def main(output: Path) -> None:
         tuple(spec.sample_id for spec in specs),
         tuple(reference_row(spec) for spec in specs),
     )
-    output.write_bytes(
-        msgspec.json.format(msgspec.json.encode(reference), indent=2) + b"\n"
-    )
+    output.write_bytes(format_json(encode_json(reference), indent=2) + b"\n")
 
 
 if __name__ == "__main__":
