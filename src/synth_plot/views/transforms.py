@@ -237,9 +237,7 @@ def warp_sample(
             ),
             (height, width),
         )
-        for item in (
-            sample.target_paths if sample.target_paths is not None else sample.instances
-        )
+        for item in sample.paths_for_targets
     ]
     active = profile or sample.target_profile or Profile()
     dense = _rebuild_dense_fields(sample.maps, instances, (height, width), active)
@@ -292,6 +290,8 @@ def warp_sample(
         "offset": list(warp.offset),
         "size": list(warp.size),
     }
+    if "image_digest" in metadata:
+        metadata["image_digest"] = byte_sha256(warped.tobytes())
     if isinstance(source_id := sample.metadata.get("sample_id"), str):
         metadata["base_sample_id"] = source_id
         metadata["sample_id"] = byte_sha256(

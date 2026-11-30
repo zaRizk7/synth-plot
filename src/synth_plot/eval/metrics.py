@@ -207,7 +207,12 @@ def darkest_score(sample: Sample) -> float:
 
     Returns:
         Intersection over union between thresholded dark pixels and foreground.
+
+    Raises:
+        ValueError: The sample has no binary foreground target.
     """
+    if "binary" not in sample.maps:
+        raise ValueError("Foreground scoring requires the binary target")
     gray = np.asarray(Image.fromarray(sample.image).convert("L"))
     return mask_iou(gray < np.quantile(gray, 0.05), sample.maps["binary"])
 

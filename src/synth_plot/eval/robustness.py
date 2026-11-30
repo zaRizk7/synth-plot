@@ -152,12 +152,14 @@ def _measure_sample(
     base = source[index]
     results = {name: _ConditionStats() for name in conditions}
     initial = score(base)
-    visible = sum(np.count_nonzero(item.visible) for item in base.instances)
+    visible = sum(np.count_nonzero(item.visible) for item in base.paths_for_targets)
     for name, steps in conditions.items():
         _, derived = view_pair(base, steps, profile=profile)
         ssim = measure_similarity(base, derived)
         final = score(derived)
-        remaining = sum(np.count_nonzero(item.visible) for item in derived.instances)
+        remaining = sum(
+            np.count_nonzero(item.visible) for item in derived.paths_for_targets
+        )
         weak = ssim < settings.image_floor or (
             visible and remaining / visible < settings.visibility_floor
         )

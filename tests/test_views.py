@@ -343,3 +343,61 @@ def test_occlusion_retains_the_applied_profile_and_updates_sparse_landmarks(
         )
         warped = warp_sample(result, Warp((1, 1), (0, 0), (192, 128)))
         np.testing.assert_array_equal(warped.maps["distance"], result.maps["distance"])
+
+
+def test_sparse_robustness_uses_retained_paths_for_visibility() -> None:
+    from synth_plot import Profile
+    from synth_plot.eval import robustness_report
+
+    space = SplitSpace(sizes=((192, 128),), quality=())
+    for targets in (("points", "distance"), ("distance",)):
+        source = Generator("review3", space=space, profile=Profile(targets=targets))
+        report = robustness_report(
+            source,
+            count=12,
+            score=lambda _: 1,
+            measure_similarity=lambda *_: 1,
+        )
+        conditions = report["conditions"]
+        assert isinstance(conditions, dict)
+        occlusion = conditions["occlusion/5"]
+        assert isinstance(occlusion, dict)
+        pairs = occlusion["pairs"]
+        assert isinstance(pairs, list)
+        pair = pairs[11]
+        assert isinstance(pair, dict)
+        assert pair["evidence_floor"] is True
+
+
+def test_direct_warp_refreshes_a_derived_view_image_digest() -> None:
+    from synth_plot.utils.digest import byte_sha256
+    from synth_plot.views import Step, Warp, view_pair, warp_sample
+
+    base = Generator("warp", space=SplitSpace(sizes=((192, 128),), quality=()))[0]
+    _, view = view_pair(base, (Step("brightness", 3),))
+    warped = warp_sample(view, Warp((-1, 1), (192, 0), (192, 128)))
+    assert warped.metadata["image_digest"] == byte_sha256(warped.image.tobytes())
+
+
+def test_evaluate_cli_supplies_binary_target_for_default_score(tmp_path: Path) -> None:
+    from msgspec.json import decode as decode_json
+
+    from synth_plot.cli import main
+
+    pytest.importorskip("skimage")
+    output = tmp_path / "report.json"
+    status = main(
+        [
+            "evaluate",
+            "--count",
+            "1",
+            "--out",
+            str(output),
+            "--set",
+            'profile.targets=["points"]',
+            "--set",
+            "space.sizes=[[192,128]]",
+        ]
+    )
+    assert status == 0
+    assert decode_json(output.read_bytes())["count"] == 1

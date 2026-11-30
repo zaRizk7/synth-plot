@@ -118,9 +118,7 @@ def _occlude(
     hidden = sample.target_paths is not None
     instances = [
         _visibility(item, (height, width), occluded)
-        for item in (
-            sample.target_paths if sample.target_paths is not None else sample.instances
-        )
+        for item in sample.paths_for_targets
     ]
     dense = _rebuild_dense_fields(sample.maps, instances, (height, width), profile)
     maps = {

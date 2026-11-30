@@ -9,9 +9,11 @@ from time import perf_counter
 
 import typer
 from msgspec.json import schema as json_schema
+from msgspec.structs import replace
 
 from ..config.loader import load_config
 from ..dataset import Generator
+from ..fields import select_fields
 from ..spec.records import SampleSpec
 from ..storage.archive import audit_splits
 from ..utils.serialization import pretty_json
@@ -186,6 +188,12 @@ def evaluate(
 
     resolved = load_config(*(config or ()), settings=settings or ())
     source = resolved.generator(split="test", subset="test/id")
+    requested, _ = select_fields(source.profile)
+    if "binary" not in requested:
+        profile = replace(
+            source.profile, targets=tuple(sorted(requested | {"binary"})), tiers=None
+        )
+        source = replace(source, profile=profile)
     report = robustness_report(
         source,
         count=count or (1000 if full else 500),
