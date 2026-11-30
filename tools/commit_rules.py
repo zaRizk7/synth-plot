@@ -7,6 +7,7 @@ history command checks all branch and tag commits.
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import subprocess
 import sys
@@ -99,9 +100,24 @@ def _semantics_version(revision: str) -> int | None:
     """
     for path in _SPEC_PATHS:
         source = git("show", f"{revision}:{path}", check=False)
-        match = re.search(r"^SEMANTICS_VERSION\s*=\s*(?:\x220\.)?([0-9]+)\b", source, re.M)
-        if match:
-            return int(match[1])
+        for statement in ast.parse(source).body:
+            if isinstance(statement, ast.Assign):
+                targets = statement.targets
+            elif isinstance(statement, ast.AnnAssign):
+                targets = [statement.target]
+            else:
+                continue
+            if any(
+                isinstance(target, ast.Name) and target.id == "SEMANTICS_VERSION"
+                for target in targets
+            ):
+                value = statement.value
+                if isinstance(value, ast.Constant) and type(value.value) is int:
+                    return value.value
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    match = re.fullmatch(r"0\.([1-9][0-9]*)", value.value)
+                    if match:
+                        return int(match[1])
     return None
 
 

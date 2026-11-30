@@ -205,7 +205,7 @@ def test_semantics_trailer_tracks_spec_versions_across_moves(tmp_path: Path) -> 
     subprocess.run(
         ["git", "commit", "--no-verify", "-qF", str(message)], cwd=tmp_path, check=True
     )
-    current.write_text("SEMANTICS_VERSION = 10\n", encoding="utf-8")
+    current.write_text("SEMANTICS_VERSION: int = 10\n", encoding="utf-8")
     subprocess.run(["git", "add", "src"], cwd=tmp_path, check=True)
     result = subprocess.run(
         [*args, "message", str(message)], cwd=tmp_path, capture_output=True, text=True
