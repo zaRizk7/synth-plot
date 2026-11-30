@@ -29,7 +29,9 @@ from .spec import (
     make_sample,
 )
 
-Kind = Literal["blur", "noise", "brightness", "shift", "jpeg", "occlusion", "thumbnail"]
+type Kind = Literal[
+    "blur", "noise", "brightness", "shift", "jpeg", "occlusion", "thumbnail"
+]
 
 
 class Family(msgspec.Struct, frozen=True):

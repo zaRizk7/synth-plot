@@ -18,8 +18,8 @@ from numpy.typing import NDArray
 from .defaults import generation_default
 from .font_assets import DEFAULT_FONTS
 
-Array = NDArray[Any]
-Points = NDArray[np.float64]
+type Array = NDArray[Any]
+type Points = NDArray[np.float64]
 type JSON = None | bool | int | float | str | list[JSON] | dict[str, JSON]
 
 EXPRESSION_DERIVATIVE_STEP = 1e-5
@@ -71,10 +71,10 @@ _AXIS_DEFAULTS: dict[str, Any] = {
 }
 
 
-Tier = Literal["observable", "derived", "ambiguous", "privileged"]
+type Tier = Literal["observable", "derived", "ambiguous", "privileged"]
 
 
-LegendLocation = Literal[
+type LegendLocation = Literal[
     "best",
     "upper right",
     "upper left",
@@ -89,10 +89,10 @@ LegendLocation = Literal[
 ]
 
 
-SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
+type SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
 
 
-Presentation = Literal["standard", "sparkline", "vertical_time"]
+type Presentation = Literal["standard", "sparkline", "vertical_time"]
 
 
 class _AxisScaleMeta(msgspec.StructMeta):
@@ -636,13 +636,34 @@ class Observation(msgspec.Struct, frozen=True):
             lower uncertainty.
     """
 
-    shared_grid: bool
-    noise_std: float
-    heteroscedasticity: float
-    dropout_bias: float
-    outlier_rate: float
-    outlier_scale: float
-    uncertainty_asymmetry: float
+    shared_grid: Annotated[
+        bool, msgspec.Meta(description="Use one x grid for every series.")
+    ]
+    noise_std: Annotated[
+        float, msgspec.Meta(ge=0, description="Measurement noise in y data units.")
+    ]
+    heteroscedasticity: Annotated[
+        float,
+        msgspec.Meta(
+            ge=0, description="Noise scale increase with normalized response."
+        ),
+    ]
+    dropout_bias: Annotated[
+        float,
+        msgspec.Meta(
+            ge=0, le=1, description="Dropout increase with normalized response."
+        ),
+    ]
+    outlier_rate: Annotated[
+        float,
+        msgspec.Meta(ge=0, le=1, description="Probability of a measurement outlier."),
+    ]
+    outlier_scale: Annotated[
+        float, msgspec.Meta(ge=0, description="Outlier scale in y data units.")
+    ]
+    uncertainty_asymmetry: Annotated[
+        float, msgspec.Meta(gt=0, description="Upper-to-lower uncertainty ratio.")
+    ]
 
     def __post_init__(self) -> None:
         """Validate noise, dropout, outlier, and uncertainty settings.

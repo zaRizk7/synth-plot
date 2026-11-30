@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar, overload
+from typing import TYPE_CHECKING, Any, overload
 
 import msgspec
 
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from .storage import Archive
 
 SCHEMA = ARCHIVE_SCHEMA
-T = TypeVar("T")
 
 
 class Generator(msgspec.Struct, frozen=True, dict=True):

@@ -5,7 +5,6 @@ retaining ragged targets in sample order.
 """
 
 from collections.abc import Iterator, Sized
-from typing import TypeVar
 
 import msgspec
 
@@ -19,8 +18,6 @@ except ModuleNotFoundError as exc:
 from .dataset import Dataset
 from .model import Sample
 from .sampling.keys import digest
-
-T = TypeVar("T")
 
 
 class TorchDataset[T](torch.utils.data.Dataset[T]):

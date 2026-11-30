@@ -39,7 +39,7 @@ _BASE_INSTANCE_ARRAYS = frozenset(INSTANCE_ARRAYS) - {"path_data"}
 _DTYPE_NAMES = ("bool", "uint8", "uint16", "uint32", "int64", "float32", "float64")
 
 
-Codec = Literal["raw-zlib", "raw-zlib-v1", "bits-v1", "alpha8-v1", "xor-f32-v1"]
+type Codec = Literal["raw-zlib", "raw-zlib-v1", "bits-v1", "alpha8-v1", "xor-f32-v1"]
 
 
 class ArrayRecord(msgspec.Struct, frozen=True, forbid_unknown_fields=True):

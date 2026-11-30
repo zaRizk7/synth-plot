@@ -27,14 +27,10 @@ app.add_typer(config_app, name="config")
 manifest_app = typer.Typer(help="Build and verify evaluation manifests.")
 app.add_typer(manifest_app, name="manifest")
 
-ConfigPaths = Annotated[
-    list[Path] | None, typer.Option("--config", help="Apply a TOML or JSON overlay.")
-]
-Settings = Annotated[
-    list[str] | None, typer.Option("--set", help="Override a setting with key=value.")
-]
-Seed = Annotated[str, typer.Option(help="Root seed.")]
-Count = Annotated[int, typer.Option(help="Number of samples.")]
+CONFIG_OPTION = typer.Option("--config", help="Apply a TOML or JSON overlay.")
+SET_OPTION = typer.Option("--set", help="Override a setting with key=value.")
+SEED_OPTION = typer.Option(help="Root seed.")
+COUNT_OPTION = typer.Option(help="Number of samples.")
 
 
 def benchmark_generator(generator: Generator, count: int) -> dict[str, float | int]:
@@ -76,8 +72,8 @@ def benchmark_generator(generator: Generator, count: int) -> dict[str, float | i
 @app.command()
 def generate(
     output: Path,
-    seed: Seed,
-    count: Count,
+    seed: Annotated[str, SEED_OPTION],
+    count: Annotated[int, COUNT_OPTION],
     workers: int = 1,
     archive_format: Annotated[
         Literal["zip", "shard", "spec"], typer.Option("--format")
@@ -85,8 +81,8 @@ def generate(
     shard_size: Annotated[int, typer.Option(min=1)] = 64,
     subset: str | None = None,
     split: str = "train",
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
     """Write or resume an offline split.
 
@@ -129,8 +125,8 @@ def sample(
     out: Annotated[Path, typer.Option()],
     seed: Annotated[str | None, typer.Option()] = None,
     split: str = "train",
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
     """Write one chart and its resolved specification.
 
@@ -181,11 +177,11 @@ def audit(archives: list[Path]) -> None:
 @app.command(name="bench")
 @app.command(name="benchmark")
 def benchmark(
-    seed: Seed,
-    count: Count,
+    seed: Annotated[str, SEED_OPTION],
+    count: Annotated[int, COUNT_OPTION],
     split: str = "train",
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
     max_median_seconds: float | None = None,
     max_traced_bytes: int | None = None,
 ) -> None:
@@ -225,8 +221,8 @@ def release_prep(
     subset: Annotated[list[str] | None, typer.Option()] = None,
     limit: Annotated[int | None, typer.Option(min=0)] = None,
     workers: Annotated[int, typer.Option(min=1)] = 1,
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
     """Prepare and verify a release candidate on disk.
 
@@ -270,8 +266,8 @@ def rebuild_release(
     reference: Annotated[Path | None, typer.Option()] = None,
     subset: Annotated[list[str] | None, typer.Option()] = None,
     limit: Annotated[int | None, typer.Option(min=0)] = None,
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
     workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
     """Rebuild a manifest and compare it with a release key.
@@ -351,8 +347,8 @@ def inspect(
 @app.command()
 def evaluate(
     out: Annotated[Path, typer.Option()],
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
     count: Annotated[int | None, typer.Option(min=1)] = None,
     full: bool = False,
     interactions: bool = False,
@@ -391,8 +387,8 @@ def evaluate(
 def manifest_plan(
     subset: Annotated[list[str] | None, typer.Option()] = None,
     limit: Annotated[int | None, typer.Option(min=0)] = None,
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
     """Check that the evaluation spec namespaces can meet their quotas.
 
@@ -419,8 +415,8 @@ def manifest_build(
     output: Path,
     subset: Annotated[list[str] | None, typer.Option()] = None,
     limit: Annotated[int | None, typer.Option(min=0)] = None,
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
     workers: Annotated[int, typer.Option(min=1)] = 1,
 ) -> None:
     """Write a new manifest for selected evaluation subsets.
@@ -448,8 +444,8 @@ def manifest_build(
 def manifest_verify(
     path: Path,
     regenerate: bool = False,
-    config: ConfigPaths = None,
-    settings: Settings = None,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
 ) -> None:
     """Verify the records and optionally reproduce each sample.
 
@@ -501,7 +497,10 @@ def config_init(output: Path) -> None:
 
 
 @config_app.command()
-def show(config: ConfigPaths = None, settings: Settings = None) -> None:
+def show(
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
+) -> None:
     """Show the effective config as JSON.
 
     Args:
@@ -514,7 +513,11 @@ def show(config: ConfigPaths = None, settings: Settings = None) -> None:
 
 
 @config_app.command()
-def export(output: Path, config: ConfigPaths = None, settings: Settings = None) -> None:
+def export(
+    output: Path,
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
+) -> None:
     """Write the effective config to a new JSON file.
 
     Args:
@@ -534,7 +537,10 @@ def export(output: Path, config: ConfigPaths = None, settings: Settings = None) 
 
 
 @config_app.command()
-def validate(config: ConfigPaths = None, settings: Settings = None) -> None:
+def validate(
+    config: Annotated[list[Path] | None, CONFIG_OPTION] = None,
+    settings: Annotated[list[str] | None, SET_OPTION] = None,
+) -> None:
     """Validate settings and sampling rules.
 
     Args:
