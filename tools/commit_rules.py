@@ -15,6 +15,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+_SPEC_PATHS = ("src/synth_plot/spec/records.py", "src/synth_plot/spec.py")
+
 
 def git(*args: str, check: bool = True) -> str:
     """Return the standard output of a repository Git command.
@@ -84,9 +86,6 @@ def _scopes(paths: list[str], rules: dict[str, Any]) -> set[str]:
         ):
             owners.add("project")
     return owners or {"project"}
-
-
-_SPEC_PATHS = ("src/synth_plot/spec/records.py", "src/synth_plot/spec.py")
 
 
 def _semantics_version(revision: str) -> int | None:
