@@ -8,6 +8,9 @@ chart online or read it from an offline archive.
 
 Run `uv sync --locked` to install the base environment.
 
+Follow the [Jupyter notebook curriculum](notebooks/README.md) for runnable lessons
+from first samples through replay, evaluation, and PyTorch training.
+
 ```python
 from synth_plot import Dataset, Generator, Profile
 
