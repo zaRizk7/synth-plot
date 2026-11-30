@@ -6,7 +6,14 @@ chart online or read it from an offline archive.
 
 ## Start
 
-Run `uv sync --locked` to install the base environment.
+Use Python 3.12 or later. In the repository checkout, run `uv sync --locked`
+to install the base environment for the Python examples and notebooks. Run
+the examples with `uv run --locked python` from that checkout.
+
+To build and try the command-line tool from a wheel, run `uv build --wheel --no-sources`
+in the checkout. Create a separate virtual environment and install the
+built `.whl` file with `uv pip install <wheel-file>`. Use the path of the
+wheel printed by the build. Run `synth-plot --help` in that environment.
 
 Follow the [Jupyter notebook curriculum](notebooks/README.md) for runnable lessons
 from first samples through replay, evaluation, and PyTorch training.
