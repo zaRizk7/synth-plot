@@ -9,8 +9,6 @@ import numpy as np
 from msgspec import Struct, convert
 from msgspec.structs import replace
 
-from .._digest import byte_sha256
-from ..config.defaults import resource
 from ..config.types import FontRegistry
 from ..fields.masks import segmentation
 from ..render.effects import photometric
@@ -22,6 +20,8 @@ from ..spec.records import (
     canonical_bytes,
 )
 from ..spec.replay import make_sample
+from ..utils.digest import byte_sha256
+from ..utils.resources import resource
 from .transforms import Warp, _update_vectors, _visibility, warp_sample
 from .types import (
     _BootstrapDraws,

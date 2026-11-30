@@ -14,11 +14,11 @@ from typing import Any
 
 import numpy as np
 
-from .._digest import byte_sha256
-from ..config.defaults import resource
 from ..config.fonts import DEFAULT_FONTS, FontAsset, font_bytes
 from ..config.types import FontRegistry
 from ..spec.records import Effects, SampleSpec
+from ..utils.digest import byte_sha256
+from ..utils.resources import resource
 from .effects import photometric
 
 __all__ = [

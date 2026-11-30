@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from msgspec.json import decode as decode_json
 
-from ..config.defaults import resource
 from ..sample.types import JSON
+from ..utils.resources import resource
 
 if TYPE_CHECKING:
     from ..dataset import Generator

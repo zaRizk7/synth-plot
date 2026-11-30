@@ -12,9 +12,9 @@ from msgspec.json import schema as json_schema
 
 from ..config.loader import load_config
 from ..dataset import Generator
-from ..serialization import pretty_json
 from ..spec.records import SampleSpec
 from ..storage.archive import audit_splits
+from ..utils.serialization import pretty_json
 from .types import (
     ConfigPaths,
     Count,

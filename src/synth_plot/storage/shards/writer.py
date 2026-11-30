@@ -16,12 +16,11 @@ from msgspec.json import decode as decode_json
 from msgspec.msgpack import encode as encode_msgpack
 from PIL import Image
 
-from ..._digest import byte_sha256, file_sha256
 from ...dataset import Generator
-from ...sampling.keys import digest
 from ...spec.records import SEMANTICS_VERSION
 from ...spec.replay import make_sample
-from ...workers import ordered_spawn
+from ...utils.digest import byte_sha256, file_sha256, identity_digest
+from ...utils.workers import ordered_spawn
 from ..files import atomic_json, lock_writer
 from ..metadata import RENDERER
 from .index import (
@@ -212,7 +211,7 @@ def write_shards(
     root.mkdir(parents=True, exist_ok=True)
     manifest_path = root / "manifest.json"
     format_name: Literal["spec", "shard"] = "spec" if spec_only else "shard"
-    identity = digest(
+    identity = identity_digest(
         [
             SHARD_SCHEMA,
             SEMANTICS_VERSION,

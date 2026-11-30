@@ -17,10 +17,10 @@ from msgspec.json import decode as decode_json
 from msgspec.json import encode as encode_json
 from msgspec.structs import replace
 
-from ..config.defaults import resource
 from ..config.settings import SplitSpace, space_settings
 from ..sample.types import JSON
-from ..sampling.keys import digest
+from ..utils.digest import identity_digest
+from ..utils.resources import resource
 from .types import (
     _Axes,
     _Buckets,
@@ -306,7 +306,8 @@ def check_capacity(
         for index in range(count):
             spec = source.spec(index)
             keys = sorted(
-                digest(curve.expression.metadata()) for curve in spec.content.curves
+                identity_digest(curve.expression.metadata())
+                for curve in spec.content.curves
             )
             for key in keys:
                 previous = ownership.setdefault(key, subset.split)
@@ -314,7 +315,7 @@ def check_capacity(
                     raise ValueError(
                         f"Provenance group appears in {previous} and {subset.split}"
                     )
-            groups.add(digest(keys))
+            groups.add(identity_digest(keys))
             cases[spec.content.presentation] += 1
         report[subset.name] = {
             "samples": count,

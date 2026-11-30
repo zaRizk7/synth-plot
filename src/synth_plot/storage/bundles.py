@@ -14,14 +14,13 @@ import numpy as np
 from msgspec.json import decode as decode_json
 from PIL import Image
 
-from .._digest import byte_sha256
 from ..dataset import SCHEMA, Generator
 from ..sample.coordinates import AxisScale, Coordinates
 from ..sample.records import Instance, Sample
-from ..sampling.keys import digest
-from ..serialization import legacy_json, write_json
 from ..spec.records import SEMANTICS_VERSION, SampleSpec
-from ..workers import ordered_spawn
+from ..utils.digest import byte_sha256, identity_digest
+from ..utils.serialization import legacy_json, write_json
+from ..utils.workers import ordered_spawn
 from .files import atomic_json, lock_writer
 from .metadata import INSTANCE_ARRAYS, RENDERER
 
@@ -255,7 +254,9 @@ def write_dataset(
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     manifest = root / "manifest.json"
-    configuration = digest([SCHEMA, SEMANTICS_VERSION, RENDERER, generator.settings()])
+    configuration = identity_digest(
+        [SCHEMA, SEMANTICS_VERSION, RENDERER, generator.settings()]
+    )
     identity = root / "configuration.json"
     # A directory lock covers manifest updates and rejects simultaneous writers.
     lock = root / ".writer.lock"

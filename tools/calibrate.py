@@ -11,9 +11,9 @@ import typer
 
 from synth_plot import Generator
 from synth_plot.sampling.complexity import components, score
-from synth_plot.sampling.keys import digest
-from synth_plot.serialization import pretty_json
 from synth_plot.spec import SEMANTICS_VERSION
+from synth_plot.utils.digest import identity_digest
+from synth_plot.utils.serialization import pretty_json
 
 
 def main(output: Path) -> None:
@@ -33,7 +33,7 @@ def main(output: Path) -> None:
         "split": source.split,
         "count": len(specs),
         "config_hash": specs[0].config_hash,
-        "prefix_hash": digest([spec.sample_id for spec in specs]),
+        "prefix_hash": identity_digest([spec.sample_id for spec in specs]),
         "cutoffs": np.quantile(scores, [0.2, 0.4, 0.6, 0.8]).tolist(),
     }
     output.write_bytes(pretty_json(payload) + b"\n")

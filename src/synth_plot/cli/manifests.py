@@ -7,7 +7,7 @@ from pathlib import Path
 import typer
 
 from ..config.loader import load_config
-from ..serialization import pretty_json
+from ..utils.serialization import pretty_json
 from .types import (
     ConfigPaths,
     OptionalNonnegativeIntOption,

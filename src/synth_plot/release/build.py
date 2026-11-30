@@ -11,12 +11,12 @@ from tempfile import TemporaryDirectory
 from msgspec.json import decode as decode_json
 from msgspec.structs import replace
 
-from .._digest import file_sha256
 from ..config.records import Config
-from ..serialization import write_json
 from ..split.manifest import Manifest, build_manifest, verify_manifest
 from ..split.quotas import check_capacity, subset_selection
 from ..storage.shards.writer import write_shards
+from ..utils.digest import file_sha256
+from ..utils.serialization import write_json
 from .records import DATASET_VERSION, ReleaseKey, _config_hash
 from .verify import verify_release
 

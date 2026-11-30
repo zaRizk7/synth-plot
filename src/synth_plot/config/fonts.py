@@ -8,7 +8,7 @@ from pathlib import Path
 
 from msgspec import Struct
 
-from .._digest import byte_sha256
+from ..utils.digest import byte_sha256
 from .types import FontRegistry, _Name, _Sha256
 
 DEFAULT_FONTS = {

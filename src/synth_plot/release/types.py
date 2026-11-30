@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from ..sample.types import describe_field
+from ..utils.metadata import describe_field
 
 type _DatasetVersion = Annotated[
     str,

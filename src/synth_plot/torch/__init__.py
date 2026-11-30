@@ -17,7 +17,7 @@ except ModuleNotFoundError as exc:
 
 from ..dataset import Dataset
 from ..sample.records import Sample
-from ..sampling.keys import digest
+from ..utils.digest import identity_digest
 from .types import _Images, _ImageSizes, _Samples
 
 
@@ -167,7 +167,9 @@ class EpochSampler(torch.utils.data.Sampler[int]):
             This replica's ordered sample indices for the current epoch.
         """
         if self.training:
-            entropy = int(digest([self.seed, self.epoch, "torch-epoch"])[:16], 16)
+            entropy = int(
+                identity_digest([self.seed, self.epoch, "torch-epoch"])[:16], 16
+            )
             indices = torch.randperm(
                 self.count, generator=torch.Generator().manual_seed(entropy)
             ).tolist()

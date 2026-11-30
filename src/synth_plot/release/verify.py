@@ -7,10 +7,10 @@ from pathlib import Path, PurePosixPath
 
 from msgspec.json import decode as decode_json
 
-from .._digest import file_sha256
 from ..config.loader import load_config
 from ..split.manifest import verify_manifest
 from ..storage.shards.reader import ShardArchive
+from ..utils.digest import file_sha256
 from .records import ReleaseKey, _config_hash
 
 

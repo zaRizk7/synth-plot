@@ -10,7 +10,8 @@ from msgspec import to_builtins
 from ..config.fonts import identify_font
 from ..config.settings import DEFAULT_SPACE, SplitSpace, space_settings
 from ..sampling import Scene, sample_scene
-from ..sampling.keys import SampleKey, digest
+from ..sampling.keys import SampleKey
+from ..utils.digest import identity_digest
 from .records import (
     BASE_SCHEMA_VERSION,
     SPEC_SCHEMA_VERSION,
@@ -259,7 +260,7 @@ def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
         key.split,
         key.index,
         key.subset,
-        digest(
+        identity_digest(
             [
                 settings,
                 to_builtins({name: THEMES[name] for name in space.styles}),

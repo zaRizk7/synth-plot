@@ -11,7 +11,7 @@ import typer
 
 from synth_plot import Generator, Profile, SplitSpace
 from synth_plot.eval import similarity
-from synth_plot.serialization import pretty_json
+from synth_plot.utils.serialization import pretty_json
 from synth_plot.views import Step, catalogue, view_pair
 
 

@@ -10,7 +10,6 @@ import numpy as np
 from msgspec import Struct, convert, to_builtins
 from msgspec.msgpack import encode as encode_msgpack
 
-from ..config.defaults import resource
 from ..config.fonts import FontAsset
 from ..sample.coordinates import AxisScale
 from ..sample.types import (
@@ -23,7 +22,8 @@ from ..sample.types import (
 from ..sampling.curves import Curve
 from ..sampling.expressions import Expression
 from ..sampling.types import LatentExpression
-from ..serialization import require_finite
+from ..utils.resources import resource
+from ..utils.serialization import require_finite
 from . import types as field_types
 
 BASE_SCHEMA_VERSION: Literal["0.6"] = "0.6"

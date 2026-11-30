@@ -6,7 +6,8 @@ import numpy as np
 from matplotlib.collections import Collection
 from matplotlib.lines import Line2D
 
-from ..sample.types import JSON, Points, describe_field
+from ..sample.types import JSON, Points
+from ..utils.metadata import describe_field
 
 type _Lines = Annotated[
     list[Line2D],

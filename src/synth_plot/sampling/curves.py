@@ -10,8 +10,9 @@ from msgspec import Struct
 from ..config.settings import SplitSpace
 from ..sample.coordinates import AxisScale
 from ..sample.types import Points
+from ..utils.digest import identity_digest
 from .expressions import Expression, sample_expression
-from .keys import SampleKey, digest
+from .keys import SampleKey
 from .observations import SampleRejection, choose_grid, observation_effects
 from .types import (
     _X,
@@ -90,7 +91,7 @@ class Curve(Struct):
         Returns:
             The digest of the expression and its parameters.
         """
-        return digest(self.expression.metadata())
+        return identity_digest(self.expression.metadata())
 
     def geometry(self) -> str:
         """Return the digest of observed positions and retained path edges.
@@ -100,7 +101,7 @@ class Curve(Struct):
         """
         observations = np.round(np.column_stack((self.x, self.values())), 12)
         edges = ~self.breaks & self.observed[:-1] & self.observed[1:]
-        return digest(
+        return identity_digest(
             [
                 observations[self.observed].tolist(),
                 (np.cumsum(self.observed)[:-1][edges] - 1).tolist(),

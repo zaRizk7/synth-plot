@@ -7,7 +7,7 @@ from pathlib import Path
 import typer
 
 from ..config.loader import load_config, write_starter
-from ..serialization import pretty_json, write_json
+from ..utils.serialization import pretty_json, write_json
 from .types import ConfigPaths, Settings
 
 

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 from urllib.parse import quote, urlsplit
 
-from .._digest import file_sha256
+from ..utils.digest import file_sha256
 from .records import ReleaseKey
 from .verify import _checksums, verify_release
 

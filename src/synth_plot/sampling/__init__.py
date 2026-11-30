@@ -11,11 +11,11 @@ from msgspec import Struct
 
 from ..config.settings import DEFAULT_SPACE, QualityTier, SplitSpace
 from ..sample.coordinates import AxisScale
+from ..utils.digest import identity_digest as digest
 from .curves import Curve as Curve
 from .curves import sample_curve
 from .expressions import Expression as Expression
 from .keys import SampleKey as SampleKey
-from .keys import digest as digest
 from .observations import SampleRejection as SampleRejection
 from .rules import draw_selectors, matches, prune
 from .rules import validate_rules as validate_rules

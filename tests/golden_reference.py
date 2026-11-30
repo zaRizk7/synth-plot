@@ -16,8 +16,8 @@ from matplotlib import ft2font
 from PIL import __version__ as pillow_version
 
 from synth_plot import Generator, SplitSpace
-from synth_plot.serialization import pretty_json
 from synth_plot.spec import SEMANTICS_VERSION
+from synth_plot.utils.serialization import pretty_json
 
 
 class RenderReference(TypedDict):

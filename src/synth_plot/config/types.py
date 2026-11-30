@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from msgspec import Meta
 
-from ..sample.types import describe_field
+from ..utils.metadata import describe_field
 
 type FontRegistry = Mapping[str, str | Path]
 type _Name = Annotated[

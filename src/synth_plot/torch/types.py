@@ -4,7 +4,7 @@ from typing import Annotated
 
 import torch
 
-from ..sample.types import describe_field
+from ..utils.metadata import describe_field
 
 type _Images = Annotated[
     torch.Tensor,

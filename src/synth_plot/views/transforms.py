@@ -9,11 +9,11 @@ from msgspec import Struct
 from msgspec.structs import replace
 from PIL import Image
 
-from .._digest import byte_sha256
 from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Points
 from ..spec.records import canonical_bytes
+from ..utils.digest import byte_sha256
 from .types import _Offset, _Scale, _Size
 
 

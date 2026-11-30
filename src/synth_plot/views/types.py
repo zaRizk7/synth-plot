@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from ..sample.types import describe_field
+from ..utils.metadata import describe_field
 
 type Kind = Literal[
     "blur", "noise", "brightness", "shift", "jpeg", "occlusion", "thumbnail"

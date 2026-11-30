@@ -11,21 +11,11 @@ from msgspec import Struct
 from numpy.random import Generator as Random
 
 from ..sample.types import RootSeed, SampleIndex, SplitName, SubsetName
-from ..serialization import legacy_json
+from ..utils.digest import identity_digest
+from ..utils.serialization import legacy_json
 from .types import _Attempt
 
-
-def digest(value: object) -> str:
-    """Return the stable digest of a JSON-compatible key.
-
-    Args:
-        value: JSON-compatible data to fingerprint.
-
-    Returns:
-        The stable digest of a JSON-compatible key.
-    """
-    payload = legacy_json(value, sort_keys=True, compact=True)
-    return hashlib.blake2b(payload, digest_size=20, person=b"synth-plot-v1").hexdigest()
+digest = identity_digest
 
 
 class SampleKey(Struct, frozen=True):

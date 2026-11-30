@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import BinaryIO
 
-from ..serialization import legacy_json
+from ..utils.serialization import legacy_json
 
 
 def atomic_json(path: Path, value: object) -> None:

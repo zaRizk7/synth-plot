@@ -2,7 +2,8 @@
 
 from typing import Annotated
 
-from ..sample.types import JSON, describe_field
+from ..sample.types import JSON
+from ..utils.metadata import describe_field
 
 type _Conditions[T] = dict[str, tuple[T, ...]]
 type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]

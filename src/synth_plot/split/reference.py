@@ -11,9 +11,9 @@ import numpy as np
 from msgspec import Struct
 from msgspec.json import decode as decode_json
 
-from ..config.defaults import resource
-from ..sampling.keys import digest
 from ..spec.records import SampleSpec
+from ..utils.digest import identity_digest
+from ..utils.resources import resource
 from .types import _Categories, _Numbers, _Rows, _Seed, _SpecHashes, _Version
 
 
@@ -37,9 +37,9 @@ def group_keys(spec: SampleSpec) -> dict[str, str]:
         shape = np.round((response - response.min()) / span, 2)
         signatures.append(shape.tolist())
     return {
-        "expression_structure": digest(sorted(structures)),
-        "normalized_function": digest(sorted(signatures)),
-        "scene_template": digest(
+        "expression_structure": identity_digest(sorted(structures)),
+        "normalized_function": identity_digest(sorted(signatures)),
+        "scene_template": identity_digest(
             [
                 spec.content.x_scale.kind,
                 spec.content.y_scale.kind,

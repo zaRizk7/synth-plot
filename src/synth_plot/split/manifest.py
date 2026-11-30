@@ -18,12 +18,12 @@ from msgspec import Struct, field
 from msgspec.json import decode as decode_json
 from PIL import Image
 
-from .._digest import byte_sha256
 from ..sample.types import ConfigHash, SampleId, SampleIndex, SplitName
-from ..serialization import pretty_json
 from ..spec.records import canonical_bytes
 from ..spec.replay import make_sample
-from ..workers import ordered_spawn
+from ..utils.digest import byte_sha256
+from ..utils.serialization import pretty_json
+from ..utils.workers import ordered_spawn
 from . import types as field_types
 from .audit import shortcuts
 from .quotas import get_subset, planned_sources, subset_selection

@@ -13,8 +13,9 @@ import numpy as np
 from msgspec.structs import replace
 
 from ..config.settings import EXPRESSION_PARAMETERS, Holdout, SplitSpace
+from ..utils.digest import identity_digest
 from .draws import draw_value, ordered_draws
-from .keys import SampleKey, digest
+from .keys import SampleKey
 
 if TYPE_CHECKING:
     from . import Scene
@@ -163,7 +164,7 @@ def draw_selectors(
     for when, group in groupby(space.choices, key=lambda choice: choice.when):
         if all(values.get(key) == value for key, value in when):
             choices = tuple(group)
-            group_id = digest(
+            group_id = identity_digest(
                 [
                     when,
                     sorted({name for choice in choices for name, _ in choice.values}),

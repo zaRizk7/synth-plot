@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from msgspec.json import decode as decode_json
 
-from .._digest import byte_sha256
 from ..config.types import FontRegistry
+from ..utils.digest import byte_sha256
 from .bundles import Archive
 
 if TYPE_CHECKING:

@@ -15,10 +15,10 @@ from ..fields.masks import mask_iou
 from ..sample.records import Sample
 from ..sample.types import JSON
 from ..sampling.keys import SampleKey
+from ..utils.workers import ordered_spawn
 from ..views.corruptions import Catalogue, ReportSettings, Step, catalogue, view_pair
 from ..views.transforms import Warp, warp_sample
 from ..views.types import Kind
-from ..workers import ordered_spawn
 from .metrics import darkest_score, similarity
 from .types import (
     _Conditions,

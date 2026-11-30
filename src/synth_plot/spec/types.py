@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from ..config.types import LegendLocation, Presentation
-from ..sample.types import describe_field
+from ..utils.metadata import describe_field
 
 type _ThemeBackground = Annotated[str, describe_field("Figure background color.")]
 type _ThemePanel = Annotated[str, describe_field("Plot panel background color.")]

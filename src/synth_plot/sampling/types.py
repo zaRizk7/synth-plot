@@ -5,7 +5,8 @@ from typing import Annotated
 
 import numpy as np
 
-from ..sample.types import Points, describe_field
+from ..sample.types import Points
+from ..utils.metadata import describe_field
 
 type _Style = Annotated[str, describe_field("Chart style preset name.")]
 type _Size = Annotated[

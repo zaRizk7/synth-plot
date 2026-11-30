@@ -2,7 +2,8 @@
 
 from typing import Annotated, Any, Literal
 
-from ...sample.types import Array, describe_field
+from ...sample.types import Array
+from ...utils.metadata import describe_field
 
 type _Offset = Annotated[
     int,

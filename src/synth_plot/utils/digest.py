@@ -1,7 +1,9 @@
-"""SHA-256 digests for bytes and files."""
+"""Content and identity digests shared across the package."""
 
 import hashlib
 from pathlib import Path
+
+from .serialization import legacy_json
 
 
 def file_sha256(path: Path) -> str:
@@ -27,3 +29,16 @@ def byte_sha256(payload: bytes) -> str:
         The hexadecimal SHA-256 digest of a byte sequence.
     """
     return hashlib.sha256(payload).hexdigest()
+
+
+def identity_digest(value: object) -> str:
+    """Return the stable digest of a JSON-compatible key.
+
+    Args:
+        value: JSON-compatible data to fingerprint.
+
+    Returns:
+        The stable digest of a JSON-compatible key.
+    """
+    payload = legacy_json(value, sort_keys=True, compact=True)
+    return hashlib.blake2b(payload, digest_size=20, person=b"synth-plot-v1").hexdigest()

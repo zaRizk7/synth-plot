@@ -10,8 +10,8 @@ from typing import BinaryIO, Literal
 
 from msgspec import Struct
 
-from ..._digest import byte_sha256
 from ...sample.types import SampleId, SampleIndex, SplitName, SubsetName
+from ...utils.digest import byte_sha256
 from .types import (
     _Count,
     _Entries,

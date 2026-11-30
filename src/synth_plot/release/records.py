@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from msgspec import Struct
 
-from .._digest import byte_sha256
 from ..config.records import Config
 from ..sample.types import ConfigHash
 from ..spec.records import canonical_bytes
+from ..utils.digest import byte_sha256
 from .types import _DatasetVersion, _ManifestRoot, _PackageVersion, _RootSeed
 
 DATASET_VERSION = "1.0.0"
