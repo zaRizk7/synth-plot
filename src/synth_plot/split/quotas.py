@@ -17,12 +17,13 @@ from msgspec.json import decode as decode_json
 from msgspec.json import encode as encode_json
 from msgspec.structs import replace
 
-from ..defaults import resource
-from ..model import JSON, SplitSpace, space_settings
+from ..config.defaults import resource
+from ..config.settings import SplitSpace, space_settings
+from ..sample.types import JSON
 from ..sampling.keys import digest
 
 if TYPE_CHECKING:
-    from ..config import Config
+    from ..config.records import Config
     from ..dataset import Generator
 
 
@@ -73,11 +74,11 @@ class Subset(Struct, frozen=True):
     """One evaluation namespace with a quota and shift settings.
 
     Attributes:
-        name: Name used to identify the record.
-        split: Name of the sample split.
-        count: Number of samples in the source or archive.
+        name: Fully qualified evaluation namespace.
+        split: Parent split name.
+        count: Default sample quota for the namespace.
         axes: Shift axes that define the evaluation condition.
-        severity: Severity from one to five.
+        severity: Shift distance, either near or far. None for an unshifted subset.
     """
 
     name: str
@@ -191,7 +192,7 @@ def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpac
     Returns:
         The effective split with that reservation's overrides.
     """
-    from ..config import decode_space, merge_tables
+    from ..config.loader import decode_space, merge_tables
 
     release = definition()
     bounds = {"train": (0, 70), "validation": (70, 80), "test": (80, 100)}

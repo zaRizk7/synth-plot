@@ -6,7 +6,7 @@ index order.
 
 import numpy as np
 
-from ..model import Array
+from ..sample.types import Array
 
 
 def segmentation(

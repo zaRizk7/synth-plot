@@ -9,7 +9,8 @@ from collections import Counter
 import numpy as np
 from msgspec import Struct
 
-from ..model import DEFAULT_SPACE, AxisScale, QualityTier, SplitSpace
+from ..config.settings import DEFAULT_SPACE, QualityTier, SplitSpace
+from ..sample.coordinates import AxisScale
 from .curves import Curve as Curve
 from .curves import sample_curve
 from .expressions import Expression as Expression
@@ -24,8 +25,8 @@ class Scene(Struct):
     """Sampled series and chart settings shared by rendering and annotation.
 
     Attributes:
-        style: Chosen style preset or resolved line style.
-        size: Dimensions or indexed length in the units of the enclosing record.
+        style: Chart style preset name.
+        size: Image width and height in pixels.
         x_scale: Scale for data on the x axis.
         y_scale: Scale for data on the y axis.
         curves: Curves in series index order.
@@ -33,7 +34,7 @@ class Scene(Struct):
         provenance: Expression digest or constraints on its allowed hash
             buckets.
         geometry: Fingerprint of observed positions and path connections.
-        quality: Weighted image-quality tiers or the selected tier.
+        quality: Selected image quality tier. None if no tier was selected.
         rejections: Counts grouped by reason a sampling candidate was rejected.
         draw_trace: Resolved selectors recorded for the sample.
     """

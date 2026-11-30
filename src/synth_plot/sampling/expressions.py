@@ -12,14 +12,13 @@ from typing import Annotated, cast
 import numpy as np
 from msgspec import Meta, Struct
 
-from ..model import (
+from ..config.settings import (
     EXPRESSION_DERIVATIVE_STEP,
     EXPRESSION_PARAMETERS,
-    JSON,
     OPERATORS,
-    Points,
     SplitSpace,
 )
+from ..sample.types import JSON, Points
 from .expression_functions import DERIVATIVES, EVALUATORS
 from .keys import SampleKey
 
@@ -36,14 +35,15 @@ type ExpressionChildren = Annotated[
 ]
 
 
-# Msgspec uses the class docstring as a published schema description.
-# An expression tree with ordered numeric parameters at each leaf.
-#
-# Attributes:
-#     name: Name used to identify the record.
-#     parameters: Ordered numeric parameters that define the expression.
-#     children: Child expression nodes in operand order.
 class Expression(Struct, frozen=True):
+    # The published sample schema has no class description for this record.
+    # An expression tree with ordered numeric parameters at each leaf.
+    #
+    # Attributes:
+    #     name: Primitive family or binary operator name.
+    #     parameters: Ordered numeric parameters that define the expression.
+    #     children: Child expression nodes in operand order.
+
     name: ExpressionName
     parameters: ExpressionParameters = ()
     children: ExpressionChildren = ()

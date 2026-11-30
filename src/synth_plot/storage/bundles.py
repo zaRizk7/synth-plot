@@ -1,62 +1,29 @@
-"""Atomic, resumable sample bundles and split audits.
-
-Use open_archive for indexed read access to either archive format. Use
-write_dataset to create or repair legacy ZIP archives.
-"""
+"""Read and write the ZIP sample bundle format."""
 
 from __future__ import annotations
 
 import os
-import platform
-from collections.abc import Iterable
-from importlib.metadata import version
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from zipfile import BadZipFile, ZipFile, ZipInfo
 from zlib import error as DeflateError
 
 import numpy as np
 from msgspec.json import decode as decode_json
 from PIL import Image
-from PIL import __version__ as pillow_version
 
-from .archive_files import atomic_json, byte_sha256, lock_writer
-from .dataset import SCHEMA, Generator
-from .font_assets import FontRegistry
-from .model import AxisScale, Coordinates, Instance, Sample
-from .render import renderer_versions
-from .sampling.keys import digest
-from .serialization import legacy_json, write_json
-from .spec import SEMANTICS_VERSION, SampleSpec
-from .workers import ordered_spawn
-
-if TYPE_CHECKING:
-    from .shards.reader import ShardArchive
-
-INSTANCE_ARRAYS = (
-    "observations_data",
-    "observations_image",
-    "observed",
-    "path_data",
-    "path_image",
-    "edges",
-    "visible",
-    "clipped",
-    "ambiguous",
-    "visibility",
-)
-RENDERER = [
-    version("synth-plot"),
-    platform.python_version(),
-    platform.system(),
-    platform.machine(),
-    renderer_versions()[0],
-    np.__version__,
-    pillow_version,
-    renderer_versions()[1],
-]
+from .._digest import byte_sha256
+from ..dataset import SCHEMA, Generator
+from ..sample.coordinates import AxisScale, Coordinates
+from ..sample.records import Instance, Sample
+from ..sampling.keys import digest
+from ..serialization import legacy_json, write_json
+from ..spec.records import SEMANTICS_VERSION, SampleSpec
+from ..workers import ordered_spawn
+from .files import atomic_json, lock_writer
+from .metadata import INSTANCE_ARRAYS, RENDERER
 
 
 def _file(root: Path, index: int) -> Path:
@@ -372,71 +339,3 @@ class Archive:
         return _read_bundle(
             _file(self.root, index), self.configuration, self.split, index
         )
-
-
-def open_archive(
-    root: Path, *, font_assets: FontRegistry | None = None
-) -> Archive | ShardArchive:
-    """Open an indexed shard directory or a legacy ZIP archive.
-
-    Args:
-        root: Root directory of the source tree, archive, or release.
-        font_assets: Registry that maps custom font names to local TTF or OTF
-            files.
-
-    Returns:
-        The reader appropriate to the archive's stored format.
-    """
-    header = decode_json((root / "manifest.json").read_bytes())
-    if header.get("format") in ("shard", "spec"):
-        from .shards.reader import ShardArchive
-
-        return ShardArchive(root, font_assets=font_assets)
-    return Archive(root)
-
-
-def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
-    """Report duplicate geometry or images and provenance shared across splits.
-
-    Args:
-        roots: Paths to the archives to compare.
-
-    Returns:
-        Details of shared provenance, geometry, or pixels across splits.
-
-    Raises:
-        ValueError: An archive declares an unexpected number of samples.
-    """
-    seen: dict[tuple[str, str], tuple[str, int, str]] = {}
-    findings = []
-    for root in roots:
-        archive = open_archive(Path(root))
-        for index in range(len(archive)):
-            sample = archive[index]
-            metadata = sample.metadata
-            provenance, geometry = metadata["provenance"], metadata["geometry"]
-            curves = metadata["curve_provenance"]
-            if not (
-                isinstance(provenance, str)
-                and isinstance(geometry, str)
-                and isinstance(curves, list)
-                and all(isinstance(value, str) for value in curves)
-            ):
-                raise ValueError(f"Invalid provenance in {archive.root}[{index}]")
-            current = (archive.split, index, str(archive.root))
-            for key, value in (
-                ("provenance", provenance),
-                ("geometry", geometry),
-                ("image", byte_sha256(sample.image.tobytes())),
-                *(
-                    ("curve_provenance", value)
-                    for value in set(curves)
-                    if isinstance(value, str)
-                ),
-            ):
-                previous = seen.setdefault((key, value), current)
-                if previous != current and (
-                    not key.endswith("provenance") or previous[0] != current[0]
-                ):
-                    findings.append({"kind": key, "first": previous, "second": current})
-    return findings

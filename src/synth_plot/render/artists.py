@@ -16,10 +16,11 @@ from matplotlib.patches import Rectangle
 from matplotlib.text import Text
 from msgspec import Struct
 
-from ..model import AxisScale, Points
+from ..sample.coordinates import AxisScale
+from ..sample.types import Points
 from ..sampling import Scene
 from ..sampling.curves import Curve
-from ..spec import Appearance
+from ..spec.records import Appearance
 from .agg import FontProperties
 
 

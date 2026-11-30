@@ -12,7 +12,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from numpy.random import Generator as Random
 
-from .model import Draw
+from ..config.settings import Draw
 
 _BASE_NODES = ("style", "x_scale", "y_scale")
 _ARGUMENT_COUNTS = {

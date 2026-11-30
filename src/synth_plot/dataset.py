@@ -13,16 +13,19 @@ from typing import TYPE_CHECKING, Any, overload
 
 from msgspec import Struct, field, to_builtins
 
-from .font_assets import FontRegistry, identify_font
-from .model import Profile, Sample, SplitSpace, space_settings
+from .config.fonts import FontRegistry, identify_font
+from .config.settings import SplitSpace, space_settings
+from .sample.records import Profile, Sample
 from .sampling import Scene, sample_scene
 from .sampling.keys import SampleKey
 from .sampling.rules import validate_rules
-from .spec import ARCHIVE_SCHEMA, SampleSpec, make_sample, resolve
+from .spec.records import ARCHIVE_SCHEMA, SampleSpec
+from .spec.replay import make_sample
+from .spec.resolution import resolve
 
 if TYPE_CHECKING:
-    from .shards.reader import ShardArchive
-    from .storage import Archive
+    from .storage.bundles import Archive
+    from .storage.shards.reader import ShardArchive
 
 SCHEMA = ARCHIVE_SCHEMA
 
@@ -119,7 +122,7 @@ class Generator(Struct, frozen=True, dict=True):
         key = SampleKey(self.seed, self.split, index, active)
         space = self._space(index)
         if self.subset is not None and "/complexity" in self.subset:
-            from .complexity import difficulty
+            from .sampling.complexity import difficulty
 
             level = 4 if self.split == "validation" else 5
             for attempt in range(space.attempts):
@@ -264,7 +267,7 @@ class Dataset[T]:
         Returns:
             A finite view over a stored archive.
         """
-        from .storage import open_archive
+        from .storage.archive import open_archive
 
         archive = open_archive(Path(root), font_assets=font_assets)
         if transform is None:

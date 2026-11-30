@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from msgspec.structs import replace
 
-from ..draws import draw_value, ordered_draws
-from ..model import EXPRESSION_PARAMETERS, Holdout, SplitSpace
+from ..config.settings import EXPRESSION_PARAMETERS, Holdout, SplitSpace
+from .draws import draw_value, ordered_draws
 from .keys import SampleKey, digest
 
 if TYPE_CHECKING:

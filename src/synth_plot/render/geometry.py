@@ -13,7 +13,8 @@ from matplotlib.legend import Legend
 from matplotlib.text import Text
 from matplotlib.transforms import Transform
 
-from ..model import JSON, AxisScale, Coordinates, Points
+from ..sample.coordinates import AxisScale, Coordinates
+from ..sample.types import JSON, Points
 
 
 def _box(artist: Artist, renderer: RendererAgg, height: int) -> list[JSON]:

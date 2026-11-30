@@ -14,7 +14,8 @@ from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.colors import to_hex
 from msgspec import Struct
 
-from ..model import JSON, Coordinates, Points
+from ..sample.coordinates import Coordinates
+from ..sample.types import JSON, Points
 from .artists import SeriesArtists
 from .geometry import native_points
 
@@ -22,10 +23,12 @@ from .geometry import native_points
 class RenderResult(Struct):
     """Native geometry, raster image, and optional artist coverage layers.
 
+    Each coverage array is None when that layer was not requested.
+
     Attributes:
-        image: Rendered RGB image, or member that stores it in an archive index.
-        coordinates: Coordinate mapping or transform for the sample.
-        metadata: Sample, renderer, or evaluation metadata.
+        image: RGB image array in (height, width, channel) order.
+        coordinates: Mapping between data and image coordinates.
+        metadata: Geometry and artist information captured during rendering.
         observations: Original observations in data coordinates.
         observations_image: Original observation positions in top-left image
             coordinates.

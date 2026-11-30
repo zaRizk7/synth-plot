@@ -10,7 +10,7 @@ from typing import BinaryIO, Literal
 
 from msgspec import Struct
 
-from ..archive_files import byte_sha256
+from ..._digest import byte_sha256
 
 SHARD_SCHEMA: Literal[2] = 2
 
@@ -19,8 +19,8 @@ class Member(Struct, frozen=True):
     """A tar member's byte range and expected digest.
 
     Attributes:
-        offset: Source offset in the units of the enclosing record.
-        size: Dimensions or indexed length in the units of the enclosing record.
+        offset: Byte offset of the member payload in the tar file.
+        size: Length of the member payload in bytes.
         sha256: Expected hexadecimal SHA-256 digest.
     """
 
@@ -36,7 +36,7 @@ class Entry(Struct, frozen=True):
         index: Zero-based sample index within its split or reservation.
         sample_id: Digest of the canonical resolved sample specification.
         record: Indexed member that stores the spec and optional targets.
-        image: Rendered RGB image, or member that stores it in an archive index.
+        image: Tar member containing the rendered image. None for a spec-only record.
     """
 
     index: int

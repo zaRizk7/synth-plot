@@ -1,42 +1,12 @@
-"""Shared file operations for archives and release candidates.
+"""Writer locks and atomic metadata writes shared by archive formats."""
 
-Use these operations for file digests, atomic metadata writes, and the writer
-lock shared by archive backends.
-"""
-
-import hashlib
 import os
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import BinaryIO
 
-from .serialization import legacy_json
-
-
-def file_sha256(path: Path) -> str:
-    """Read a file in blocks and return its SHA-256 digest.
-
-    Args:
-        path: Path to the file to hash.
-
-    Returns:
-        Hexadecimal SHA-256 digest of the file bytes.
-    """
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def byte_sha256(payload: bytes) -> str:
-    """Return the hexadecimal SHA-256 digest of a byte sequence.
-
-    Args:
-        payload: Bytes to hash or write.
-
-    Returns:
-        The hexadecimal SHA-256 digest of a byte sequence.
-    """
-    return hashlib.sha256(payload).hexdigest()
+from ..serialization import legacy_json
 
 
 def atomic_json(path: Path, value: object) -> None:

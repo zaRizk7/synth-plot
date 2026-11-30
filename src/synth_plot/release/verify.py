@@ -1,0 +1,108 @@
+"""Verify dataset release checksums and frozen manifests."""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path, PurePosixPath
+
+from msgspec.json import decode as decode_json
+
+from .._digest import file_sha256
+from ..config.loader import load_config
+from ..split.manifest import verify_manifest
+from ..storage.shards.reader import ShardArchive
+from .records import ReleaseKey, _config_hash
+
+
+def _checksums(text: str) -> dict[str, str]:
+    """Parse and validate the checksum list for a release.
+
+    Args:
+        text: Input text to parse.
+
+    Returns:
+        Expected SHA-256 digests keyed by safe relative paths.
+
+    Raises:
+        ValueError: A checksum line has an invalid digest or unsafe or repeated
+            path.
+    """
+    result = {}
+    for row in text.splitlines():
+        expected, sep, name = row.partition("  ")
+        path = PurePosixPath(name)
+        if (
+            name != path.as_posix()
+            or "\\" in name
+            or path.is_absolute()
+            or any(part in ("", ".", "..") or ":" in part for part in path.parts)
+        ):
+            raise ValueError(f"Unsafe release path {name!r}")
+        if (
+            not sep
+            or len(expected) != 64
+            or any(ch not in "0123456789abcdef" for ch in expected)
+        ):
+            raise ValueError("Invalid release checksum line")
+        if not name or name in result or name == "SHA256SUMS":
+            raise ValueError("Duplicate or invalid release checksum entry")
+        result[name] = expected
+    return result
+
+
+def verify_release(root: Path) -> ReleaseKey:
+    """Verify file checksums, configuration identity and manifest identity.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+
+    Returns:
+        The verified key for the release.
+
+    Raises:
+        ValueError: A release member is missing, unsafe, corrupt, or mismatched.
+    """
+    checksums = _checksums((root / "SHA256SUMS").read_text(encoding="utf-8"))
+    required = {
+        "config.json",
+        "manifest.json",
+        "rebuild-key.json",
+        "dataset-card.md",
+        "uv.lock",
+    }
+    if required - checksums.keys():
+        raise ValueError("Incomplete release checksum list")
+    resolved = root.resolve()
+    for name, expected in checksums.items():
+        path = root / name
+        if (
+            not path.resolve().is_relative_to(resolved)
+            or not path.is_file()
+            or file_sha256(path) != expected
+        ):
+            raise ValueError(f"Checksum mismatch for {name}")
+    key = decode_json((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
+    manifest = verify_manifest(root / "manifest.json")
+    if manifest.merkle_root != key.manifest_root or manifest.root_seed != key.root_seed:
+        raise ValueError("Release manifest does not match its rebuild key")
+    if _config_hash(load_config(root / "config.json")) != key.config_hash:
+        raise ValueError("Release configuration does not match its rebuild key")
+    evaluation = Counter(row.subset for row in manifest.samples if row.split != "train")
+    for subset, count in evaluation.items():
+        if f"{subset}/manifest.json" not in checksums:
+            raise ValueError(f"Missing evaluation shard manifest for {subset}")
+        archive = ShardArchive(root / subset)
+        if (
+            len(archive) != count
+            or archive.manifest.subset != subset
+            or archive.manifest.format != "shard"
+        ):
+            raise ValueError(
+                f"Evaluation shard count or format does not match {subset}"
+            )
+        size = archive.manifest.shard_size
+        for number in range((count + size - 1) // size):
+            for extension in ("json", "tar"):
+                if f"{subset}/{number:06}.{extension}" not in checksums:
+                    raise ValueError(f"Missing evaluation shard file for {subset}")
+    return key

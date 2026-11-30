@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..model import JSON, Array, Instance, Profile, Tier
+from ..sample.records import Instance, Profile
+from ..sample.types import JSON, Array, Tier
 from .instances import derive_instance
 from .landmarks import landmark_fields, landmark_heatmaps
 from .masks import segmentation as segmentation
@@ -21,7 +22,7 @@ from .paths import path_segments as path_segments
 if TYPE_CHECKING:
     from ..render.layers import RenderResult
     from ..sampling import Scene
-    from ..spec import SampleSpec
+    from ..spec.records import SampleSpec
 
 
 _MASKS = (

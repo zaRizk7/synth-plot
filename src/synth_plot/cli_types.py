@@ -1,27 +1,16 @@
-"""Reusable Typer option annotations for the CLI and project tools."""
+"""Compatibility imports for shared Typer option types."""
 
-from pathlib import Path
-from typing import Annotated, Literal
-
-from typer import Option
-
-# Typer reads option metadata from the runtime Annotated object.
-ConfigPaths = Annotated[
-    list[Path] | None, Option("--config", help="Apply a TOML or JSON overlay.")
-]
-Settings = Annotated[
-    list[str] | None, Option("--set", help="Override a setting with key=value.")
-]
-Seed = Annotated[str, Option(help="Root seed.")]
-Count = Annotated[int, Option(help="Number of samples.")]
-ArchiveFormat = Annotated[Literal["zip", "shard", "spec"], Option("--format")]
-
-PathOption = Annotated[Path, Option()]
-OptionalPathOption = Annotated[Path | None, Option()]
-TextListOption = Annotated[list[str], Option()]
-OptionalTextListOption = Annotated[list[str] | None, Option()]
-OptionalTextOption = Annotated[str | None, Option()]
-PositiveIntOption = Annotated[int, Option(min=1)]
-OptionalPositiveIntOption = Annotated[int | None, Option(min=1)]
-NonnegativeIntOption = Annotated[int, Option(min=0)]
-OptionalNonnegativeIntOption = Annotated[int | None, Option(min=0)]
+from .cli.options import ArchiveFormat as ArchiveFormat
+from .cli.options import ConfigPaths as ConfigPaths
+from .cli.options import Count as Count
+from .cli.options import NonnegativeIntOption as NonnegativeIntOption
+from .cli.options import OptionalNonnegativeIntOption as OptionalNonnegativeIntOption
+from .cli.options import OptionalPathOption as OptionalPathOption
+from .cli.options import OptionalPositiveIntOption as OptionalPositiveIntOption
+from .cli.options import OptionalTextListOption as OptionalTextListOption
+from .cli.options import OptionalTextOption as OptionalTextOption
+from .cli.options import PathOption as PathOption
+from .cli.options import PositiveIntOption as PositiveIntOption
+from .cli.options import Seed as Seed
+from .cli.options import Settings as Settings
+from .cli.options import TextListOption as TextListOption

@@ -16,12 +16,14 @@ from msgspec.json import decode as decode_json
 from msgspec.msgpack import encode as encode_msgpack
 from PIL import Image
 
-from ..archive_files import atomic_json, byte_sha256, file_sha256, lock_writer
-from ..dataset import Generator
-from ..sampling.keys import digest
-from ..spec import SEMANTICS_VERSION, make_sample
-from ..storage import RENDERER
-from ..workers import ordered_spawn
+from ..._digest import byte_sha256, file_sha256
+from ...dataset import Generator
+from ...sampling.keys import digest
+from ...spec.records import SEMANTICS_VERSION
+from ...spec.replay import make_sample
+from ...workers import ordered_spawn
+from ..files import atomic_json, lock_writer
+from ..metadata import RENDERER
 from .index import (
     SHARD_SCHEMA,
     Entry,

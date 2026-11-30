@@ -22,7 +22,7 @@ def resource(relative_path: str) -> Path:
         The path inside the checkout or the installed package's resource
         directory.
     """
-    package = Path(__file__).resolve().parent
+    package = Path(__file__).resolve().parent.parent
     installed = package / "_resources"
     if installed.is_dir():
         return installed / relative_path

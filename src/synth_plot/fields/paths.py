@@ -8,7 +8,8 @@ from itertools import combinations
 
 import numpy as np
 
-from ..model import JSON, Array, Instance, Points
+from ..sample.records import Instance
+from ..sample.types import JSON, Array, Points
 
 DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
 

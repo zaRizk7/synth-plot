@@ -10,14 +10,15 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..model import JSON, Array, Instance, Points
+from ..sample.records import Instance
+from ..sample.types import JSON, Array, Points
 from .paths import densify_path
 
 if TYPE_CHECKING:
     from ..render.layers import RenderResult
     from ..sampling import Scene
     from ..sampling.curves import Curve
-    from ..spec import SampleSpec
+    from ..spec.records import SampleSpec
 
 
 def _attributes(

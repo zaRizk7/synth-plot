@@ -16,7 +16,7 @@ except ModuleNotFoundError as exc:
     raise ImportError("Install synth-plot[torch] to use the PyTorch adapter") from exc
 
 from .dataset import Dataset
-from .model import Sample
+from .sample.records import Sample
 from .sampling.keys import digest
 
 

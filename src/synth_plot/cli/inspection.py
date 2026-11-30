@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from .model import Sample
+from ..sample.records import Sample
 
 
 def inspect_samples(

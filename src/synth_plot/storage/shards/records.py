@@ -16,10 +16,12 @@ from typing import Any, Literal
 import numpy as np
 from msgspec import Struct, StructMeta, field
 
-from ..fields.masks import segmentation
-from ..fields.paths import DENSE_FIELDS, nearest_segments
-from ..model import Array, Coordinates, Instance, Profile, Sample
-from ..storage import INSTANCE_ARRAYS
+from ...fields.masks import segmentation
+from ...fields.paths import DENSE_FIELDS, nearest_segments
+from ...sample.coordinates import Coordinates
+from ...sample.records import Instance, Profile, Sample
+from ...sample.types import Array
+from ..metadata import INSTANCE_ARRAYS
 
 DERIVED_MASKS = frozenset(
     (

@@ -7,7 +7,9 @@ measured observations are available independently.
 import numpy as np
 from msgspec import Struct
 
-from ..model import AxisScale, Points, SplitSpace
+from ..config.settings import SplitSpace
+from ..sample.coordinates import AxisScale
+from ..sample.types import Points
 from .expressions import Expression, sample_expression
 from .keys import SampleKey, digest
 from .observations import SampleRejection, choose_grid, observation_effects
@@ -18,8 +20,8 @@ class Curve(Struct):
 
     Attributes:
         expression: Latent expression tree for the curve.
-        sampling: Allowed or selected observation position modes.
-        x: X coordinates or the x axis transform.
+        sampling: Mode used to select the observation positions.
+        x: Observation positions in data units.
         amplitude: Scale applied to the normalized expression value.
         offset: Vertical shift in data units.
         observed: Boolean flags for measurements that remain after dropout.
@@ -29,7 +31,7 @@ class Curve(Struct):
         errorbar: Draw uncertainty bars for this curve.
         band: Draw an uncertainty band for this curve.
         domain: Data x bounds used to normalize the observations.
-        noise: Channel noise standard deviation or its bounds in 8-bit levels.
+        noise: Y noise in data units for each observation. None if absent.
         uncertainty_upper: Upper uncertainty size when different from the lower
             size.
     """

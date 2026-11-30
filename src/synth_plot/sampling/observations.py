@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.random import Generator as Random
 
-from ..model import AxisScale, Points, SamplingDistributions, SplitSpace
+from ..config.settings import SamplingDistributions, SplitSpace
+from ..sample.coordinates import AxisScale
+from ..sample.types import Points
 from .expressions import Expression
 from .keys import SampleKey
 

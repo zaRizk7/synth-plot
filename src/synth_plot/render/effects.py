@@ -9,7 +9,7 @@ from io import BytesIO
 import numpy as np
 from PIL import Image, ImageFilter
 
-from .model import Array
+from ..sample.types import Array
 
 
 def photometric(

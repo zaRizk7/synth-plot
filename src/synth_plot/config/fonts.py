@@ -9,7 +9,7 @@ from pathlib import Path
 
 from msgspec import Struct
 
-from .archive_files import byte_sha256
+from .._digest import byte_sha256
 
 DEFAULT_FONTS = {
     "DejaVu Sans": "DejaVuSans.ttf",
@@ -19,12 +19,13 @@ DEFAULT_FONTS = {
 type FontRegistry = Mapping[str, str | Path]
 
 
-# Msgspec uses the class docstring as a published schema description.
-# Attributes:
-#     name: Name used to identify the record.
-#     sha256: Expected hexadecimal SHA-256 digest.
 class FontAsset(Struct, frozen=True, forbid_unknown_fields=True):
     """Identify a custom font by name and content."""
+
+    # Keep the class docstring as published in the sample schema.
+    # Attributes:
+    #     name: Name under which the custom font is registered.
+    #     sha256: Expected hexadecimal SHA-256 digest.
 
     name: str
     sha256: str

@@ -7,19 +7,15 @@ access. Import the optional adapters only when PyTorch is available.
 from importlib.metadata import version
 from importlib.util import find_spec
 
+from .config.settings import Choice, Holdout, SplitSpace
 from .dataset import SCHEMA, Dataset, Generator
-from .model import (
-    AxisScale,
-    Choice,
-    Coordinates,
-    Holdout,
-    Instance,
-    Profile,
-    Sample,
-    SplitSpace,
-)
-from .spec import SampleSpec, make_sample, resolve_sample
-from .storage import audit_splits, write_dataset
+from .sample.coordinates import AxisScale, Coordinates
+from .sample.records import Instance, Profile, Sample
+from .spec.records import SampleSpec
+from .spec.replay import make_sample
+from .spec.resolution import resolve_sample
+from .storage.archive import audit_splits
+from .storage.bundles import write_dataset
 
 __version__ = version("synth-plot")
 

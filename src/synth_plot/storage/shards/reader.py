@@ -12,10 +12,11 @@ from msgspec.json import decode as decode_json
 from msgspec.msgpack import decode as decode_msgpack
 from PIL import Image
 
-from ..font_assets import FontRegistry
-from ..model import Sample
-from ..spec import SampleSpec, make_sample
-from ..storage import RENDERER
+from ...config.fonts import FontRegistry
+from ...sample.records import Sample
+from ...spec.records import SampleSpec
+from ...spec.replay import make_sample
+from ..metadata import RENDERER
 from .index import ShardIndex, ShardManifest, read_member, shard_paths
 from .records import Record, unpack_sample
 

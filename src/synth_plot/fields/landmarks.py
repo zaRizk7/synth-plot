@@ -6,7 +6,8 @@ landmark_heatmaps to obtain Gaussian responses.
 
 import numpy as np
 
-from ..model import JSON, Array, Instance
+from ..sample.records import Instance
+from ..sample.types import JSON, Array
 
 
 def landmark_fields(

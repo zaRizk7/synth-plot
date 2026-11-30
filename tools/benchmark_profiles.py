@@ -22,9 +22,9 @@ import typer
 from msgspec.structs import replace
 
 from synth_plot import Generator, Profile, SplitSpace
-from synth_plot.cli_types import NonnegativeIntOption, PathOption, PositiveIntOption
+from synth_plot.cli.options import NonnegativeIntOption, PathOption, PositiveIntOption
 from synth_plot.serialization import pretty_json
-from synth_plot.storage import RENDERER
+from synth_plot.storage.metadata import RENDERER
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = tomllib.loads(

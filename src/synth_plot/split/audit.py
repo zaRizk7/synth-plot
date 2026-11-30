@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..fields.masks import mask_iou
-from ..model import JSON, Sample
+from ..sample.records import Sample
+from ..sample.types import JSON
 
 if TYPE_CHECKING:
     from .manifest import Manifest

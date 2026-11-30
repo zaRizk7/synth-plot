@@ -18,16 +18,17 @@ from msgspec import Struct, field
 from msgspec.json import decode as decode_json
 from PIL import Image
 
-from ..archive_files import byte_sha256
+from .._digest import byte_sha256
 from ..serialization import pretty_json
-from ..spec import canonical_bytes, make_sample
+from ..spec.records import canonical_bytes
+from ..spec.replay import make_sample
 from ..workers import ordered_spawn
 from .audit import shortcuts
 from .quotas import get_subset, planned_sources, subset_selection
 from .reference import group_keys
 
 if TYPE_CHECKING:
-    from ..config import Config
+    from ..config.records import Config
     from ..dataset import Generator
 
 

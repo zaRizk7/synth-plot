@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from ..model import Points
+from ..sample.types import Points
 
 type Evaluator = Callable[[Points, tuple[float, ...], list[Points] | None], Points]
 type Derivative = Callable[[Points, tuple[float, ...]], Points]

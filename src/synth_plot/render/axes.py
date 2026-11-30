@@ -10,8 +10,8 @@ from typing import Any
 import numpy as np
 from matplotlib.axes import Axes
 
-from ..model import AxisScale
-from ..spec import Appearance
+from ..sample.coordinates import AxisScale
+from ..spec.records import Appearance
 from .agg import FigureCanvasAgg, FontProperties
 
 

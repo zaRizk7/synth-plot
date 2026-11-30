@@ -10,7 +10,7 @@ import numpy as np
 import typer
 
 from synth_plot import Generator
-from synth_plot.complexity import components, score
+from synth_plot.sampling.complexity import components, score
 from synth_plot.sampling.keys import digest
 from synth_plot.serialization import pretty_json
 from synth_plot.spec import SEMANTICS_VERSION

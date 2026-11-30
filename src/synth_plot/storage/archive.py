@@ -1,0 +1,84 @@
+"""Dispatch archive readers and audit archives across splits."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from msgspec.json import decode as decode_json
+
+from .._digest import byte_sha256
+from ..config.fonts import FontRegistry
+from .bundles import Archive
+
+if TYPE_CHECKING:
+    from .shards.reader import ShardArchive
+
+
+def open_archive(
+    root: Path, *, font_assets: FontRegistry | None = None
+) -> Archive | ShardArchive:
+    """Open an indexed shard directory or a legacy ZIP archive.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+        font_assets: Registry that maps custom font names to local TTF or OTF
+            files.
+
+    Returns:
+        The reader appropriate to the archive's stored format.
+    """
+    header = decode_json((root / "manifest.json").read_bytes())
+    if header.get("format") in ("shard", "spec"):
+        from .shards.reader import ShardArchive
+
+        return ShardArchive(root, font_assets=font_assets)
+    return Archive(root)
+
+
+def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
+    """Report duplicate geometry or images and provenance shared across splits.
+
+    Args:
+        roots: Paths to the archives to compare.
+
+    Returns:
+        Details of shared provenance, geometry, or pixels across splits.
+
+    Raises:
+        ValueError: An archive declares an unexpected number of samples.
+    """
+    seen: dict[tuple[str, str], tuple[str, int, str]] = {}
+    findings = []
+    for root in roots:
+        archive = open_archive(Path(root))
+        for index in range(len(archive)):
+            sample = archive[index]
+            metadata = sample.metadata
+            provenance, geometry = metadata["provenance"], metadata["geometry"]
+            curves = metadata["curve_provenance"]
+            if not (
+                isinstance(provenance, str)
+                and isinstance(geometry, str)
+                and isinstance(curves, list)
+                and all(isinstance(value, str) for value in curves)
+            ):
+                raise ValueError(f"Invalid provenance in {archive.root}[{index}]")
+            current = (archive.split, index, str(archive.root))
+            for key, value in (
+                ("provenance", provenance),
+                ("geometry", geometry),
+                ("image", byte_sha256(sample.image.tobytes())),
+                *(
+                    ("curve_provenance", value)
+                    for value in set(curves)
+                    if isinstance(value, str)
+                ),
+            ):
+                previous = seen.setdefault((key, value), current)
+                if previous != current and (
+                    not key.endswith("provenance") or previous[0] != current[0]
+                ):
+                    findings.append({"kind": key, "first": previous, "second": current})
+    return findings

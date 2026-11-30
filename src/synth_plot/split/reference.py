@@ -11,9 +11,9 @@ import numpy as np
 from msgspec import Struct
 from msgspec.json import decode as decode_json
 
-from ..defaults import resource
+from ..config.defaults import resource
 from ..sampling.keys import digest
-from ..spec import SampleSpec
+from ..spec.records import SampleSpec
 
 
 def group_keys(spec: SampleSpec) -> dict[str, str]:
@@ -89,7 +89,7 @@ def reference_row(spec: SampleSpec) -> ReferenceRow:
     Returns:
         Numeric and categorical comparison features for the supplied chart.
     """
-    from ..complexity import components, score
+    from ..sampling.complexity import components, score
 
     content = spec.content
     families = sorted(

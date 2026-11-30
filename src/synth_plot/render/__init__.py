@@ -6,10 +6,10 @@ coverage or chart anatomy needed for downstream targets.
 
 from threading import RLock
 
-from ..font_assets import FontRegistry
-from ..model import JSON
+from ..config.fonts import FontRegistry
+from ..sample.types import JSON
 from ..sampling import Scene
-from ..spec import SampleSpec
+from ..spec.records import SampleSpec
 from .agg import Figure, FigureCanvasAgg, chart_image, font_path, font_properties, mpl
 from .agg import renderer_versions as renderer_versions
 from .artists import draw_annotation, draw_legend, draw_occluder, draw_series
