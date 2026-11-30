@@ -146,3 +146,19 @@ def test_coverage_delta_codec_is_lossless() -> None:
     np.testing.assert_array_equal(field.array(coverage), visible)
     with pytest.raises(ValueError, match="base coverage"):
         field.array()
+
+
+def test_resume_repairs_mismatched_index_identity(tmp_path: Path) -> None:
+    from synth_plot.shards import write_shards
+
+    source = Generator("index identity", space=SplitSpace(sizes=((192, 128),)))
+    write_shards(source, tmp_path, 1)
+    index = tmp_path / "000000.json"
+    original = index.read_bytes()
+    payload = decode_json(original)
+    payload["entries"][0]["sample_id"] = "0" * 40
+    index.write_bytes(encode_json(payload))
+    with pytest.raises(ValueError, match="identity mismatch"):
+        Dataset.offline(tmp_path)[0]
+    write_shards(source, tmp_path, 1)
+    assert index.read_bytes() == original

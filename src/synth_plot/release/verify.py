@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
 from msgspec.json import decode as decode_json
 
 from ..config.loader import load_config
-from ..split.manifest import verify_manifest
+from ..split.manifest import ManifestSample, verify_manifest
 from ..storage.shards.reader import ShardArchive
 from ..utils.digest import file_sha256
 from .records import ReleaseKey, _config_hash
@@ -87,8 +87,12 @@ def verify_release(root: Path) -> ReleaseKey:
         raise ValueError("Release manifest does not match its rebuild key")
     if _config_hash(load_config(root / "config.json")) != key.config_hash:
         raise ValueError("Release configuration does not match its rebuild key")
-    evaluation = Counter(row.subset for row in manifest.samples if row.split != "train")
-    for subset, count in evaluation.items():
+    evaluation: dict[str, list[ManifestSample]] = defaultdict(list)
+    for row in manifest.samples:
+        if row.split != "train":
+            evaluation[row.subset].append(row)
+    for subset, rows in evaluation.items():
+        count = len(rows)
         if f"{subset}/manifest.json" not in checksums:
             raise ValueError(f"Missing evaluation shard manifest for {subset}")
         archive = ShardArchive(root / subset)
@@ -105,4 +109,19 @@ def verify_release(root: Path) -> ReleaseKey:
             for extension in ("json", "tar"):
                 if f"{subset}/{number:06}.{extension}" not in checksums:
                     raise ValueError(f"Missing evaluation shard file for {subset}")
+        for index, (row, fingerprints) in enumerate(
+            zip(
+                sorted(rows, key=lambda row: row.index),
+                archive.materialized_fingerprints(),
+                strict=True,
+            )
+        ):
+            if (row.index, row.split) != (index, archive.split) or (
+                row.sample_id,
+                row.spec_digest,
+                row.image_digest,
+            ) != fingerprints:
+                raise ValueError(
+                    f"Evaluation shard identity does not match {subset}[{index}]"
+                )
     return key

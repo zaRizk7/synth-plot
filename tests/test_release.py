@@ -133,3 +133,31 @@ def test_unsupported_version_fails_before_render() -> None:
     modified = replace(spec, semantics_version="0.999")
     with pytest.raises(ValueError, match="Unsupported sample specification versions"):
         make_sample(modified)
+
+
+def test_release_rejects_shards_from_another_seed(tmp_path: Path) -> None:
+    from shutil import copyfile
+
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+    from synth_plot.shards import write_shards
+    from synth_plot.utils.digest import file_sha256
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.fields=false"))
+    lock = tmp_path / "source.lock"
+    lock.touch()
+    output = tmp_path / "candidate"
+    prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    other = tmp_path / "other"
+    write_shards(
+        config.generator(seed="different", split="test", subset="id"), other, 1
+    )
+    for filename in ("manifest.json", "000000.json", "000000.tar"):
+        copyfile(other / filename, output / "test/id" / filename)
+    sums = output / "SHA256SUMS"
+    names = [line.split("  ", 1)[1] for line in sums.read_text().splitlines()]
+    sums.write_text(
+        "".join(f"{file_sha256(output / name)}  {name}\n" for name in names)
+    )
+    with pytest.raises(ValueError, match="Evaluation shard identity"):
+        verify_release(output)

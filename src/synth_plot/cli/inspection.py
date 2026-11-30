@@ -7,12 +7,12 @@ native paths drawn over their images.
 import base64
 from collections.abc import Iterable
 from html import escape
-from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 from ..sample.records import Sample
+from ..utils.images import encode_png
 
 
 def inspect_samples(
@@ -82,9 +82,7 @@ def inspect_samples(
                         for index in (start, stop)
                     ]
                     overlay.line(ends, fill="#ff00bb", width=1)
-        with BytesIO() as data:
-            image.save(data, format="PNG")
-            encoded = base64.b64encode(data.getvalue()).decode("ascii")
+        encoded = base64.b64encode(encode_png(image)).decode("ascii")
         label = escape(
             f"{metadata.get('split')} · {metadata.get('style')} · {metadata.get('index')}"
         )

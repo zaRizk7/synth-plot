@@ -3,9 +3,9 @@
 import os
 import sys
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import BinaryIO
 
+from ..utils.files import temporary_path
 from ..utils.serialization import legacy_json
 
 
@@ -17,14 +17,9 @@ def atomic_json(path: Path, value: object) -> None:
         value: JSON-compatible archive metadata.
     """
     payload = legacy_json(value, sort_keys=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        temporary = Path(handle.name)
-        try:
-            handle.write(payload)
-            handle.close()
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+    with temporary_path(path.parent) as temporary:
+        temporary.write_bytes(payload)
+        os.replace(temporary, path)
 
 
 def lock_writer(handle: BinaryIO) -> None:

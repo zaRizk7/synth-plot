@@ -8,7 +8,6 @@ import os
 import tarfile
 from io import BytesIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Literal
 
 from msgspec import DecodeError, to_builtins
@@ -20,6 +19,8 @@ from ...dataset import Generator
 from ...spec.records import SEMANTICS_VERSION
 from ...spec.replay import make_sample
 from ...utils.digest import byte_sha256, file_sha256, identity_digest
+from ...utils.files import temporary_path
+from ...utils.images import encode_png
 from ...utils.workers import ordered_spawn
 from ..files import atomic_json, lock_writer
 from ..metadata import RENDERER
@@ -33,6 +34,7 @@ from .index import (
     shard_paths,
 )
 from .records import Record, pack_sample
+from .validation import read_entry
 
 
 def _add(archive: tarfile.TarFile, name: str, data: bytes) -> Member:
@@ -68,10 +70,7 @@ def _current_shard(
     Returns:
         Whether both shard files match the expected index range.
 
-    Raises:
-        ValueError: Incorrect shard image mode.
     """
-    spec_only = manifest.format == "spec"
     try:
         previous = decode_json(idx.read_bytes(), type=ShardIndex)
         if (
@@ -81,10 +80,8 @@ def _current_shard(
             and previous.sha256 == file_sha256(tar)
         ):
             with tar.open("rb") as archive:
-                for entry in previous.entries:
-                    if (entry.image is None) != spec_only:
-                        raise ValueError("Incorrect shard image mode")
-                    read_member(archive, entry.record)
+                for index, entry in enumerate(previous.entries, start=first):
+                    read_entry(archive, entry, manifest, index)
                     if entry.image is not None:
                         read_member(archive, entry.image)
             return True
@@ -120,9 +117,9 @@ def _write_entry(
             profile=generator.profile,
             font_assets=generator.space.drawing.font_files,
         )
-        with BytesIO() as encoded:
-            Image.fromarray(sample.image).save(encoded, format="PNG")
-            image = _add(archive, f"{identifier}.png", encoded.getvalue())
+        image = _add(
+            archive, f"{identifier}.png", encode_png(Image.fromarray(sample.image))
+        )
         record = pack_sample(encoded_spec, generator.profile, sample)
     ground_truth = _add(archive, f"{identifier}.gt.msgpack", encode_msgpack(record))
     return Entry(index, identifier, ground_truth, image)
@@ -143,35 +140,30 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
     stop = min(manifest.count, first + manifest.shard_size)
     if _current_shard(tar, idx, manifest, first, stop):
         return
-    with NamedTemporaryFile(dir=root, delete=False) as handle:
-        temporary = Path(handle.name)
-        handle.close()
-        try:
-            entries = []
-            with tarfile.open(temporary, "w", format=tarfile.USTAR_FORMAT) as archive:
-                for index in range(first, stop):
-                    try:
-                        entries.append(
-                            _write_entry(
-                                archive,
-                                generator,
-                                index,
-                                spec_only=manifest.format == "spec",
-                            )
+    with temporary_path(root) as temporary:
+        entries = []
+        with tarfile.open(temporary, "w", format=tarfile.USTAR_FORMAT) as archive:
+            for index in range(first, stop):
+                try:
+                    entries.append(
+                        _write_entry(
+                            archive,
+                            generator,
+                            index,
+                            spec_only=manifest.format == "spec",
                         )
-                    except (ValueError, OSError, TypeError) as exc:
-                        raise ValueError(
-                            f"Sample {manifest.split}/{manifest.subset or 'default'}[{index}]: {exc}"
-                        ) from exc
-            if temporary.stat().st_size > 2 * 1024**3:
-                raise ValueError(f"Shard {number} exceeds 2 GiB. Reduce shard size")
-            shard = ShardIndex(
-                manifest.configuration, file_sha256(temporary), tuple(entries)
-            )
-            os.replace(temporary, tar)
-            atomic_json(idx, to_builtins(shard))
-        finally:
-            temporary.unlink(missing_ok=True)
+                    )
+                except (ValueError, OSError, TypeError) as exc:
+                    raise ValueError(
+                        f"Sample {manifest.split}/{manifest.subset or 'default'}[{index}]: {exc}"
+                    ) from exc
+        if temporary.stat().st_size > 2 * 1024**3:
+            raise ValueError(f"Shard {number} exceeds 2 GiB. Reduce shard size")
+        shard = ShardIndex(
+            manifest.configuration, file_sha256(temporary), tuple(entries)
+        )
+        os.replace(temporary, tar)
+        atomic_json(idx, to_builtins(shard))
 
 
 def write_shards(

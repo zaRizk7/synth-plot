@@ -4,21 +4,20 @@ Use ShardArchive for random sample access. A spec-only archive needs the
 renderer and any custom fonts required for replay.
 """
 
-from io import BytesIO
+from collections.abc import Iterator
 from pathlib import Path
 
-import numpy as np
 from msgspec.json import decode as decode_json
-from msgspec.msgpack import decode as decode_msgpack
-from PIL import Image
 
 from ...config.types import FontRegistry
 from ...sample.records import Sample
-from ...spec.records import SampleSpec
 from ...spec.replay import make_sample
+from ...utils.digest import byte_sha256
+from ...utils.images import decode_rgb
 from ..metadata import RENDERER
 from .index import ShardIndex, ShardManifest, read_member, shard_paths
-from .records import Record, unpack_sample
+from .records import unpack_sample
+from .validation import read_entry
 
 
 class ShardArchive:
@@ -86,30 +85,44 @@ class ShardArchive:
         ):
             raise ValueError(f"Invalid shard index for sample {index}")
         entry = table.entries[slot]
-        if entry.index != index or (entry.image is None) != (
-            self.manifest.format == "spec"
-        ):
-            raise ValueError(f"Invalid shard entry for sample {index}")
         with tar.open("rb") as archive:
-            record = decode_msgpack(read_member(archive, entry.record), type=Record)
-            spec = decode_msgpack(record.spec, type=SampleSpec)
-            if (spec.sample_id, spec.split, spec.subset, spec.index) != (
-                entry.sample_id,
-                self.split,
-                self.manifest.subset,
-                index,
-            ):
-                raise ValueError(f"Shard sample identity mismatch at {index}")
+            record, spec = read_entry(archive, entry, self.manifest, index)
             if entry.image is None:
                 return make_sample(
                     spec, profile=record.profile, font_assets=self.font_assets
                 )
-            if (
-                record.metadata is None
-                or record.coordinates is None
-                or record.metadata.get("sample_id") != entry.sample_id
-            ):
-                raise ValueError(f"Missing or mismatched ground truth at {index}")
-            with Image.open(BytesIO(read_member(archive, entry.image))) as decoded:
-                image = np.array(decoded.convert("RGB"))
+            image = decode_rgb(read_member(archive, entry.image))
         return unpack_sample(record, image, exact=spec.semantics_version > "0.1")
+
+    def materialized_fingerprints(self) -> Iterator[tuple[str, str, str]]:
+        """Verify and fingerprint materialized entries in shard order.
+
+        Yields:
+            The sample ID, spec digest, and RGB pixel digest for each index.
+
+        Raises:
+            ValueError: The archive is spec-only or an entry is inconsistent.
+        """
+        if self.manifest.format != "shard":
+            raise ValueError("Expected a materialized shard archive")
+        size = self.manifest.shard_size
+        for first in range(0, len(self), size):
+            tar, idx = shard_paths(self.root, first // size)
+            table = decode_json(idx.read_bytes(), type=ShardIndex)
+            stop = min(first + size, len(self))
+            if (
+                table.configuration != self.manifest.configuration
+                or len(table.entries) != stop - first
+            ):
+                raise ValueError(f"Invalid shard index at sample {first}")
+            with tar.open("rb") as archive:
+                for index, entry in enumerate(table.entries, start=first):
+                    record, _ = read_entry(archive, entry, self.manifest, index)
+                    if entry.image is None:
+                        raise ValueError(f"Missing shard image at {index}")
+                    image = decode_rgb(read_member(archive, entry.image))
+                    yield (
+                        entry.sample_id,
+                        byte_sha256(record.spec),
+                        byte_sha256(image.tobytes()),
+                    )
