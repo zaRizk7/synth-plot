@@ -8,11 +8,12 @@ from PIL import Image
 from ..fields.masks import mask_iou
 from ..sample.records import Sample
 from ..sample.types import JSON, Array, Points
+from ..utils.assignment import Match, assign_pairs
 
 
 def mask_matches(
     truth: Array, prediction: Array, *, minimum_iou: float = 0.5, optimal: bool = False
-) -> list[tuple[int, int, float]]:
+) -> list[Match]:
     """Match each true and predicted instance at most once.
 
     Args:
@@ -44,37 +45,7 @@ def mask_matches(
         for col, right in enumerate(predicted):
             if left.any() and right.any():
                 scores[row, col] = mask_iou(left, right)
-    if optimal:
-        try:
-            from scipy.optimize import linear_sum_assignment
-        except ImportError as exc:
-            raise ImportError(
-                "Install synth-plot[science] for Hungarian matching"
-            ) from exc
-        valid = scores >= minimum_iou
-        order = zip(
-            *linear_sum_assignment(
-                scores + valid * (max(scores.shape) + 1), maximize=True
-            ),
-            strict=True,
-        )
-        return [(int(i), int(j), float(scores[i, j])) for i, j in order if valid[i, j]]
-    accepted = []
-    used_rows: set[int] = set()
-    used_cols: set[int] = set()
-    ranked = sorted(
-        (
-            (float(scores[i, j]), int(i), int(j))
-            for i, j in np.argwhere(scores >= minimum_iou)
-        ),
-        reverse=True,
-    )
-    for value, row, col in ranked:
-        if row not in used_rows and col not in used_cols:
-            accepted.append((row, col, value))
-            used_rows.add(row)
-            used_cols.add(col)
-    return accepted
+    return assign_pairs(scores, scores >= minimum_iou, optimal=optimal)
 
 
 def evaluate_masks(
@@ -92,13 +63,29 @@ def evaluate_masks(
         A dictionary of instance precision, recall, and mean matched overlap.
     """
     matches = mask_matches(truth, prediction, minimum_iou=minimum_iou, optimal=optimal)
+    return _summarize_matches(matches, len(truth), len(prediction))
+
+
+def _summarize_matches(
+    matches: list[Match], true_count: int, predicted_count: int
+) -> dict[str, float]:
+    """Calculate instance metrics from a completed one-to-one assignment.
+
+    Args:
+        matches: Assigned pairs with their IoU scores.
+        true_count: Number of ground-truth masks.
+        predicted_count: Number of predicted masks.
+
+    Returns:
+        Instance precision, recall, and mean matched overlap.
+    """
     return {
-        "instance_precision": len(matches) / len(prediction)
-        if len(prediction)
-        else float(not len(truth)),
-        "instance_recall": len(matches) / len(truth)
-        if len(truth)
-        else float(not len(prediction)),
+        "instance_precision": len(matches) / predicted_count
+        if predicted_count
+        else float(not true_count),
+        "instance_recall": len(matches) / true_count
+        if true_count
+        else float(not predicted_count),
         "mask_iou": float(np.mean([match[2] for match in matches])) if matches else 0.0,
     }
 
@@ -142,11 +129,21 @@ def evaluate_sample(
     Returns:
         A JSON dictionary of metrics for the available chart targets.
     """
-    true_masks = truth.maps["amodal"]
-    predicted_masks = prediction.maps["amodal"]
-    matches = mask_matches(true_masks, predicted_masks, optimal=optimal)
+    true_masks = truth.maps.get("amodal")
+    predicted_masks = prediction.maps.get("amodal")
     metrics: dict[str, JSON] = {}
-    metrics.update(evaluate_masks(true_masks, predicted_masks, optimal=optimal))
+    matches: list[Match] = []
+    if true_masks is not None and predicted_masks is not None:
+        matches = mask_matches(true_masks, predicted_masks, optimal=optimal)
+        metrics.update(
+            _summarize_matches(matches, len(true_masks), len(predicted_masks))
+        )
+    else:
+        metrics.update(instance_precision=None, instance_recall=None, mask_iou=None)
+        if "binary" in truth.maps and "binary" in prediction.maps:
+            metrics["foreground_iou"] = mask_iou(
+                truth.maps["binary"], prediction.maps["binary"]
+            )
     if "centerline" in truth.maps and "centerline" in prediction.maps:
         metrics["centerline_iou"] = mask_iou(
             truth.maps["centerline"].any(axis=0),

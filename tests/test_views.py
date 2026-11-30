@@ -164,3 +164,47 @@ def test_parallel_robustness_matches_serial_report() -> None:
     assert robustness_report(source, count=2, workers=2) == robustness_report(
         source, count=2
     )
+
+
+def test_evaluate_sample_with_only_foreground_masks() -> None:
+    from synth_plot import Profile
+    from synth_plot.eval import evaluate_sample
+
+    sample = Generator("review-sparse", profile=Profile(targets=("binary",)))[0]
+    metrics = evaluate_sample(sample, sample)
+    assert metrics["foreground_iou"] == 1
+    assert metrics["instance_precision"] is None
+    assert metrics["curve_error_px"] is None
+
+
+def test_assignment_prefers_more_eligible_pairs() -> None:
+    import pytest
+
+    from synth_plot.utils.assignment import assign_pairs
+
+    scores = np.array([[100.0, -3.0, 1000.0], [-10.0, np.nan, np.nan]])
+    eligible = np.array([[True, True, False], [True, False, False]])
+    assert assign_pairs(scores, eligible) == [(0, 0, 100.0)]
+    pytest.importorskip("scipy")
+    assert assign_pairs(scores, eligible, optimal=True) == [(0, 1, -3.0), (1, 0, -10.0)]
+
+
+def test_robustness_reports_missing_evidence_without_inventing_scores() -> None:
+    from synth_plot.eval import robustness_report
+
+    report = robustness_report(
+        Generator("no evidence", space=SplitSpace(sizes=((192, 128),), quality=())),
+        count=1,
+        score=lambda _: 1,
+        measure_similarity=lambda *_: 0,
+        interactions=True,
+        scenarios=True,
+    )
+    assert report["worst_condition"] is None
+    assert report["worst_family"] is None
+    conditions = report["conditions"]
+    assert isinstance(conditions, dict)
+    condition = conditions["jpeg/1"]
+    assert isinstance(condition, dict)
+    assert condition["relative_degradation"] is None
+    assert condition["evidence_floor_count"] == 1

@@ -215,14 +215,16 @@ def _summarize_conditions(
     means: dict[str, float] = {}
     for name, stats in results.items():
         values = stats.relative
-        means[name] = float(np.mean(values)) if values else 0.0
+        relative = float(np.mean(values)) if values else None
+        if relative is not None:
+            means[name] = relative
         ordered: list[JSON] = [
             {"kind": step.kind, "severity": step.severity} for step in conditions[name]
         ]
         summaries[name] = {
             "ordered_settings": ordered,
-            "relative_score": means[name],
-            "relative_degradation": 1 - means[name],
+            "relative_score": relative,
+            "relative_degradation": None if relative is None else 1 - relative,
             "worst_10_percent": float(
                 np.mean(sorted(values)[: max(1, len(values) // 10)])
             )
@@ -265,6 +267,9 @@ def _scenario_stress(
         nodes = catalogue_settings.scenarios[scenario]
         n = len(nodes)
         baseline = 1.0
+        if not all(key in means for key in groups.values()):
+            stress[scenario] = {"shapley": None, "relative_stress": None}
+            continue
         attribution: dict[str, JSON] = {}
         for index, family in enumerate(nodes):
             result = 0.0
@@ -312,8 +317,11 @@ def _pairwise_interactions(
     """
     pairwise: dict[str, JSON] = {}
     for left, right in combinations(family_names, 2):
-        first, second = means[f"{left}+{right}"], means[f"{right}+{left}"]
-        independent = means[f"{left}/3"] * means[f"{right}/3"]
+        required = (f"{left}+{right}", f"{right}+{left}", f"{left}/3", f"{right}/3")
+        if not all(name in means for name in required):
+            continue
+        first, second, left_mean, right_mean = (means[name] for name in required)
+        independent = left_mean * right_mean
         pairwise[f"{left}+{right}"] = {
             "independent": independent,
             "interaction": first - independent,
@@ -336,8 +344,10 @@ def _severity_areas(
     """
     areas: dict[str, float] = {}
     for family_name in family_names:
-        values = [1.0, *(means[f"{family_name}/{level}"] for level in range(1, 6))]
-        areas[family_name] = float(np.trapezoid(values, dx=0.2))
+        names = [f"{family_name}/{level}" for level in range(1, 6)]
+        if all(name in means for name in names):
+            values = [1.0, *(means[name] for name in names)]
+            areas[family_name] = float(np.trapezoid(values, dx=0.2))
     return areas
 
 

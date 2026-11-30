@@ -72,7 +72,13 @@ def shortcuts(sample: Sample) -> dict[str, float]:
     chart = sample.metadata.get("anatomy")
     legend = chart.get("legend") if isinstance(chart, dict) else None
     if isinstance(legend, dict) and isinstance(entries := legend.get("entries"), list):
-        result["legend_count_error"] = float(abs(len(entries) - len(sample.instances)))
+        series = sample.metadata.get("curve_provenance")
+        if isinstance(series, list):
+            result["legend_count_error"] = float(abs(len(entries) - len(series)))
+        elif sample.instances:
+            result["legend_count_error"] = float(
+                abs(len(entries) - len(sample.instances))
+            )
     return result
 
 
