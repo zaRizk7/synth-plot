@@ -125,7 +125,7 @@ def derive_instance(
         render.strokes[index],
     )
     if spec.semantics_version >= "0.3" and "mathematics" in requested:
-        attributes["expression_analysis"] = curve.expression.analysis()
+        attributes["expression_analysis"] = curve.expression.analysis(legacy=True)
         if curve.noise is not None:
             attributes["latent_values"] = curve.evaluate(curve.x).tolist()
         if curve.uncertainty_upper is not None and (curve.band or curve.errorbar):

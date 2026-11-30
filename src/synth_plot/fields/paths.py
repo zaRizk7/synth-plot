@@ -35,6 +35,9 @@ def nearest_segments(
 
     Returns:
         Requested geometric fields on the image grid.
+
+    Raises:
+        ValueError: Path points, visibility flags, or edge indices are invalid.
     """
     height, width = shape
     distance = np.full(shape, np.inf, dtype=np.float32)
@@ -43,8 +46,21 @@ def nearest_segments(
     owner = np.zeros(shape, dtype=np.uint16)
     for item in instances:
         points = item.path_image
+        edges = item.edges
+        if points.ndim != 2 or points.shape[1] != 2:
+            raise ValueError("Expected path points with shape (count, 2)")
+        if item.visible.shape != (len(points),):
+            raise ValueError("Expected one visibility flag per path point")
+        if (
+            edges.ndim != 2
+            or edges.shape[1] != 2
+            or not np.issubdtype(edges.dtype, np.integer)
+        ):
+            raise ValueError("Expected path edges with two integer indices per row")
+        if edges.size and (edges.min() < 0 or edges.max() >= len(points)):
+            raise ValueError("A path edge index is outside the path")
         if exact:
-            edges = item.edges[item.visible[item.edges].all(axis=1)]
+            edges = edges[item.visible[edges].all(axis=1)]
             isolated = item.visible.copy()
             isolated[edges.ravel()] = False
             ids = np.flatnonzero(isolated)
@@ -55,7 +71,6 @@ def nearest_segments(
                 np.linalg.norm(delta, axis=1, keepdims=True), 1e-10
             )
         else:
-            edges = item.edges
             delta = points[edges[:, 1]] - points[edges[:, 0]]
             direction = np.zeros_like(points)
             np.add.at(direction, edges[:, 0], delta)

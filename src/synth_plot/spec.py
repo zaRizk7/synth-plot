@@ -111,6 +111,24 @@ class CurveSpec(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
     noise: tuple[float, ...] | None = None
     uncertainty_upper: float | None = None
 
+    def __post_init__(self) -> None:
+        """Validate observation and interval lengths before building arrays.
+
+        Raises:
+            ValueError: The curve has too few positions or mismatched arrays.
+        """
+        count = len(self.x)
+        if count < 2:
+            raise ValueError("A resolved curve requires at least two x positions")
+        if len(self.observed) != count:
+            raise ValueError(
+                "A resolved curve requires one observed flag per x position"
+            )
+        if len(self.breaks) != count - 1:
+            raise ValueError("A resolved curve requires one breaks flag per interval")
+        if self.noise is not None and len(self.noise) != count:
+            raise ValueError("A resolved curve requires one noise value per x position")
+
     def build(self) -> Curve:
         """Build the arrays required by the chart and targets.
 

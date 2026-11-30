@@ -459,6 +459,15 @@ def test_nearest_segment_projects_between_samples() -> None:
     assert fields["affinity"][0, 1, 0]
     assert not fields["affinity"][0, 3, 0]
 
+    for invalid in (-1, len(points)):
+        malformed = msgspec.structs.replace(item, edges=np.array([[0, invalid]]))
+        with pytest.raises(ValueError, match="path edge"):
+            nearest_segments([malformed], (3, 5), radius=2)
+    degenerate = msgspec.structs.replace(item, edges=np.array([[1, 1]]))
+    point_fields = nearest_segments([degenerate], (1, 5), radius=1)
+    assert point_fields["distance"][0, 4] == 0
+    assert not point_fields["affinity"][0, -1].any()
+
 
 def test_reference_render_and_targets() -> None:
     from pathlib import Path
@@ -664,3 +673,58 @@ def test_agg_import_uses_private_config_directory(tmp_path: object) -> None:
         ],
         check=True,
     )
+
+
+def test_expression_analysis_window_and_endpoints() -> None:
+    from synth_plot.sampling.expressions import Expression
+
+    quadratic = Expression("quadratic", (0.4, 0.5))
+    assert quadratic.analysis()["roots"] == [0.0, 1.0]
+    assert quadratic.analysis(domain=(0.1, 0.9), resolution=9)["roots"] == []
+    assert quadratic.analysis(domain=(0.1, 0.9), resolution=9)["domain"] == [0.1, 0.9]
+    assert quadratic.analysis(legacy=True)["roots"] == []
+    assert Expression("linear", (0.0,)).analysis()["roots"] == []
+    linear = Expression("linear", (1.0,))
+    assert Expression("product", children=(linear, linear)).analysis()["roots"] == [0.5]
+    assert Expression("step", (0.42,)).analysis()["roots"] == []
+    pole = Expression("reciprocal", (1.2,))
+    assert pole.analysis(domain=(1.1, 1.4), resolution=4)["roots"] == []
+    assert pole.analysis(domain=(1.1, 1.4), resolution=4)["asymptotes"] == [1.2]
+    with pytest.raises(ValueError, match="domain"):
+        quadratic.analysis(domain=(1.0, 0.0))
+    with pytest.raises(ValueError, match="resolution"):
+        quadratic.analysis(resolution=1)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"name": "linear", "parameters": []},
+        {"name": "sum", "children": [{"name": "linear", "parameters": [1.0]}]},
+        {
+            "name": "unknown",
+            "children": [
+                {"name": "linear", "parameters": [1.0]},
+                {"name": "linear", "parameters": [1.0]},
+            ],
+        },
+    ],
+)
+def test_expression_rejects_invalid_tree_on_decode(document: dict[str, object]) -> None:
+    from synth_plot.sampling.expressions import Expression
+
+    payload = msgspec.msgpack.encode(document)
+    with pytest.raises(ValueError, match="expression"):
+        msgspec.msgpack.decode(payload, type=Expression)
+
+
+def test_resolved_curve_checks_array_lengths_before_build() -> None:
+    from synth_plot import Generator
+    from synth_plot.spec import CurveSpec
+
+    curve = Generator("curve-shapes").spec(0).content.curves[0]
+    document = msgspec.to_builtins(curve)
+    for field in ("observed", "breaks", "noise"):
+        malformed = {**document, field: [True] if field != "noise" else [0.0]}
+        with pytest.raises(ValueError, match=field):
+            msgspec.convert(malformed, type=CurveSpec)

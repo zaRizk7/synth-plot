@@ -6,6 +6,9 @@ parameters. Parameter names and order also identify the named draws.
 
 from __future__ import annotations
 
+from math import isfinite
+from typing import Annotated, cast
+
 import msgspec
 import numpy as np
 
@@ -13,9 +16,11 @@ from ..model import (
     EXPRESSION_DERIVATIVE_STEP,
     EXPRESSION_PARAMETERS,
     JSON,
+    OPERATORS,
     Points,
     SplitSpace,
 )
+from .expression_functions import DERIVATIVES, EVALUATORS
 from .keys import SampleKey
 
 
@@ -27,9 +32,40 @@ from .keys import SampleKey
 #     parameters: Ordered numeric parameters that define the expression.
 #     children: Child expression nodes in operand order.
 class Expression(msgspec.Struct, frozen=True):
-    name: str
-    parameters: tuple[float, ...] = ()
-    children: tuple[Expression, ...] = ()
+    name: Annotated[
+        str, msgspec.Meta(extra={"description": "Leaf family or operator."})
+    ]
+    parameters: Annotated[
+        tuple[float, ...],
+        msgspec.Meta(
+            extra={"description": "Values in the leaf family's parameter order."}
+        ),
+    ] = ()
+    children: Annotated[
+        tuple[Expression, ...],
+        msgspec.Meta(extra={"description": "Operator operands in evaluation order."}),
+    ] = ()
+
+    def __post_init__(self) -> None:
+        """Validate node names and arity before evaluation or replay.
+
+        Raises:
+            ValueError: The node name or its operand or parameter count is invalid.
+        """
+        if self.name in OPERATORS:
+            if self.parameters or len(self.children) != 2:
+                raise ValueError(
+                    f"{self.name!r} expression requires two children and no parameters"
+                )
+        elif self.name in EXPRESSION_PARAMETERS:
+            if self.children or len(self.parameters) != len(
+                EXPRESSION_PARAMETERS[self.name]
+            ):
+                raise ValueError(
+                    f"{self.name!r} expression has invalid parameters or children"
+                )
+        else:
+            raise ValueError(f"Unknown expression {self.name!r}")
 
     def nodes(self) -> tuple[Expression, ...]:
         """Return this node and its descendants in preorder.
@@ -86,51 +122,65 @@ class Expression(msgspec.Struct, frozen=True):
         Returns:
             The slope of the expression at each supplied x position.
         """
-        if self.name == "linear":
-            return np.full_like(x, 2 * self.parameters[0])
-        if self.name == "quadratic":
-            amplitude, center = self.parameters
-            return 8 * amplitude * (x - center)
+        if function := DERIVATIVES.get(self.name):
+            return function(x, self.parameters)
         step = EXPRESSION_DERIVATIVE_STEP
         return (self.evaluate(x + step) - self.evaluate(x - step)) / (2 * step)
 
-    def analysis(self) -> dict[str, JSON]:
-        """Estimate roots and extrema on the normalized interval [0, 1].
+    def analysis(
+        self,
+        *,
+        domain: tuple[float, float] = (0.0, 1.0),
+        resolution: int = 1025,
+        legacy: bool = False,
+    ) -> dict[str, JSON]:
+        """Estimate features over an interval in normalized expression coordinates.
+
+        Args:
+            domain: Increasing x bounds in expression coordinates.
+            resolution: Number of search points, including both endpoints.
+            legacy: Apply the original feature detection used by stored specs.
 
         Returns:
-            Domain, symbolic forms, and estimated feature positions.
+            The search interval, symbolic forms, and estimated feature positions
+            in expression coordinates. Known asymptotes may lie outside the
+            search interval.
+
+        Raises:
+            ValueError: The domain or resolution cannot form a finite search grid.
         """
-        grid = np.linspace(0, 1, 1025)
+        low, high = domain
+        if not isfinite(low) or not 0 < high - low < float("inf"):
+            raise ValueError("Analysis domain requires increasing finite bounds")
+        if type(resolution) is not int or resolution < 2:
+            raise ValueError("Analysis resolution must be an integer of at least two")
+        grid = np.linspace(low, high, resolution)
         branches: list[Points] = []
-        values = self.evaluate(grid, branches)
-        derivative = self.derivative(grid)
-        regular = np.ones(len(grid) - 1, dtype=bool)
+        pole = self.parameters[0] if self.name == "reciprocal" else None
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            values = self.evaluate(grid, branches)
+            derivative = self.derivative(grid)
+        continuous = np.ones(grid.size - 1, dtype=bool)
         for branch in branches:
-            regular &= np.diff(branch) == 0
-        results: dict[str, JSON] = {
+            continuous &= np.diff(branch) == 0
+        if pole is not None and not legacy:
+            continuous &= ~((grid[:-1] <= pole) & (pole <= grid[1:]))
+        return {
             "derivative_method": "analytic"
-            if self.name in ("linear", "quadratic")
+            if self.name in DERIVATIVES
             else "central_difference",
-            "discontinuities": grid[1:][~regular].tolist(),
-            "asymptotes": [self.parameters[0]] if self.name == "reciprocal" else [],
-            "domain": [0.0, 1.0],
+            "discontinuities": grid[1:][~continuous].tolist(),
+            "asymptotes": [pole] if pole is not None else [],
+            "domain": [low, high],
             "infix": self.notation(),
             "latex": self.notation(latex=True),
+            "roots": _feature_positions(
+                grid, values, continuous, legacy=legacy, roots=True
+            ),
+            "extrema": _feature_positions(
+                grid, derivative, continuous, legacy=legacy, roots=False
+            ),
         }
-        for name, samples in (("roots", values), ("extrema", derivative)):
-            first, second = samples[:-1], samples[1:]
-            changes = regular & (first * second < 0)
-            roots = grid[:-1][changes] - first[changes] * np.diff(grid)[changes] / (
-                second[changes] - first[changes]
-            )
-            exact = grid[1:-1][
-                (samples[1:-1] == 0)
-                & (samples[:-2] * samples[2:] < 0)
-                & regular[:-1]
-                & regular[1:]
-            ]
-            results[name] = np.sort(np.concatenate((roots, exact))).tolist()
-        return results
 
     def notation(self, *, latex: bool = False) -> str:
         """Return an expression with explicit family names and parameters.
@@ -164,9 +214,6 @@ class Expression(msgspec.Struct, frozen=True):
 
         Returns:
             The latent response at each normalized x position.
-
-        Raises:
-            ValueError: A node uses an unknown expression family.
         """
         if self.children:
             left, right = self.children
@@ -177,60 +224,57 @@ class Expression(msgspec.Struct, frozen=True):
             if self.name == "sum":
                 return (first + second) / 2
             return first * second
-        p = self.parameters
-        match self.name:
-            case "linear":
-                return p[0] * (2 * x - 1)
-            case "quadratic":
-                return p[0] * (2 * x - 2 * p[1]) ** 2 - 0.4
-            case "exponential":
-                return np.asarray(
-                    np.expm1(p[0] * (x - 0.5)) / np.expm1(p[0] / 2), dtype=np.float64
-                )
-            case "sigmoid":
-                return np.tanh(6 * p[0] * (x - p[1]))
-            case "spectral":
-                return np.sin(2 * np.pi * p[0] * x + p[1]) + 0.25 * np.cos(
-                    5 * np.pi * x
-                )
-            case "step":
-                side = (x >= p[0]).astype(float)
-                if branches is not None:
-                    branches.append(side)
-                return 1.4 * side - 0.7 + 0.2 * x
-            case "peak":
-                return 1.4 * np.exp(-0.5 * ((x - p[1]) / (0.025 * p[0])) ** 2) - 0.4
-            case "stochastic":
-                phases = np.asarray(p)
-                frequencies = np.arange(1, len(phases) + 1)
-                return np.asarray(
-                    np.sum(
-                        np.sin(2 * np.pi * x[..., None] * frequencies + phases)
-                        / frequencies,
-                        axis=-1,
-                    )
-                    / 1.8,
-                    dtype=np.float64,
-                )
-            case "damped":
-                return np.exp(-p[1] * x) * np.sin(2 * np.pi * p[0] * x)
-            case "sawtooth":
-                cycles = p[0] * x
-                phase = np.floor(cycles)
-                if branches is not None:
-                    branches.append(phase)
-                return 2 * (cycles - phase) - 1
-            case "reciprocal":
-                return 0.2 / (x - p[0])
-            case "growth":
-                return 1 / (1 + np.exp(-5 * p[0] * (x - p[1])))
-            case "chaotic":
-                states = [p[1]]
-                for _ in range(63):
-                    states.append(p[0] * states[-1] * (1 - states[-1]))
-                return 2 * np.interp(x, np.linspace(0, 1, len(states)), states) - 1
-            case _:
-                raise ValueError(f"Unknown expression {self.name!r}")
+        return EVALUATORS[self.name](x, self.parameters, branches)
+
+
+def _feature_positions(
+    grid: Points, values: Points, continuous: np.ndarray, *, legacy: bool, roots: bool
+) -> list[JSON]:
+    """Locate sampled or bracketed zeros on continuous intervals.
+
+    Args:
+        grid: Ordered expression x coordinates.
+        values: Expression or derivative values at those coordinates.
+        continuous: One connectivity flag per adjacent pair.
+        legacy: Preserve the original sample-spec interpolation.
+        roots: Include isolated sampled zeros without a sign change when true.
+
+    Returns:
+        Estimated feature positions in increasing x order.
+    """
+    left, right = values[:-1], values[1:]
+    previous, middle, following = values[:-2], values[1:-1], values[2:]
+    if legacy:
+        changes = continuous & (left * right < 0)
+        brackets = grid[:-1][changes] - left[changes] * np.diff(grid)[changes] / (
+            right[changes] - left[changes]
+        )
+        exact = grid[1:-1][
+            (middle == 0)
+            & (previous * following < 0)
+            & continuous[:-1]
+            & continuous[1:]
+        ]
+        return cast(list[JSON], np.sort(np.concatenate((brackets, exact))).tolist())
+
+    valid = continuous & np.isfinite(left) & np.isfinite(right)
+    changes = valid & (((left < 0) & (right > 0)) | ((left > 0) & (right < 0)))
+    first, second = np.abs(left[changes]), np.abs(right[changes])
+    scale = np.maximum(first, second)
+    first, second = first / scale, second / scale
+    brackets = grid[:-1][changes] + (first / (first + second)) * np.diff(grid)[changes]
+    crossing = ((previous < 0) & (following > 0)) | ((previous > 0) & (following < 0))
+    isolated = (previous != 0) & (following != 0) if roots else crossing
+    exact = grid[1:-1][(middle == 0) & isolated & valid[:-1] & valid[1:]]
+    endpoints = []
+    if roots:
+        if valid[0] and values[0] == 0 and values[1] != 0:
+            endpoints.append(grid[0])
+        if valid[-1] and values[-1] == 0 and values[-2] != 0:
+            endpoints.append(grid[-1])
+    return cast(
+        list[JSON], np.sort(np.concatenate((brackets, exact, endpoints))).tolist()
+    )
 
 
 def sample_expression(
