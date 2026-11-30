@@ -56,8 +56,7 @@ class Theme(Struct, frozen=True):
 
 
 class CurveSpec(Struct, frozen=True, forbid_unknown_fields=True):
-    # Resolved curve settings and observations stored for replay.
-    # Keep the published schema free of a class description.
+    """Resolved curve settings and observations stored for replay."""
 
     expression: LatentExpression[Expression]
     sampling: field_types._Sampling
@@ -117,8 +116,7 @@ class CurveSpec(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class ContentSpec(Struct, frozen=True, forbid_unknown_fields=True):
-    # Resolved series, scale settings, and chart presentation.
-    # Keep the published schema free of a class description.
+    """Resolved series, scale settings, and chart presentation."""
 
     size: field_types._Size
     x_scale: field_types._XScale[AxisScale]
@@ -134,8 +132,7 @@ class ContentSpec(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class Stroke(Struct, frozen=True, forbid_unknown_fields=True):
-    # Resolved series color, line, marker, and opacity settings.
-    # Keep the published schema free of a class description.
+    """Resolved series color, line, marker, and opacity settings."""
 
     color: field_types._Color
     style: field_types._StrokeStyle
@@ -147,8 +144,7 @@ class Stroke(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class Appearance(Struct, frozen=True, forbid_unknown_fields=True):
-    # Resolved layout and artist settings for one chart.
-    # Keep the published schema free of a class description.
+    """Resolved layout and artist settings for one chart."""
 
     style: field_types._AppearanceStyle
     dpi: field_types._Dpi
@@ -197,8 +193,7 @@ class Appearance(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class Effects(Struct, frozen=True, forbid_unknown_fields=True):
-    # Resolved blur, channel noise, and JPEG settings.
-    # Keep the published schema free of a class description.
+    """Resolved blur, channel noise, and JPEG settings."""
 
     blur: field_types._Blur
     noise: field_types._EffectsNoise

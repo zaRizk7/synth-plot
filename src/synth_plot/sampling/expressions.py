@@ -29,8 +29,7 @@ from .types import (
 
 
 class Expression(Struct, frozen=True):
-    # An expression tree with ordered numeric parameters at each leaf.
-    # Keep the published schema free of a class description.
+    """An expression tree with ordered numeric parameters at each leaf."""
 
     name: ExpressionName
     parameters: ExpressionParameters = ()

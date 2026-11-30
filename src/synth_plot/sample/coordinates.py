@@ -43,8 +43,7 @@ class _AxisScaleMeta(StructMeta):
 
 
 class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
-    # An invertible axis transform for sampling, rendering, and replay.
-    # Keep the published schema free of a class description.
+    """An invertible axis transform for sampling, rendering, and replay."""
 
     # Decoders leave absent fields unset to retain the archived encoding.
 
