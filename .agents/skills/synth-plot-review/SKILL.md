@@ -30,6 +30,12 @@ read-only unless the user authorizes fixes. Use temporary data for local probes.
 | Archives and release | Compare online, ZIP, and indexed outputs. Check whether resume detects invalid entries and whether release verification checks sample identity against the frozen manifest. |
 | Performance and ownership | Identify repeated rules and hot-path work. Locate the shared owner for each proposed change. State the effects on compatibility, memory, and verification cost where applicable. |
 
+Apply the engineering skill's [function separation criteria](../synth-plot-engineering/SKILL.md#separate-functions-by-responsibility).
+Look for independently useful algorithms inside domain workflows, dispatchers
+that also perform the work, and duplicate input validation. Check that
+callers can select each algorithm directly. Verify that optional constraints,
+type ownership, and algorithm names agree with the documented behavior.
+
 Use focused tests or minimal reproductions through public entry points. Record
 settings, seed, index, and target profile when they affect the result. Use the
 [verification workflow](../../../.github/workflows/verify.yml) for applicable

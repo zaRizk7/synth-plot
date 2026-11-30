@@ -57,3 +57,20 @@ Keep user-tunable defaults in the configuration owner. Keep fixed units and enco
 Read [commits and versions](references/commits-and-versions.md) before preparing commits, dependency or threshold changes, schema changes, or releases.
 
 Keep helpers with callers across unrelated packages in `utils/`, grouped by purpose. Keep domain operations in their owning package. Use `utils.workers.ordered_spawn` for indexed jobs that must retain input order. Keep archive publication and locks in storage.
+
+## Separate functions by responsibility
+
+- Extract a named algorithm or independently useful operation from the
+  workflow that calls it. Give it an entry point with its own inputs and
+  result. For example, keep greedy and exact assignment callable on score
+  matrices from any domain. Keep mask scoring and its threshold in `eval/`.
+- Keep a dispatcher small. Let it choose an operation. Share input validation
+  where both operations have the same requirements. Make restrictions
+  optional when the unrestricted input is well defined. Document the default
+  and the actual algorithm used by each operation.
+- Keep reusable type aliases in the owning package's `types.py`. Use
+  `type` syntax and the documented runtime exception for Typer metadata.
+- Extract a helper when it removes duplication or makes a distinct operation
+  easier to call, understand, or test. Keep short, single-use steps inline
+  when extraction would make the workflow harder to follow. Verify the
+  extracted operation directly and check its existing caller.
