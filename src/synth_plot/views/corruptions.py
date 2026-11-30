@@ -23,7 +23,7 @@ from ..spec.replay import make_sample
 from ..utils.digest import byte_sha256
 from ..utils.resources import bundled_toml
 from ..utils.serialization import deterministic_msgpack
-from .transforms import Warp, _update_vectors, _visibility, warp_sample
+from .transforms import Warp, _rebuild_dense_fields, _visibility, warp_sample
 from .types import (
     _BootstrapDraws,
     _Family,
@@ -115,7 +115,18 @@ def _occlude(
     image[box] = 245
     occluded = np.zeros((height, width), dtype=bool)
     occluded[box] = True
-    maps = dict(sample.maps)
+    hidden = sample.target_paths is not None
+    instances = [
+        _visibility(item, (height, width), occluded)
+        for item in (
+            sample.target_paths if sample.target_paths is not None else sample.instances
+        )
+    ]
+    dense = _rebuild_dense_fields(sample.maps, instances, (height, width), profile)
+    maps = {
+        name: dense[name] if name in dense else sample.maps[name]
+        for name in sample.maps
+    }
     for name in VISIBLE_FIELDS:
         if name in maps:
             layer = maps[name].copy()
@@ -128,14 +139,6 @@ def _occlude(
         layer = maps["occluded_coverage"].copy()
         layer[..., occluded] = coverage[..., occluded]
         maps["occluded_coverage"] = layer
-    hidden = sample.target_paths is not None
-    instances = [
-        _visibility(item, (height, width), occluded)
-        for item in (
-            sample.target_paths if sample.target_paths is not None else sample.instances
-        )
-    ]
-    _update_vectors(maps, instances, (height, width), profile)
     metadata = dict(sample.metadata)
     update_landmarks(
         instances, (height, width), maps.keys(), profile.landmark_sigma, maps, metadata

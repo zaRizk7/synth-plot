@@ -217,10 +217,18 @@ def test_sparse_transforms_match_full_targets_after_archive_round_trip(
     tmp_path: Path,
 ) -> None:
     from synth_plot import Dataset, Profile, write_dataset
-    from synth_plot.shards import write_shards
+    from synth_plot.shards import LazyMaps, write_shards
     from synth_plot.views import Step, Warp, view_pair, warp_sample
 
-    targets = ("visible_coverage", "occluded_coverage", "offset")
+    targets = (
+        "visible_coverage",
+        "occluded_coverage",
+        "distance",
+        "offset",
+        "tangent",
+        "field_instance",
+        "affinity",
+    )
     space = SplitSpace(sizes=((192, 128),), quality=())
     sparse = Generator(
         "sparse transform", space=space, profile=Profile(targets=targets)
@@ -236,6 +244,7 @@ def test_sparse_transforms_match_full_targets_after_archive_round_trip(
     warp = Warp((-1, 1), (192, 0), (192, 128))
     steps = (Step("occlusion", 5),)
     expected = view_pair(warp_sample(full, warp), steps)[1]
+    expected_occlusion = view_pair(full, steps)[1]
     for sample in (
         sparse[0],
         Dataset.offline(zip_root)[0],
@@ -243,11 +252,17 @@ def test_sparse_transforms_match_full_targets_after_archive_round_trip(
     ):
         assert not sample.instances
         transformed = view_pair(warp_sample(sample, warp), steps)[1]
+        occluded = view_pair(sample, steps)[1]
+        if isinstance(sample.maps, LazyMaps):
+            assert sample.maps.cache is None
         assert set(transformed.maps) == set(targets)
         assert not transformed.instances
         for target in targets:
             np.testing.assert_array_equal(
                 transformed.maps[target], expected.maps[target]
+            )
+            np.testing.assert_array_equal(
+                occluded.maps[target], expected_occlusion.maps[target]
             )
 
 

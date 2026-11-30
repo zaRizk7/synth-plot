@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import cast
 
 import numpy as np
@@ -125,28 +126,35 @@ def _visibility(
     )
 
 
-def _update_vectors(
-    maps: dict[str, Array],
+def _rebuild_dense_fields(
+    targets: Iterable[str],
     instances: list[Instance],
     shape: tuple[int, int],
     profile: Profile,
-) -> None:
+) -> dict[str, Array]:
     """Rebuild geometric fields from transformed instance paths.
 
     Args:
-        maps: Target maps to update with geometry from the warped paths.
-        instances: Chart series or the requested number of series.
+        targets: Available target names on the source sample.
+        instances: Transformed instance paths and visibility.
         shape: Raster height and width, in array order.
         profile: Controls which targets to compute and return.
+
+    Returns:
+        Dense fields on the output grid.
+
+    Raises:
+        ValueError: Dense targets require retained instance paths.
     """
-    selected = set(maps).intersection(DENSE_FIELDS)
-    if selected:
-        if not instances:
-            raise ValueError("Dense target transforms require retained instance paths")
-        dense = nearest_segments(
-            instances, shape, profile.field_radius, profile.affinity_steps
-        )
-        maps.update({name: dense[name] for name in selected})
+    selected = set(targets).intersection(DENSE_FIELDS)
+    if not selected:
+        return {}
+    if not instances:
+        raise ValueError("Dense target transforms require retained instance paths")
+    dense = nearest_segments(
+        instances, shape, profile.field_radius, profile.affinity_steps
+    )
+    return {name: dense[name] for name in selected}
 
 
 def _resample_spatial(
@@ -154,9 +162,6 @@ def _resample_spatial(
     rows: Array,
     cols: Array,
     valid: Array,
-    *,
-    channels_last: bool = False,
-    fill: float = 0,
 ) -> Array:
     """Resample a spatial array on the output pixel-center grid.
 
@@ -165,16 +170,13 @@ def _resample_spatial(
         rows: Source row indices for the output grid.
         cols: Source column indices for the output grid.
         valid: Mask of output pixels inside the source canvas.
-        channels_last: Whether channels follow both spatial axes.
-        fill: Value outside the source canvas.
 
     Returns:
         Field values on the output grid.
     """
-    spatial = np.moveaxis(values, -1, 0) if channels_last else values
-    target = spatial[..., rows[:, None], cols]
-    target[..., ~valid] = fill
-    return np.moveaxis(target, 0, -1) if channels_last else target
+    target = values[..., rows[:, None], cols]
+    target[..., ~valid] = 0
+    return target
 
 
 def warp_sample(
@@ -189,6 +191,9 @@ def warp_sample(
 
     Returns:
         A chart whose image and annotations share the new coordinate system.
+
+    Raises:
+        ValueError: Dense targets require retained instance paths.
     """
     width, height = warp.size
     old_height, old_width = sample.image.shape[:2]
@@ -223,17 +228,6 @@ def warp_sample(
     rows = np.clip(y, 0, old_height - 1)
     cols = np.clip(x, 0, old_width - 1)
 
-    mapped = {
-        name: _resample_spatial(
-            values,
-            rows,
-            cols,
-            valid,
-            channels_last=name in ("offset", "tangent", "affinity"),
-            fill=np.inf if name == "distance" else 0,
-        )
-        for name, values in sample.maps.items()
-    }
     instances = [
         _visibility(
             replace(
@@ -248,7 +242,13 @@ def warp_sample(
         )
     ]
     active = profile or sample.target_profile or Profile()
-    _update_vectors(mapped, instances, (height, width), active)
+    dense = _rebuild_dense_fields(sample.maps, instances, (height, width), active)
+    mapped = {
+        name: dense[name]
+        if name in dense
+        else _resample_spatial(sample.maps[name], rows, cols, valid)
+        for name in sample.maps
+    }
     base_frame = sample.coordinates
     bounds = base_frame.plot_bounds
     frame = replace(
