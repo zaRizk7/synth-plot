@@ -4,10 +4,46 @@ Use landmark_fields to identify endpoints and extrema. Pass its raster to
 landmark_heatmaps to obtain Gaussian responses.
 """
 
+from collections.abc import Set
+
 import numpy as np
 
 from ..sample.records import Instance
 from ..sample.types import JSON, Array
+
+LANDMARK_TARGETS = frozenset(("landmark", "landmark_heatmap"))
+
+
+def update_landmarks(
+    instances: list[Instance],
+    shape: tuple[int, int],
+    requested: Set[str],
+    sigma: float,
+    maps: dict[str, Array],
+    metadata: dict[str, JSON],
+) -> None:
+    """Refresh requested landmark outputs from the current path visibility.
+
+    Args:
+        instances: Series paths with updated visibility.
+        shape: Raster height and width.
+        requested: Target names to produce.
+        sigma: Heatmap standard deviation in pixels.
+        maps: Target arrays to update.
+        metadata: Chart metadata to update.
+
+    Raises:
+        ValueError: An existing landmark map has no retained paths.
+    """
+    if requested.isdisjoint(LANDMARK_TARGETS):
+        return
+    if not instances and not LANDMARK_TARGETS.isdisjoint(maps):
+        raise ValueError("Landmark transforms require retained instance paths")
+    labels, raster = landmark_fields(instances, shape)
+    if "landmark" in requested:
+        metadata["landmarks"], maps["landmark"] = labels, raster
+    if "landmark_heatmap" in requested:
+        maps["landmark_heatmap"] = landmark_heatmaps(raster, shape, sigma)
 
 
 def landmark_fields(

@@ -13,7 +13,7 @@ import numpy as np
 from ..sample.records import Instance, Profile
 from ..sample.types import JSON, Array, Tier
 from .instances import derive_instance
-from .landmarks import landmark_fields, landmark_heatmaps
+from .landmarks import LANDMARK_TARGETS, update_landmarks
 from .masks import VISIBLE_FIELDS
 from .masks import segmentation as segmentation
 from .paths import DENSE_FIELDS, nearest_segments, path_relationships
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from ..spec.records import SampleSpec
 
 
+RETAINED_PATH_FIELDS = frozenset(DENSE_FIELDS).union(LANDMARK_TARGETS)
 _MASKS = (
     "binary",
     "semantic",
@@ -284,14 +285,9 @@ def derive_targets(
                 exact=spec.semantics_version > "0.1",
             )
         )
-    if requested.intersection(("landmark", "landmark_heatmap")):
-        labels, raster = landmark_fields(instances, (height, width))
-        if "landmark" in requested:
-            metadata["landmarks"], maps["landmark"] = labels, raster
-        if "landmark_heatmap" in requested:
-            maps["landmark_heatmap"] = landmark_heatmaps(
-                raster, (height, width), profile.landmark_sigma
-            )
+    update_landmarks(
+        instances, (height, width), requested, profile.landmark_sigma, maps, metadata
+    )
     if "points" not in requested and (
         profile.targets is None or "mathematics" in requested
     ):

@@ -9,6 +9,8 @@ from msgspec import Struct, convert
 from msgspec.structs import replace
 
 from ..config.types import FontRegistry
+from ..fields import RETAINED_PATH_FIELDS
+from ..fields.landmarks import update_landmarks
 from ..fields.masks import VISIBLE_FIELDS
 from ..render.effects import photometric
 from ..sample.records import Profile, Sample
@@ -134,12 +136,21 @@ def _occlude(
         )
     ]
     _update_vectors(maps, instances, (height, width), profile)
+    metadata = dict(sample.metadata)
+    update_landmarks(
+        instances, (height, width), maps.keys(), profile.landmark_sigma, maps, metadata
+    )
     return replace(
         sample,
         image=image,
         instances=[] if hidden else instances,
         maps=maps,
+        metadata=metadata,
         target_paths=instances if hidden else None,
+        target_profile=profile
+        if sample.target_profile is not None
+        or not RETAINED_PATH_FIELDS.isdisjoint(maps)
+        else None,
     )
 
 

@@ -204,7 +204,7 @@ class Expression(Struct, frozen=True):
             if self.name == "compose":
                 symbol = r"\circ" if latex else "∘"
                 if not legacy:
-                    tanh = r"	anh" if latex else "tanh"
+                    tanh = r"\tanh" if latex else "tanh"
                     times = r"\cdot" if latex else "*"
                     return f"({second} {symbol} (0.5 + 0.48 {times} {tanh}({first})))"
             elif self.name == "product":

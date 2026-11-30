@@ -9,6 +9,8 @@ from msgspec import Struct
 from msgspec.structs import replace
 from PIL import Image
 
+from ..fields import RETAINED_PATH_FIELDS
+from ..fields.landmarks import update_landmarks
 from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Points
@@ -271,6 +273,14 @@ def warp_sample(
     metadata = {
         key: _geometry_json(value, warp, key) for key, value in sample.metadata.items()
     }
+    update_landmarks(
+        instances,
+        (height, width),
+        mapped.keys(),
+        active.landmark_sigma,
+        mapped,
+        metadata,
+    )
     metadata["size"] = [width, height]
     chart = metadata.get("anatomy")
     if isinstance(chart, dict):
@@ -298,5 +308,8 @@ def warp_sample(
         target_coverage=None
         if sample.target_coverage is None
         else _resample_spatial(sample.target_coverage, rows, cols, valid),
-        target_profile=active if sample.target_profile is not None else None,
+        target_profile=active
+        if sample.target_profile is not None
+        or not RETAINED_PATH_FIELDS.isdisjoint(mapped)
+        else None,
     )

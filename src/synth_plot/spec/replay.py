@@ -36,8 +36,7 @@ def make_sample(
         ValueError: The spec version or its resolved settings cannot be
             replayed.
     """
-    from ..fields import derive_targets, select_fields
-    from ..fields.paths import DENSE_FIELDS
+    from ..fields import RETAINED_PATH_FIELDS, derive_targets, select_fields
     from ..render import render
 
     if spec.semantics_version not in _SUPPORTED_VERSIONS.get(spec.schema_version, ()):
@@ -69,7 +68,7 @@ def make_sample(
         scene, spec, rendered, profile, requested, dependencies
     )
     _describe_sample(spec, scene, identifier, requested, metadata)
-    dense = not requested.isdisjoint(DENSE_FIELDS)
+    needs_paths = not requested.isdisjoint(RETAINED_PATH_FIELDS)
     points = "points" in requested
     return Sample(
         rendered.image,
@@ -77,11 +76,11 @@ def make_sample(
         {name: array for name, array in maps.items() if name in requested},
         metadata,
         rendered.coordinates,
-        target_paths=instances if dense and not points else None,
+        target_paths=instances if needs_paths and not points else None,
         target_coverage=rendered.ink
         if "occluded_coverage" in requested and "coverage" not in requested
         else None,
-        target_profile=profile if dense else None,
+        target_profile=profile if needs_paths else None,
     )
 
 

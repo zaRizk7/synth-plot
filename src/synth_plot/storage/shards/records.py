@@ -15,6 +15,7 @@ from math import prod
 import numpy as np
 from msgspec import Struct, StructMeta, field
 
+from ...fields import RETAINED_PATH_FIELDS
 from ...fields.masks import segmentation
 from ...fields.paths import DENSE_FIELDS, nearest_segments
 from ...sample.coordinates import Coordinates
@@ -364,7 +365,7 @@ def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
     )
     retained_coverage = maps.pop("_target_coverage", None)
     tiers = record.metadata.get("field_tiers")
-    hidden = bool(record.dense and isinstance(tiers, dict) and "points" not in tiers)
+    hidden = bool(instances and isinstance(tiers, dict) and "points" not in tiers)
     targets = LazyMaps(
         maps,
         record.dense,
@@ -384,6 +385,6 @@ def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
         target_paths=instances if hidden else None,
         target_coverage=retained_coverage,
         target_profile=record.profile
-        if record.dense or not set(DENSE_FIELDS).isdisjoint(maps)
+        if record.dense or not RETAINED_PATH_FIELDS.isdisjoint(maps)
         else None,
     )

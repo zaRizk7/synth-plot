@@ -271,3 +271,41 @@ def test_sparse_robustness_allows_a_custom_scorer_without_masks() -> None:
     assert isinstance(thumbnail, dict)
     assert thumbnail["relative_score"] == 1
     assert thumbnail["inverse_warp_consistency"] is None
+
+
+def test_occlusion_retains_the_applied_profile_and_updates_sparse_landmarks(
+    tmp_path: Path,
+) -> None:
+    from synth_plot import Dataset, Profile, write_dataset
+    from synth_plot.shards import write_shards
+    from synth_plot.views import Warp, warp_sample
+    from synth_plot.views.corruptions import _occlude
+
+    source = Generator(
+        "sparse landmark occlusion",
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+        profile=Profile(
+            targets=("distance", "landmark", "landmark_heatmap"), field_radius=1
+        ),
+    )
+    zip_root, tar_root = tmp_path / "zip", tmp_path / "tar"
+    write_dataset(source, zip_root, 1)
+    write_shards(source, tar_root, 1)
+    explicit = Profile(field_radius=5)
+    for sample in (
+        source[0],
+        Dataset.offline(zip_root)[0],
+        Dataset.offline(tar_root)[0],
+    ):
+        assert not sample.instances and sample.maps["landmark"].any()
+        result = _occlude(sample, 1, np.random.default_rng(0), explicit)
+        assert result.target_profile == explicit
+        assert not result.maps["landmark"].any()
+        assert not result.maps["landmark_heatmap"].any()
+        labels = result.metadata["landmarks"]
+        assert isinstance(labels, list) and labels
+        assert all(
+            isinstance(label, dict) and label["visible"] is False for label in labels
+        )
+        warped = warp_sample(result, Warp((1, 1), (0, 0), (192, 128)))
+        np.testing.assert_array_equal(warped.maps["distance"], result.maps["distance"])

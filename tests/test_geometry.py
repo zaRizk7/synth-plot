@@ -762,3 +762,32 @@ def test_legacy_stochastic_spec_accepts_two_phases() -> None:
     restored = decode_msgpack(encode_msgpack(document), type=SampleSpec)
     assert restored.content.curves[0].expression.parameters == (0.2, 0.4)
     assert make_sample(restored, profile=Profile(targets=("points",))).instances
+
+
+def test_composition_latex_uses_the_correct_operation() -> None:
+    from synth_plot import make_sample
+
+    space = SplitSpace(
+        families=("linear",),
+        operators=("compose",),
+        depth=(1, 1),
+        instances=(1, 1),
+    )
+    spec = Generator("composition", space=space).spec(0)
+    profile = Profile(targets=("points", "mathematics"))
+
+    sample = make_sample(spec, profile=profile)
+    analysis = sample.instances[0].attributes["expression_analysis"]
+    assert isinstance(analysis, dict)
+    latex = analysis["latex"]
+    assert isinstance(latex, str)
+    assert r"\tanh" in latex
+    assert "\t" not in latex
+
+    legacy = make_sample(replace(spec, semantics_version="0.3"), profile=profile)
+    analysis = legacy.instances[0].attributes["expression_analysis"]
+    assert isinstance(analysis, dict)
+    latex = analysis["latex"]
+    assert isinstance(latex, str)
+    assert r"\circ" in latex
+    assert r"\tanh" not in latex
