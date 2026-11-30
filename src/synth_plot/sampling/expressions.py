@@ -140,7 +140,8 @@ class Expression(msgspec.Struct, frozen=True):
 
         Args:
             domain: Increasing x bounds in expression coordinates.
-            resolution: Number of search points, including both endpoints.
+            resolution: Requested number of search points, including both endpoints.
+                The analysis uses each representable position once.
             legacy: Apply the original feature detection used by stored specs.
 
         Returns:
@@ -157,16 +158,29 @@ class Expression(msgspec.Struct, frozen=True):
         if type(resolution) is not int or resolution < 2:
             raise ValueError("Analysis resolution must be an integer of at least two")
         grid = np.linspace(low, high, resolution)
+        if not legacy:
+            grid = np.unique(grid)
         branches: list[Points] = []
         pole = self.parameters[0] if self.name == "reciprocal" else None
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-            values = self.evaluate(grid, branches)
-            derivative = self.derivative(grid)
+            values = self.evaluate(grid, branches, track_poles=not legacy)
+            if legacy or self.name in DERIVATIVES:
+                derivative = self.derivative(grid)
+            else:
+                step = EXPRESSION_DERIVATIVE_STEP
+                stencil = np.stack((grid - step, grid + step))
+                stencil_branches: list[Points] = []
+                lower, upper = self.evaluate(
+                    stencil, stencil_branches, track_poles=True
+                )
+                derivative = (upper - lower) / (2 * step)
+                for center, (left, right) in zip(
+                    branches, stencil_branches, strict=True
+                ):
+                    derivative[(left != center) | (right != center)] = np.nan
         continuous = np.ones(grid.size - 1, dtype=bool)
         for branch in branches:
             continuous &= np.diff(branch) == 0
-        if pole is not None and not legacy:
-            continuous &= ~((grid[:-1] <= pole) & (pole <= grid[1:]))
         return {
             "derivative_method": "analytic"
             if self.name in DERIVATIVES
@@ -206,26 +220,38 @@ class Expression(msgspec.Struct, frozen=True):
         name = rf"\operatorname{{{self.name}}}" if latex else self.name
         return f"{name}(x, {params})"
 
-    def evaluate(self, x: Points, branches: list[Points] | None = None) -> Points:
+    def evaluate(
+        self,
+        x: Points,
+        branches: list[Points] | None = None,
+        *,
+        track_poles: bool = False,
+    ) -> Points:
         """Evaluate the expression and record discontinuous branches when requested.
 
         Args:
             x: Array of x positions.
             branches: Optional list to which discontinuous branch labels are
                 appended.
+            track_poles: Include the side of each reciprocal pole in the labels.
 
         Returns:
             The latent response at each normalized x position.
         """
         if self.children:
             left, right = self.children
-            first = left.evaluate(x, branches)
+            first = left.evaluate(x, branches, track_poles=track_poles)
             if self.name == "compose":
-                return right.evaluate(0.5 + 0.48 * np.tanh(first), branches)
-            second = right.evaluate(x, branches)
+                return right.evaluate(
+                    0.5 + 0.48 * np.tanh(first), branches, track_poles=track_poles
+                )
+            second = right.evaluate(x, branches, track_poles=track_poles)
             if self.name == "sum":
                 return (first + second) / 2
             return first * second
+        if track_poles and branches is not None and self.name == "reciprocal":
+            (pole,) = self.parameters
+            branches.append(np.sign(x - pole))
         return EVALUATORS[self.name](x, self.parameters, branches)
 
 

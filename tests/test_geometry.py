@@ -730,6 +730,26 @@ def test_resolved_curve_checks_array_lengths_before_build() -> None:
             msgspec.convert(malformed, type=CurveSpec)
 
 
+def test_expression_analysis_skips_poles_in_nested_nodes_and_stencils() -> None:
+    from synth_plot.sampling.expressions import Expression
+
+    reciprocal = Expression("reciprocal", (1.2,))
+    constant = Expression("linear", (0.0,))
+    summed = Expression("sum", children=(reciprocal, constant))
+    assert summed.analysis(domain=(1.1, 1.4), resolution=5)["roots"] == []
+    assert Expression("reciprocal", (0.500004,)).analysis()["extrema"] == []
+
+
+def test_expression_analysis_preserves_endpoint_on_rounded_grid() -> None:
+    from math import nextafter
+
+    from synth_plot.sampling.expressions import Expression
+
+    expression = Expression("linear", (1.0,))
+    result = expression.analysis(domain=(0.5, nextafter(0.5, 1.0)), resolution=5)
+    assert result["roots"] == [0.5]
+
+
 def test_legacy_stochastic_spec_accepts_two_phases() -> None:
     from synth_plot import SampleSpec, make_sample
 
