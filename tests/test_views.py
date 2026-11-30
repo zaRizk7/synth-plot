@@ -187,6 +187,11 @@ def test_assignment_prefers_more_eligible_pairs() -> None:
     assert assign_pairs(scores, eligible) == [(0, 0, 100.0)]
     pytest.importorskip("scipy")
     assert assign_pairs(scores, eligible, optimal=True) == [(0, 1, -3.0), (1, 0, -10.0)]
+    tiny = np.array([[0.0, 1e-16], [1e-16, 0.0]])
+    assert assign_pairs(tiny, np.ones_like(tiny, dtype=bool), optimal=True) == [
+        (0, 1, 1e-16),
+        (1, 0, 1e-16),
+    ]
 
 
 def test_sparse_transforms_match_full_targets_after_archive_round_trip(
@@ -246,3 +251,23 @@ def test_robustness_reports_missing_evidence_without_inventing_scores() -> None:
     assert isinstance(condition, dict)
     assert condition["relative_degradation"] is None
     assert condition["evidence_floor_count"] == 1
+
+
+def test_sparse_robustness_allows_a_custom_scorer_without_masks() -> None:
+    from synth_plot import Profile
+    from synth_plot.eval import robustness_report
+
+    source = Generator(
+        "sparse robustness",
+        profile=Profile(targets=()),
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+    )
+    report = robustness_report(
+        source, count=1, score=lambda _: 1, measure_similarity=lambda *_: 1
+    )
+    conditions = report["conditions"]
+    assert isinstance(conditions, dict)
+    thumbnail = conditions["thumbnail/1"]
+    assert isinstance(thumbnail, dict)
+    assert thumbnail["relative_score"] == 1
+    assert thumbnail["inverse_warp_consistency"] is None

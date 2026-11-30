@@ -44,15 +44,24 @@ def assign_pairs(
                 "Install synth-plot[science] for Hungarian matching"
             ) from exc
 
-        # Each eligible pair adds more than any possible difference in score sums.
-        objective = np.zeros(scores.shape)
-        scale = max(1.0, float(np.abs(weights).max(initial=0)))
-        objective[eligible] = weights / scale + 2 * min(scores.shape) + 1
-        rows, columns = linear_sum_assignment(objective, maximize=True)
+        count_rows, count_cols = scores.shape
+        row, col = linear_sum_assignment(eligible, maximize=True)
+        cardinality = int(np.count_nonzero(eligible[row, col]))
+        if not cardinality:
+            return []
+
+        # Dummy rows and columns allow exactly the number of unmatched vertices
+        # found in the first pass, without adding a bonus to the real scores.
+        size = count_rows + count_cols - cardinality
+        costs = np.full((size, size), np.inf)
+        costs[:count_rows, :count_cols][eligible] = -weights
+        costs[:count_rows, count_cols:] = 0.0
+        costs[count_rows:, :count_cols] = 0.0
+        rows, columns = linear_sum_assignment(costs)
         return [
             (int(i), int(j), float(scores[i, j]))
             for i, j in zip(rows, columns, strict=True)
-            if eligible[i, j]
+            if i < count_rows and j < count_cols
         ]
 
     ranked = sorted(

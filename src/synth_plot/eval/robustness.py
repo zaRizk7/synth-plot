@@ -183,7 +183,12 @@ def _measure_sample(
             stats.relative.append(1.0)
         stats.flips += int((initial >= 0.5) != (final >= 0.5))
         value = derived.metadata.get("warp")
-        if isinstance(value, dict) and len(steps) == 1:
+        if (
+            isinstance(value, dict)
+            and len(steps) == 1
+            and "binary" in base.maps
+            and "binary" in derived.maps
+        ):
             warp = convert(value, type=Warp)
             old_size = (base.image.shape[1], base.image.shape[0])
             restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
