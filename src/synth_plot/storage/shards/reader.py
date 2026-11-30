@@ -12,7 +12,7 @@ from msgspec.json import decode as decode_json
 from msgspec.msgpack import decode as decode_msgpack
 from PIL import Image
 
-from ...config.fonts import FontRegistry
+from ...config.types import FontRegistry
 from ...sample.records import Sample
 from ...spec.records import SampleSpec
 from ...spec.replay import make_sample

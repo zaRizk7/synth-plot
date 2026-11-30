@@ -4,31 +4,25 @@ Use identify_font to store a portable name and digest. Supply the local registry
 again when the spec requires that font.
 """
 
-from collections.abc import Mapping
 from pathlib import Path
 
 from msgspec import Struct
 
 from .._digest import byte_sha256
+from .types import FontRegistry, _Name, _Sha256
 
 DEFAULT_FONTS = {
     "DejaVu Sans": "DejaVuSans.ttf",
     "DejaVu Serif": "DejaVuSerif.ttf",
     "DejaVu Sans Mono": "DejaVuSansMono.ttf",
 }
-type FontRegistry = Mapping[str, str | Path]
 
 
 class FontAsset(Struct, frozen=True, forbid_unknown_fields=True):
     """Identify a custom font by name and content."""
 
-    # Keep the class docstring as published in the sample schema.
-    # Attributes:
-    #     name: Name under which the custom font is registered.
-    #     sha256: Expected hexadecimal SHA-256 digest.
-
-    name: str
-    sha256: str
+    name: _Name
+    sha256: _Sha256
 
 
 def font_bytes(name: str, registry: FontRegistry) -> bytes:

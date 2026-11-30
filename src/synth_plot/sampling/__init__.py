@@ -19,37 +19,35 @@ from .keys import digest as digest
 from .observations import SampleRejection as SampleRejection
 from .rules import draw_selectors, matches, prune
 from .rules import validate_rules as validate_rules
+from .types import (
+    _Complexity,
+    _Curves,
+    _DrawTrace,
+    _Geometry,
+    _Provenance,
+    _Quality,
+    _Rejections,
+    _Size,
+    _Style,
+    _XScale,
+    _YScale,
+)
 
 
 class Scene(Struct):
-    """Sampled series and chart settings shared by rendering and annotation.
+    """Sampled series and chart settings shared by rendering and annotation."""
 
-    Attributes:
-        style: Chart style preset name.
-        size: Image width and height in pixels.
-        x_scale: Scale for data on the x axis.
-        y_scale: Scale for data on the y axis.
-        curves: Curves in series index order.
-        complexity: Complexity constraint or measured value for this record.
-        provenance: Expression digest or constraints on its allowed hash
-            buckets.
-        geometry: Fingerprint of observed positions and path connections.
-        quality: Selected image quality tier. None if no tier was selected.
-        rejections: Counts grouped by reason a sampling candidate was rejected.
-        draw_trace: Resolved selectors recorded for the sample.
-    """
-
-    style: str
-    size: tuple[int, int]
-    x_scale: AxisScale
-    y_scale: AxisScale
-    curves: list[Curve]
-    complexity: int
-    provenance: str
-    geometry: str
-    quality: QualityTier | None = None
-    rejections: tuple[tuple[str, int], ...] = ()
-    draw_trace: tuple[tuple[str, str], ...] = ()
+    style: _Style
+    size: _Size
+    x_scale: _XScale[AxisScale]
+    y_scale: _YScale[AxisScale]
+    curves: _Curves[Curve]
+    complexity: _Complexity
+    provenance: _Provenance
+    geometry: _Geometry
+    quality: _Quality[QualityTier] = None
+    rejections: _Rejections = ()
+    draw_trace: _DrawTrace = ()
 
 
 def _quality_shape(

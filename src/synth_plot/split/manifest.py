@@ -19,10 +19,12 @@ from msgspec.json import decode as decode_json
 from PIL import Image
 
 from .._digest import byte_sha256
+from ..sample.types import ConfigHash, SampleId, SampleIndex, SplitName
 from ..serialization import pretty_json
 from ..spec.records import canonical_bytes
 from ..spec.replay import make_sample
 from ..workers import ordered_spawn
+from . import types as field_types
 from .audit import shortcuts
 from .quotas import get_subset, planned_sources, subset_selection
 from .reference import group_keys
@@ -33,63 +35,34 @@ if TYPE_CHECKING:
 
 
 class ManifestSample(Struct, frozen=True, forbid_unknown_fields=True):
-    """Identity, fingerprints, and evaluation tags for one sample.
+    """Identity, fingerprints, and evaluation tags for one sample."""
 
-    Attributes:
-        split: Name of the sample split.
-        subset: Named evaluation reservation, if one is selected.
-        index: Zero-based sample index within its split or reservation.
-        config_hash: Digest of the effective generation settings.
-        sample_id: Digest of the canonical resolved sample specification.
-        schema_version: Version of the sample specification fields.
-        semantics_version: Version of rendering and target generation behavior.
-        spec_digest: Digest of the canonical encoded specification.
-        image_digest: Digest of the decoded RGB pixel bytes.
-        annotation_digest: Digest of the sample's annotation data.
-        provenance: Expression digest or constraints on its allowed hash
-            buckets.
-        geometry: Fingerprint of observed positions and path connections.
-        groups: Fingerprints for expression structure, function shape, and
-            layout.
-        features: Categorical features used in split association checks.
-        perceptual_hash: Perceptual fingerprint for near-duplicate image checks.
-        shortcuts: Metrics for simple image-only or layout-only baselines.
-    """
-
-    split: str
-    subset: str
-    index: int
-    config_hash: str
-    sample_id: str
-    schema_version: str
-    semantics_version: str
-    spec_digest: str
-    image_digest: str
-    annotation_digest: str
-    provenance: str
-    geometry: str
-    groups: dict[str, str]
-    features: dict[str, str]
-    perceptual_hash: int
-    shortcuts: dict[str, float] = field(default_factory=dict)
+    split: SplitName
+    subset: field_types._Subset
+    index: SampleIndex
+    config_hash: ConfigHash
+    sample_id: SampleId
+    schema_version: field_types._SchemaVersion
+    semantics_version: field_types._SemanticsVersion
+    spec_digest: field_types._SpecDigest
+    image_digest: field_types._ImageDigest
+    annotation_digest: field_types._AnnotationDigest
+    provenance: field_types._Provenance
+    geometry: field_types._Geometry
+    groups: field_types._Groups
+    features: field_types._Features
+    perceptual_hash: field_types._PerceptualHash
+    shortcuts: field_types._Shortcuts = field(default_factory=dict)
 
 
 class Manifest(Struct, frozen=True, forbid_unknown_fields=True):
-    """Versioned sample rows and their Merkle root.
+    """Versioned sample rows and their Merkle root."""
 
-    Attributes:
-        root_seed: Root seed used to resolve samples in the manifest.
-        selectors: Evaluation selectors used to build the manifest.
-        samples: Sample rows in manifest order.
-        merkle_root: Hash tree root computed from the ordered sample rows.
-        parent_hash: Root of the source manifest, if this is a selected subset.
-    """
-
-    root_seed: str
-    selectors: tuple[str, ...]
-    samples: tuple[ManifestSample, ...]
-    merkle_root: str
-    parent_hash: str | None = None
+    root_seed: field_types._RootSeed
+    selectors: field_types._Selectors
+    samples: field_types._Samples[ManifestSample]
+    merkle_root: field_types._MerkleRoot
+    parent_hash: field_types._ParentHash = None
 
 
 def _merkle(records: Sequence[ManifestSample]) -> str:

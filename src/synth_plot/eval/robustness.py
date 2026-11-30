@@ -15,24 +15,24 @@ from ..fields.masks import mask_iou
 from ..sample.records import Sample
 from ..sample.types import JSON
 from ..sampling.keys import SampleKey
-from ..views.corruptions import (
-    Catalogue,
-    Kind,
-    ReportSettings,
-    Step,
-    catalogue,
-    view_pair,
-)
+from ..views.corruptions import Catalogue, ReportSettings, Step, catalogue, view_pair
 from ..views.transforms import Warp, warp_sample
+from ..views.types import Kind
 from ..workers import ordered_spawn
 from .metrics import darkest_score, similarity
+from .types import (
+    _Conditions,
+    _Consistency,
+    _Deltas,
+    _Destroyed,
+    _Flips,
+    _Pairs,
+    _Relative,
+    _ScenarioGroups,
+)
 
 if TYPE_CHECKING:
     from ..dataset import Generator
-
-
-type _Conditions = dict[str, tuple[Step, ...]]
-type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
 
 
 def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JSON]:
@@ -55,23 +55,14 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
 
 
 class _ConditionStats(Struct):
-    """Paired scores and diagnostics accumulated for one condition.
+    """Paired scores and diagnostics accumulated for one condition."""
 
-    Attributes:
-        pairs: Ordered paired measurement records.
-        relative: Scores relative to each sample's clean score.
-        deltas: Paired score differences from the clean chart.
-        consistency: Per-sample structural similarity values where measured.
-        flips: Count of paired decisions that changed.
-        destroyed: Number of views that failed the visibility floor.
-    """
-
-    pairs: list[JSON] = field(default_factory=list)
-    relative: list[float] = field(default_factory=list)
-    deltas: list[float] = field(default_factory=list)
-    consistency: list[float] = field(default_factory=list)
-    flips: int = 0
-    destroyed: int = 0
+    pairs: _Pairs = field(default_factory=list)
+    relative: _Relative = field(default_factory=list)
+    deltas: _Deltas = field(default_factory=list)
+    consistency: _Consistency = field(default_factory=list)
+    flips: _Flips = 0
+    destroyed: _Destroyed = 0
 
     def extend(self, other: _ConditionStats) -> None:
         """Append another condition's scores in sample order.
@@ -89,7 +80,7 @@ class _ConditionStats(Struct):
 
 def _report_conditions(
     settings: Catalogue, *, severity_curves: bool, interactions: bool, scenarios: bool
-) -> tuple[list[Kind], _Conditions, _ScenarioGroups]:
+) -> tuple[list[Kind], _Conditions[Step], _ScenarioGroups]:
     """Select clean, single-factor, and requested combined conditions.
 
     Args:
@@ -139,7 +130,7 @@ def _measure_sample(
     index: int,
     *,
     source: Generator,
-    conditions: _Conditions,
+    conditions: _Conditions[Step],
     settings: ReportSettings,
     score: Callable[[Sample], float],
     measure_similarity: Callable[[Sample, Sample], float],
@@ -204,7 +195,7 @@ def _measure_sample(
 
 def _summarize_conditions(
     results: dict[str, _ConditionStats],
-    conditions: _Conditions,
+    conditions: _Conditions[Step],
     settings: ReportSettings,
     *,
     seed: str,

@@ -14,20 +14,15 @@ from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Points
 from ..spec.records import canonical_bytes
+from .types import _Offset, _Scale, _Size
 
 
 class Warp(Struct, frozen=True):
-    """Axis-aligned affine transform in pixel-edge coordinates.
+    """Axis-aligned affine transform in pixel-edge coordinates."""
 
-    Attributes:
-        scale: Scale factors for the x and y image coordinates.
-        offset: Pixel offsets added to the scaled source coordinates.
-        size: Output width and height in pixels.
-    """
-
-    scale: tuple[float, float]
-    offset: tuple[float, float]
-    size: tuple[int, int]
+    scale: _Scale
+    offset: _Offset
+    size: _Size
 
     def __post_init__(self) -> None:
         """Validate the affine matrix and output dimensions.

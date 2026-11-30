@@ -6,7 +6,7 @@ coverage or chart anatomy needed for downstream targets.
 
 from threading import RLock
 
-from ..config.fonts import FontRegistry
+from ..config.types import FontRegistry
 from ..sample.types import JSON
 from ..sampling import Scene
 from ..spec.records import SampleSpec

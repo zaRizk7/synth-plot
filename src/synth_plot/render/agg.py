@@ -16,7 +16,8 @@ import numpy as np
 
 from .._digest import byte_sha256
 from ..config.defaults import resource
-from ..config.fonts import DEFAULT_FONTS, FontAsset, FontRegistry, font_bytes
+from ..config.fonts import DEFAULT_FONTS, FontAsset, font_bytes
+from ..config.types import FontRegistry
 from ..spec.records import Effects, SampleSpec
 from .effects import photometric
 

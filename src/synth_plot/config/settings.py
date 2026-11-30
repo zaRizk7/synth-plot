@@ -4,15 +4,28 @@ from __future__ import annotations
 
 from math import isfinite, log
 from sys import float_info
-from typing import Annotated, Any, Literal, cast
+from typing import Any, cast
 
 import numpy as np
-from msgspec import Meta, Struct, field, to_builtins
+from msgspec import Struct, field, to_builtins
 from msgspec.structs import asdict, astuple
 
 from ..sample.coordinates import AxisScale
+from ..sample.types import SampleStep
+from . import types as field_types
 from .defaults import generation_default
 from .fonts import DEFAULT_FONTS
+from .types import (
+    ObservationDropoutBias,
+    ObservationHeteroscedasticity,
+    ObservationNoiseStd,
+    ObservationOutlierRate,
+    ObservationOutlierScale,
+    ObservationUncertaintyAsymmetry,
+    Presentation,
+    SceneCase,
+    SharedObservationGrid,
+)
 
 EXPRESSION_DERIVATIVE_STEP = 1e-5
 EXPRESSION_PARAMETERS = {
@@ -53,191 +66,77 @@ STYLES = (
     "bokeh",
     "dark",
 )
-type LegendLocation = Literal[
-    "best",
-    "upper right",
-    "upper left",
-    "lower left",
-    "lower right",
-    "right",
-    "center left",
-    "center right",
-    "lower center",
-    "upper center",
-    "center",
-]
-type SceneCase = Literal["random", "crossing", "overlap", "narrow_peak", "aliased_peak"]
-type Presentation = Literal["standard", "sparkline", "vertical_time"]
-type SharedObservationGrid = Annotated[
-    bool, Meta(description="Use one x grid for every series.")
-]
-type ObservationNoiseStd = Annotated[
-    float, Meta(ge=0, description="Measurement noise in y data units.")
-]
-type ObservationHeteroscedasticity = Annotated[
-    float,
-    Meta(ge=0, description="Noise scale increase with normalized response."),
-]
-type ObservationDropoutBias = Annotated[
-    float,
-    Meta(ge=0, le=1, description="Dropout increase with normalized response."),
-]
-type ObservationOutlierRate = Annotated[
-    float,
-    Meta(ge=0, le=1, description="Probability of a measurement outlier."),
-]
-type ObservationOutlierScale = Annotated[
-    float, Meta(ge=0, description="Outlier scale in y data units.")
-]
-type ObservationUncertaintyAsymmetry = Annotated[
-    float, Meta(gt=0, description="Upper-to-lower uncertainty ratio.")
-]
 
 
 class Choice(Struct, frozen=True):
-    """A weighted conditional or joint sampling choice.
+    """A weighted conditional or joint sampling choice."""
 
-    Attributes:
-        probability: Relative selection weight within one conditional group.
-        when: Selector values required before this rule applies.
-        values: Selector assignments made when this rule is chosen.
-    """
-
-    probability: float = 1.0
-    when: tuple[tuple[str, str], ...] = ()
-    values: tuple[tuple[str, str], ...] = ()
+    probability: field_types._Probability = 1.0
+    when: field_types._ChoiceWhen = ()
+    values: field_types._Values = ()
 
 
 class Draw(Struct, frozen=True):
-    """A named categorical or numeric draw with optional dependencies.
+    """A named categorical or numeric draw with optional dependencies."""
 
-    Attributes:
-        name: Selector name available to later draws.
-        kind: Distribution or categorical selection rule.
-        arguments: Distribution parameters or names of preceding selectors.
-        options: Allowed categorical output strings.
-        when: Selector values required before this rule applies.
-    """
-
-    name: str
-    kind: Literal[
-        "uniform",
-        "log_uniform",
-        "normal",
-        "truncated_normal",
-        "beta",
-        "mixture",
-        "grammar",
-    ]
-    arguments: tuple[float | str, ...] = ()
-    options: tuple[str, ...] = ()
-    when: dict[str, str] = field(default_factory=dict)
+    name: field_types._DrawName
+    kind: field_types._Kind
+    arguments: field_types._Arguments = ()
+    options: field_types._Options = ()
+    when: field_types._DrawWhen = field(default_factory=dict)
 
 
 class Holdout(Struct, frozen=True):
-    """Exclude or require scenes that match every specified criterion.
+    """Exclude or require scenes that match every specified criterion."""
 
-    Attributes:
-        families: Allowed or matched leaf family names.
-        operators: Allowed or matched composition operator names.
-        styles: Allowed or matched plot style names.
-        sampling: Allowed or selected observation position modes.
-        complexity: Complexity constraint or measured value for this record.
-        parameters: Parameter predicates as (family, index, minimum, maximum)
-            tuples.
-        compositions: Canonical expression structures that the holdout matches.
-    """
-
-    families: tuple[str, ...] = ()
-    operators: tuple[str, ...] = ()
-    styles: tuple[str, ...] = ()
-    sampling: tuple[str, ...] = ()
-    complexity: tuple[int, int] | None = None
-    parameters: tuple[tuple[str, int, float, float], ...] = ()
-    compositions: tuple[str, ...] = ()
+    families: field_types._HoldoutFamilies = ()
+    operators: field_types._HoldoutOperators = ()
+    styles: field_types._HoldoutStyles = ()
+    sampling: field_types._HoldoutSampling = ()
+    complexity: field_types._Complexity = None
+    parameters: field_types._HoldoutParameters = ()
+    compositions: field_types._Compositions = ()
 
 
 class Drawing(Struct, frozen=True):
-    """Settings for chart layout and paint. Widths and sizes use points.
+    """Settings for chart layout and paint. Widths and sizes use points."""
 
-    Attributes:
-        dpi: Dots per inch for the chart or the bounds for that setting.
-        left_margin: Range for the left panel margin as a fraction of width.
-        bottom_margin: Range for the bottom panel margin as a fraction of
-            height.
-        right_edge: Right panel edge as a fraction of width.
-        top_edge: Top panel edge as a fraction of height.
-        fonts: Font choices. An empty name uses the style preset.
-        font_size: Font size or font size bounds in typographic points.
-        labels: Title and axis quantities with units in display order.
-        grid_rate: Probability of drawing grid lines.
-        grid_width: Width of grid lines in typographic points.
-        palette: Series colors in paint order. Empty uses the style preset.
-        line_styles: Allowed stroke pattern strings.
-        markers: Allowed marker names.
-        marker_size: Marker size or marker size bounds in points.
-        line_width: Line width or line width bounds in points.
-        line_alpha: Available line opacity values from zero to one.
-        band_alpha: Opacity of uncertainty bands.
-        errorbar_alpha: Opacity of error bars.
-        errorbar_width: Error bar stroke width in points.
-        errorbar_stride: Observation interval at which an error bar is drawn.
-        errorbar_cap_size: Error bar cap size in points.
-        log_uncertainty_limit: Largest relative uncertainty on the log scale.
-        clip_left: Left clipping fraction or its bounds.
-        clip_right: Right clipping fraction or its bounds.
-        legend_rate: Probability of drawing a legend.
-        legend_locations: Allowed legend placement names.
-        legend_alpha: Opacity of the legend background.
-        occluder_x: Horizontal position or its bounds as a fraction of the
-            panel.
-        occluder_y: Vertical position or its bounds as a fraction of the panel.
-        occluder_width: Occluder width or its bounds as a fraction of the panel.
-        occluder_height: Occluder height or its bounds as a fraction of the
-            panel.
-        occluder_alpha: Opacity of the foreground occluder.
-        annotation_rate: Probability of drawing a label in the panel.
-        annotation_position: Label position as fractions of the panel size.
-        annotation_text: Text of the foreground label.
-        font_files: Local font paths keyed by custom family name.
-    """
-
-    dpi: float
-    left_margin: tuple[float, float]
-    bottom_margin: tuple[float, float]
-    right_edge: float
-    top_edge: float
-    fonts: tuple[str, ...]
-    font_size: tuple[float, float]
-    labels: tuple[tuple[str, str, str, str, str], ...]
-    grid_rate: float
-    grid_width: float
-    palette: tuple[str, ...]
-    line_styles: tuple[str, ...]
-    markers: tuple[str, ...]
-    marker_size: tuple[float, float]
-    line_width: tuple[float, float]
-    line_alpha: tuple[float, ...]
-    band_alpha: float
-    errorbar_alpha: float
-    errorbar_width: float
-    errorbar_stride: int
-    errorbar_cap_size: float
-    log_uncertainty_limit: float
-    clip_left: tuple[float, float]
-    clip_right: tuple[float, float]
-    legend_rate: float
-    legend_locations: tuple[LegendLocation, ...]
-    legend_alpha: float
-    occluder_x: tuple[float, float]
-    occluder_y: tuple[float, float]
-    occluder_width: tuple[float, float]
-    occluder_height: tuple[float, float]
-    occluder_alpha: float
-    annotation_rate: float
-    annotation_position: tuple[float, float]
-    annotation_text: str
-    font_files: dict[str, str] = field(default_factory=dict)
+    dpi: field_types._DrawingDpi
+    left_margin: field_types._LeftMargin
+    bottom_margin: field_types._BottomMargin
+    right_edge: field_types._RightEdge
+    top_edge: field_types._TopEdge
+    fonts: field_types._Fonts
+    font_size: field_types._FontSize
+    labels: field_types._Labels
+    grid_rate: field_types._GridRate
+    grid_width: field_types._GridWidth
+    palette: field_types._Palette
+    line_styles: field_types._LineStyles
+    markers: field_types._Markers
+    marker_size: field_types._MarkerSize
+    line_width: field_types._LineWidth
+    line_alpha: field_types._LineAlpha
+    band_alpha: field_types._BandAlpha
+    errorbar_alpha: field_types._ErrorbarAlpha
+    errorbar_width: field_types._ErrorbarWidth
+    errorbar_stride: field_types._ErrorbarStride
+    errorbar_cap_size: field_types._ErrorbarCapSize
+    log_uncertainty_limit: field_types._LogUncertaintyLimit
+    clip_left: field_types._ClipLeft
+    clip_right: field_types._ClipRight
+    legend_rate: field_types._LegendRate
+    legend_locations: field_types._LegendLocations
+    legend_alpha: field_types._LegendAlpha
+    occluder_x: field_types._OccluderX
+    occluder_y: field_types._OccluderY
+    occluder_width: field_types._OccluderWidth
+    occluder_height: field_types._OccluderHeight
+    occluder_alpha: field_types._OccluderAlpha
+    annotation_rate: field_types._AnnotationRate
+    annotation_position: field_types._AnnotationPosition
+    annotation_text: field_types._AnnotationText
+    font_files: field_types._FontFiles = field(default_factory=dict)
 
     def __hash__(self) -> int:
         """Hash the drawing settings independently of local font paths.
@@ -313,25 +212,15 @@ class Drawing(Struct, frozen=True):
 
 
 class QualityTier(Struct, frozen=True):
-    """Weighted resolution, DPI, and effect ranges to draw together.
+    """Weighted resolution, DPI, and effect ranges to draw together."""
 
-    Attributes:
-        name: Name used to identify the record.
-        weight: Relative weight for choosing the quality tier.
-        long_side: Inclusive size bounds for the longest image edge in pixels.
-        dpi: Dots per inch for the chart or the bounds for that setting.
-        jpeg: JPEG quality bounds from 1 to 100.
-        blur: Gaussian blur radius or its bounds in pixels.
-        noise: Channel noise standard deviation or its bounds in 8-bit levels.
-    """
-
-    name: Literal["low", "medium", "high"]
-    weight: float
-    long_side: tuple[int, int]
-    dpi: tuple[float, float]
-    jpeg: tuple[int, int]
-    blur: tuple[float, float]
-    noise: tuple[float, float]
+    name: field_types._QualityTierName
+    weight: field_types._Weight
+    long_side: field_types._LongSide
+    dpi: field_types._QualityTierDpi
+    jpeg: field_types._Jpeg
+    blur: field_types._QualityTierBlur
+    noise: field_types._QualityTierNoise
 
     def __post_init__(self) -> None:
         """Validate the tier name, weight, and sampling ranges.
@@ -355,21 +244,7 @@ class QualityTier(Struct, frozen=True):
 
 
 class Observation(Struct, frozen=True):
-    """Settings for shared positions, measurement noise, and missing points.
-
-    Attributes:
-        shared_grid: Use one set of observation x positions for every series.
-        noise_std: Measurement noise standard deviation in data units.
-        heteroscedasticity: Increase in noise scale with normalized response
-            magnitude.
-        dropout_bias: Increase in dropout probability with normalized response
-            magnitude.
-        outlier_rate: Probability of adding a measurement outlier at one
-            observation.
-        outlier_scale: Scale of outlier values in measurement units.
-        uncertainty_asymmetry: Multiplier for upper uncertainty relative to
-            lower uncertainty.
-    """
+    """Settings for shared positions, measurement noise, and missing points."""
 
     shared_grid: SharedObservationGrid
     noise_std: ObservationNoiseStd
@@ -398,34 +273,19 @@ class Observation(Struct, frozen=True):
 
 
 class SamplingDistributions(Struct, frozen=True, forbid_unknown_fields=True):
-    """Uniform bounds and distribution settings for expression and curve sampling.
+    """Uniform bounds and distribution settings for expression and curve sampling."""
 
-    Attributes:
-        parameters: Uniform bounds keyed by leaf family and parameter name.
-        amplitude: Uniform range for the latent response multiplier.
-        offset: Mean and standard deviation of the normal data offset.
-        uncertainty: Uniform bounds for observation uncertainty in data units.
-        gap_start: Uniform bounds for the gap start on the normalized x axis.
-        gap_length: Uniform bounds for the gap length on the normalized x axis.
-        jitter: Bounds for jitter as fractions of regular observation spacing.
-        cluster_centers: Uniform bounds for center positions on the normalized x
-            axis.
-        cluster_count: Number of cluster centers to draw for one grid.
-        cluster_std: Standard deviation of the spread about a cluster center.
-        adaptive_baseline: Minimum weight added to each adaptive interval.
-    """
-
-    parameters: dict[str, dict[str, tuple[float, float]]]
-    amplitude: tuple[float, float]
-    offset: tuple[float, float]
-    uncertainty: tuple[float, float]
-    gap_start: tuple[float, float]
-    gap_length: tuple[float, float]
-    jitter: tuple[float, float]
-    cluster_centers: tuple[float, float]
-    cluster_count: int
-    cluster_std: float
-    adaptive_baseline: float
+    parameters: field_types._SamplingDistributionsParameters
+    amplitude: field_types._Amplitude
+    offset: field_types._Offset
+    uncertainty: field_types._Uncertainty
+    gap_start: field_types._GapStart
+    gap_length: field_types._GapLength
+    jitter: field_types._Jitter
+    cluster_centers: field_types._ClusterCenters
+    cluster_count: field_types._ClusterCount
+    cluster_std: field_types._ClusterStd
+    adaptive_baseline: field_types._AdaptiveBaseline
 
     def __hash__(self) -> int:
         """Hash the sampling settings in canonical parameter order.
@@ -529,126 +389,101 @@ def _sampling_defaults() -> SamplingDistributions:
 
 
 class SplitSpace(Struct, frozen=True):
-    """Sampling and drawing constraints for a common or named split.
+    """Sampling and drawing constraints for a common or named split."""
 
-    Attributes:
-        instances: Inclusive bounds on the number of curves in one chart.
-        observations: Inclusive bounds on the number of observations per curve.
-        depth: Inclusive bounds on recursion depth.
-        sizes: Allowed image sizes as (width, height) pairs in pixels.
-        styles: Allowed or matched plot style names.
-        families: Allowed or matched leaf family names.
-        operators: Allowed or matched composition operator names.
-        sampling: Allowed or selected observation position modes.
-        x_scales: Supported x-axis transforms for this sampling space.
-        y_scales: Supported y-axis transforms for this sampling space.
-        choices: Conditional groups of weighted categorical assignments.
-        draws: Named draws that can refer to preceding selector values.
-        exclude: Holdout rules that reject a matching scene.
-        require: Holdout rules that an accepted scene must match.
-        attempts: Maximum number of candidate draws.
-        provenance: Expression digest or constraints on its allowed hash
-            buckets.
-        provenance_salt: Salt that identifies the provenance reservation
-            namespace.
-        missing_rate: Probability of an observation dropout or a sampling gap.
-        overlap_rate: Probability of reusing a prior curve for overlap.
-        occlusion_rate: Probability of drawing a foreground occluder.
-        errorbar_rate: Probability of drawing error bars on a curve.
-        band_rate: Probability of drawing an uncertainty band on a curve.
-        clip_rate: Probability of restricting the x-axis limits.
-        blur: Gaussian blur radius or its bounds in pixels.
-        noise: Channel noise standard deviation or its bounds in 8-bit levels.
-        jpeg_quality: JPEG encoder quality or its bounds. None skips
-            compression.
-        antialias: Available antialias settings or the resolved setting.
-        sample_step: Distance in pixels between target path samples.
-        observation_domain: Increasing x data bounds used to normalize the
-            expression.
-        drawing: Settings for drawing and styling the chart.
-        reverse_x: Reverse the x data axis.
-        reverse_y: Reverse the y data axis.
-        node_budget: Maximum number of nodes in one expression tree.
-        scene_case: Generation preset for a specific scene condition.
-        presentation: Normal, sparkline, or vertical-time chart presentation.
-        quality: Weighted image-quality tiers or the selected tier.
-        aspect_ratios: Allowed width-to-height ratios as integer pairs.
-        observation: Measurement noise, dropout, and shared-grid settings.
-        distributions: Parameter bounds and related curve and observation
-            settings.
-    """
-
-    instances: tuple[int, int] = generation_default(
+    instances: field_types._Instances = generation_default(
         "space", "instances", tuple[int, int]
     )
-    observations: tuple[int, int] = generation_default(
+    observations: field_types._Observations = generation_default(
         "space", "observations", tuple[int, int]
     )
-    depth: tuple[int, int] = generation_default("space", "depth", tuple[int, int])
-    sizes: tuple[tuple[int, int], ...] = generation_default(
+    depth: field_types._Depth = generation_default("space", "depth", tuple[int, int])
+    sizes: field_types._Sizes = generation_default(
         "space", "sizes", tuple[tuple[int, int], ...]
     )
-    styles: tuple[str, ...] = generation_default("space", "styles", tuple[str, ...])
-    families: tuple[str, ...] = generation_default("space", "families", tuple[str, ...])
-    operators: tuple[str, ...] = generation_default(
+    styles: field_types._HoldoutStyles = generation_default(
+        "space", "styles", tuple[str, ...]
+    )
+    families: field_types._HoldoutFamilies = generation_default(
+        "space", "families", tuple[str, ...]
+    )
+    operators: field_types._HoldoutOperators = generation_default(
         "space", "operators", tuple[str, ...]
     )
-    sampling: tuple[str, ...] = generation_default("space", "sampling", tuple[str, ...])
-    x_scales: tuple[AxisScale, ...] = generation_default(
+    sampling: field_types._HoldoutSampling = generation_default(
+        "space", "sampling", tuple[str, ...]
+    )
+    x_scales: field_types._XScales[AxisScale] = generation_default(
         "space", "x_scales", tuple[AxisScale, ...]
     )
-    y_scales: tuple[AxisScale, ...] = generation_default(
+    y_scales: field_types._YScales[AxisScale] = generation_default(
         "space", "y_scales", tuple[AxisScale, ...]
     )
-    choices: tuple[Choice, ...] = ()
-    draws: tuple[Draw, ...] = ()
-    exclude: tuple[Holdout, ...] = ()
-    require: tuple[Holdout, ...] = ()
-    attempts: int = generation_default("space", "attempts", int)
+    choices: field_types._Choices[Choice] = ()
+    draws: field_types._Draws[Draw] = ()
+    exclude: field_types._Exclude[Holdout] = ()
+    require: field_types._Require[Holdout] = ()
+    attempts: field_types._Attempts = generation_default("space", "attempts", int)
     # Assign each expression to a disjoint bucket range.
-    provenance: tuple[int, int, int] | None = None
-    provenance_salt: str = ""
-    missing_rate: float = generation_default("space", "missing_rate", float)
-    overlap_rate: float = generation_default("space", "overlap_rate", float)
-    occlusion_rate: float = generation_default("space", "occlusion_rate", float)
-    errorbar_rate: float = generation_default("space", "errorbar_rate", float)
-    band_rate: float = generation_default("space", "band_rate", float)
-    clip_rate: float = generation_default("space", "clip_rate", float)
-    blur: tuple[float, float] = generation_default("space", "blur", tuple[float, float])
-    noise: tuple[float, float] = generation_default(
+    provenance: field_types._Provenance = None
+    provenance_salt: field_types._ProvenanceSalt = ""
+    missing_rate: field_types._MissingRate = generation_default(
+        "space", "missing_rate", float
+    )
+    overlap_rate: field_types._OverlapRate = generation_default(
+        "space", "overlap_rate", float
+    )
+    occlusion_rate: field_types._OcclusionRate = generation_default(
+        "space", "occlusion_rate", float
+    )
+    errorbar_rate: field_types._ErrorbarRate = generation_default(
+        "space", "errorbar_rate", float
+    )
+    band_rate: field_types._BandRate = generation_default("space", "band_rate", float)
+    clip_rate: field_types._ClipRate = generation_default("space", "clip_rate", float)
+    blur: field_types._QualityTierBlur = generation_default(
+        "space", "blur", tuple[float, float]
+    )
+    noise: field_types._QualityTierNoise = generation_default(
         "space", "noise", tuple[float, float]
     )
-    jpeg_quality: tuple[int, int] | None = generation_default(
+    jpeg_quality: field_types._JpegQuality = generation_default(
         "space", "jpeg_quality", tuple[int, int]
     )
-    antialias: tuple[bool, ...] = generation_default(
+    antialias: field_types._Antialias = generation_default(
         "space", "antialias", tuple[bool, ...]
     )
-    sample_step: float = generation_default("space", "sample_step", float)
+    sample_step: SampleStep = generation_default("space", "sample_step", float)
 
-    observation_domain: tuple[float, float] = generation_default(
+    observation_domain: field_types._ObservationDomain = generation_default(
         "space", "observation_domain", tuple[float, float]
     )
-    drawing: Drawing = field(
+    drawing: field_types._Drawing[Drawing] = field(
         default_factory=lambda: generation_default("space", "drawing", Drawing)
     )
-    reverse_x: bool = generation_default("space", "reverse_x", bool)
-    reverse_y: bool = generation_default("space", "reverse_y", bool)
-    node_budget: int = generation_default("space", "node_budget", int)
-    scene_case: SceneCase = cast(
+    reverse_x: field_types._ReverseX = generation_default("space", "reverse_x", bool)
+    reverse_y: field_types._ReverseY = generation_default("space", "reverse_y", bool)
+    node_budget: field_types._NodeBudget = generation_default(
+        "space", "node_budget", int
+    )
+    scene_case: field_types._SceneCase = cast(
         SceneCase, generation_default("space", "scene_case", str)
     )
-    presentation: Presentation = cast(
+    presentation: field_types._Presentation = cast(
         Presentation, generation_default("space", "presentation", str)
     )
-    quality: tuple[QualityTier, ...] = generation_default(
+    quality: field_types._Quality[QualityTier] = generation_default(
         "space", "quality", tuple[QualityTier, ...]
     )
-    aspect_ratios: tuple[tuple[int, int], ...] = generation_default(
+    aspect_ratios: field_types._AspectRatios = generation_default(
         "space", "aspect_ratios", tuple[tuple[int, int], ...]
     )
-    observation: Observation = generation_default("space", "observation", Observation)
-    distributions: SamplingDistributions = field(default_factory=_sampling_defaults)
+    observation: field_types._Observation[Observation] = generation_default(
+        "space", "observation", Observation
+    )
+    distributions: field_types._Distributions[SamplingDistributions] = field(
+        default_factory=_sampling_defaults
+    )
 
     def __post_init__(self) -> None:
         """Validate split domain, ranges, and rendering settings."""

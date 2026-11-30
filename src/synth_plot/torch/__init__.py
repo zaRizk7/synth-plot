@@ -15,9 +15,10 @@ except ModuleNotFoundError as exc:
         raise
     raise ImportError("Install synth-plot[torch] to use the PyTorch adapter") from exc
 
-from .dataset import Dataset
-from .sample.records import Sample
-from .sampling.keys import digest
+from ..dataset import Dataset
+from ..sample.records import Sample
+from ..sampling.keys import digest
+from .types import _Images, _ImageSizes, _Samples
 
 
 class TorchDataset[T](torch.utils.data.Dataset[T]):
@@ -56,17 +57,11 @@ class TorchDataset[T](torch.utils.data.Dataset[T]):
 
 
 class Batch(Struct):
-    """Padded image tensor and ordered ragged sample targets.
+    """Padded image tensor and ordered ragged sample targets."""
 
-    Attributes:
-        images: Padded uint8 tensor in (sample, channel, height, width) order.
-        image_sizes: Original sizes as (height, width) pairs in batch order.
-        samples: Unpadded samples and their aligned ragged targets.
-    """
-
-    images: torch.Tensor
-    image_sizes: torch.Tensor
-    samples: list[Sample]
+    images: _Images
+    image_sizes: _ImageSizes
+    samples: _Samples[Sample]
 
 
 def collate(samples: list[Sample]) -> Batch:

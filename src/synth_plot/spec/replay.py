@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..config.fonts import FontRegistry
+from ..config.types import FontRegistry
 from ..sample.records import Profile, Sample
 from ..sample.types import JSON
 from ..sampling import Scene, build_scene

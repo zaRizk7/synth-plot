@@ -1,0 +1,29 @@
+"""Field types for robustness measurements."""
+
+from typing import Annotated
+
+from ..sample.types import JSON, describe_field
+
+type _Conditions[T] = dict[str, tuple[T, ...]]
+type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
+type _Pairs = Annotated[
+    list[JSON],
+    describe_field("Ordered paired measurement records."),
+]
+type _Relative = Annotated[
+    list[float],
+    describe_field("Scores relative to each sample's clean score."),
+]
+type _Deltas = Annotated[
+    list[float],
+    describe_field("Paired score differences from the clean chart."),
+]
+type _Consistency = Annotated[
+    list[float],
+    describe_field("Per-sample structural similarity values where measured."),
+]
+type _Flips = Annotated[int, describe_field("Count of paired decisions that changed.")]
+type _Destroyed = Annotated[
+    int,
+    describe_field("Number of views that failed the visibility floor."),
+]

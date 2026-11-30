@@ -21,6 +21,21 @@ from ..config.defaults import resource
 from ..config.settings import SplitSpace, space_settings
 from ..sample.types import JSON
 from ..sampling.keys import digest
+from .types import (
+    _Axes,
+    _Buckets,
+    _Count,
+    _Far,
+    _FarCases,
+    _Name,
+    _Near,
+    _NearCases,
+    _Quotas,
+    _Salt,
+    _Severity,
+    _Split,
+    _Variant,
+)
 
 if TYPE_CHECKING:
     from ..config.records import Config
@@ -28,35 +43,21 @@ if TYPE_CHECKING:
 
 
 class AxisVariant(Struct, frozen=True):
-    """Near and far overrides for one evaluation shift axis.
+    """Near and far overrides for one evaluation shift axis."""
 
-    Attributes:
-        near: Settings applied to the near severity of this shift.
-        far: Settings applied to the far severity of this shift.
-        near_cases: Additional overrides cycled through the near reservation.
-        far_cases: Additional overrides cycled through the far reservation.
-    """
-
-    near: dict[str, object]
-    far: dict[str, object]
-    near_cases: tuple[dict[str, object], ...] = ()
-    far_cases: tuple[dict[str, object], ...] = ()
+    near: _Near
+    far: _Far
+    near_cases: _NearCases = ()
+    far_cases: _FarCases = ()
 
 
 class ReleaseDefinition(Struct, frozen=True):
-    """Packaged quotas, shift cases, and provenance reservation settings.
+    """Packaged quotas, shift cases, and provenance reservation settings."""
 
-    Attributes:
-        salt: Stable salt used to separate provenance groups.
-        buckets: Number of buckets in the provenance hash partition.
-        quotas: Explicit sample count overrides keyed by subset.
-        variant: Shift overrides keyed by evaluation axis.
-    """
-
-    salt: str
-    buckets: int
-    quotas: dict[str, int]
-    variant: dict[str, AxisVariant]
+    salt: _Salt
+    buckets: _Buckets
+    quotas: _Quotas
+    variant: _Variant[AxisVariant]
 
 
 @cache
@@ -71,21 +72,13 @@ def definition() -> ReleaseDefinition:
 
 
 class Subset(Struct, frozen=True):
-    """One evaluation namespace with a quota and shift settings.
+    """One evaluation namespace with a quota and shift settings."""
 
-    Attributes:
-        name: Fully qualified evaluation namespace.
-        split: Parent split name.
-        count: Default sample quota for the namespace.
-        axes: Shift axes that define the evaluation condition.
-        severity: Shift distance, either near or far. None for an unshifted subset.
-    """
-
-    name: str
-    split: str
-    count: int
-    axes: tuple[str, ...]
-    severity: str | None = None
+    name: _Name
+    split: _Split
+    count: _Count
+    axes: _Axes
+    severity: _Severity = None
 
     def for_index(self, index: int) -> Subset:
         """Choose two or three shift axes in the mixed namespace.

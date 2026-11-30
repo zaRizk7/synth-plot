@@ -15,46 +15,43 @@ from matplotlib.colors import to_hex
 from msgspec import Struct
 
 from ..sample.coordinates import Coordinates
-from ..sample.types import JSON, Points
 from .artists import SeriesArtists
 from .geometry import native_points
+from .types import (
+    _Center,
+    _Coordinates,
+    _DrawOrder,
+    _Front,
+    _Geometric,
+    _Image,
+    _Ink,
+    _LayersVertices,
+    _Metadata,
+    _Observations,
+    _ObservationsImage,
+    _Strokes,
+    _Unclipped,
+)
 
 
 class RenderResult(Struct):
     """Native geometry, raster image, and optional artist coverage layers.
 
-    Each coverage array is None when that layer was not requested.
+    Each coverage array is None when that layer was not requested."""
 
-    Attributes:
-        image: RGB image array in (height, width, channel) order.
-        coordinates: Mapping between data and image coordinates.
-        metadata: Geometry and artist information captured during rendering.
-        observations: Original observations in data coordinates.
-        observations_image: Original observation positions in top-left image
-            coordinates.
-        vertices: Native path vertices in top-left image coordinates.
-        strokes: Resolved strokes in series index order.
-        draw_order: One-based instance IDs in paint order.
-        front: Coverage from foreground artists that occlude the series.
-        ink: Per-series coverage from rendered line artists.
-        geometric: Per-series continuous path coverage.
-        center: Per-series centerline coverage.
-        unclipped: Coverage from artists without plot clipping.
-    """
-
-    image: np.ndarray
-    coordinates: Coordinates
-    metadata: dict[str, JSON]
-    observations: list[Points]
-    observations_image: list[Points]
-    vertices: list[Points]
-    strokes: list[dict[str, JSON]]
-    draw_order: tuple[int, ...]
-    front: np.ndarray | None = None
-    ink: np.ndarray | None = None
-    geometric: np.ndarray | None = None
-    center: np.ndarray | None = None
-    unclipped: np.ndarray | None = None
+    image: _Image
+    coordinates: _Coordinates[Coordinates]
+    metadata: _Metadata
+    observations: _Observations
+    observations_image: _ObservationsImage
+    vertices: _LayersVertices
+    strokes: _Strokes
+    draw_order: _DrawOrder
+    front: _Front = None
+    ink: _Ink = None
+    geometric: _Geometric = None
+    center: _Center = None
+    unclipped: _Unclipped = None
 
 
 def raster(artist: Artist, layer: RendererAgg) -> np.ndarray:

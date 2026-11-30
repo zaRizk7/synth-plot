@@ -1,13 +1,9 @@
 """Evaluate leaf expressions in normalized curve coordinates."""
 
-from collections.abc import Callable
-
 import numpy as np
 
 from ..sample.types import Points
-
-type Evaluator = Callable[[Points, tuple[float, ...], list[Points] | None], Points]
-type Derivative = Callable[[Points, tuple[float, ...]], Points]
+from .types import Derivative, Evaluator
 
 
 def _linear(

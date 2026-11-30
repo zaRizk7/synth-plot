@@ -11,76 +11,62 @@ from typing import BinaryIO, Literal
 from msgspec import Struct
 
 from ..._digest import byte_sha256
+from ...sample.types import SampleId, SampleIndex, SplitName, SubsetName
+from .types import (
+    _Count,
+    _Entries,
+    _Format,
+    _Image,
+    _MemberSha256,
+    _Offset,
+    _Record,
+    _Renderer,
+    _Schema,
+    _ShardIndexConfiguration,
+    _ShardManifestConfiguration,
+    _ShardSize,
+    _Size,
+)
 
 SHARD_SCHEMA: Literal[2] = 2
 
 
 class Member(Struct, frozen=True):
-    """A tar member's byte range and expected digest.
+    """A tar member's byte range and expected digest."""
 
-    Attributes:
-        offset: Byte offset of the member payload in the tar file.
-        size: Length of the member payload in bytes.
-        sha256: Expected hexadecimal SHA-256 digest.
-    """
-
-    offset: int
-    size: int
-    sha256: str
+    offset: _Offset
+    size: _Size
+    sha256: _MemberSha256
 
 
 class Entry(Struct, frozen=True):
-    """Stored components and identity of one indexed sample.
+    """Stored components and identity of one indexed sample."""
 
-    Attributes:
-        index: Zero-based sample index within its split or reservation.
-        sample_id: Digest of the canonical resolved sample specification.
-        record: Indexed member that stores the spec and optional targets.
-        image: Tar member containing the rendered image. None for a spec-only record.
-    """
-
-    index: int
-    sample_id: str
-    record: Member
-    image: Member | None
+    index: SampleIndex
+    sample_id: SampleId
+    record: _Record[Member]
+    image: _Image[Member]
 
 
 class ShardIndex(Struct, frozen=True):
-    """The ordered sample index for one tar shard.
+    """The ordered sample index for one tar shard."""
 
-    Attributes:
-        configuration: Hash of the settings used to generate this shard.
-        sha256: Expected hexadecimal SHA-256 digest.
-        entries: Sample entries in index order.
-    """
-
-    configuration: str
-    sha256: str
-    entries: tuple[Entry, ...]
+    configuration: _ShardIndexConfiguration
+    sha256: _MemberSha256
+    entries: _Entries[Entry]
 
 
 class ShardManifest(Struct, frozen=True):
-    """Archive settings, identity, and shard layout.
+    """Archive settings, identity, and shard layout."""
 
-    Attributes:
-        schema: Schema version of the serialized record.
-        format: Archive mode with stored samples or replay specifications.
-        configuration: Hash of the settings used to generate this archive.
-        count: Number of samples in the source or archive.
-        split: Name of the sample split.
-        subset: Named evaluation reservation, if one is selected.
-        shard_size: Maximum number of entries per shard.
-        renderer: Renderer version information required for replay.
-    """
-
-    schema: Literal[2]
-    format: Literal["shard", "spec"]
-    configuration: str
-    count: int
-    split: str
-    subset: str | None
-    shard_size: int
-    renderer: tuple[str, ...]
+    schema: _Schema
+    format: _Format
+    configuration: _ShardManifestConfiguration
+    count: _Count
+    split: SplitName
+    subset: SubsetName
+    shard_size: _ShardSize
+    renderer: _Renderer
 
 
 def shard_paths(root: Path, shard: int) -> tuple[Path, Path]:

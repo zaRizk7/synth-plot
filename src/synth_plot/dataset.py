@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING, Any, overload
 
 from msgspec import Struct, field, to_builtins
 
-from .config.fonts import FontRegistry, identify_font
+from .config.fonts import identify_font
 from .config.settings import SplitSpace, space_settings
+from .config.types import CommonSpace, FontRegistry, TargetProfile
 from .sample.records import Profile, Sample
+from .sample.types import RootSeed, SplitName, SubsetName
 from .sampling import Scene, sample_scene
 from .sampling.keys import SampleKey
 from .sampling.rules import validate_rules
@@ -31,21 +33,13 @@ SCHEMA = ARCHIVE_SCHEMA
 
 
 class Generator(Struct, frozen=True, dict=True):
-    """Deterministic source of chart specs and rendered samples by index.
+    """Deterministic source of chart specs and rendered samples by index."""
 
-    Attributes:
-        seed: Root seed string for deterministic samples.
-        split: Name of the sample split.
-        space: Common sampling and drawing settings.
-        profile: Annotation profile used to select generated targets.
-        subset: Named evaluation reservation, if one is selected.
-    """
-
-    seed: str
-    split: str = "train"
-    space: SplitSpace = field(default_factory=SplitSpace)
-    profile: Profile = Profile()
-    subset: str | None = None
+    seed: RootSeed
+    split: SplitName = "train"
+    space: CommonSpace[SplitSpace] = field(default_factory=SplitSpace)
+    profile: TargetProfile[Profile] = Profile()
+    subset: SubsetName = None
 
     def __post_init__(self) -> None:
         """Validate the seed, split name, and sampling rules.

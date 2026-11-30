@@ -22,22 +22,16 @@ from ..sampling import Scene
 from ..sampling.curves import Curve
 from ..spec.records import Appearance
 from .agg import FontProperties
+from .types import _ArtistsVertices, _Distractors, _Lines, _Original
 
 
 class SeriesArtists(Struct):
-    """Matplotlib artists grouped by series and by role.
+    """Matplotlib artists grouped by series and by role."""
 
-    Attributes:
-        lines: Rendered line artists in series order.
-        original: Original observation coordinates in data units.
-        vertices: Plotted path vertices in data units, including breaks.
-        distractors: Foreground artists such as legends, labels, and occluders.
-    """
-
-    lines: list[Line2D]
-    original: list[Points]
-    vertices: list[Points]
-    distractors: list[tuple[str, int, Collection]]
+    lines: _Lines
+    original: _Original
+    vertices: _ArtistsVertices
+    distractors: _Distractors
 
 
 def _line_data(curve: Curve) -> tuple[Points, Points]:

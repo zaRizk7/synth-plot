@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import tomllib
 from functools import cache
-from typing import Literal
 
 import numpy as np
 from msgspec import Struct, convert
@@ -12,7 +11,7 @@ from msgspec.structs import replace
 
 from .._digest import byte_sha256
 from ..config.defaults import resource
-from ..config.fonts import FontRegistry
+from ..config.types import FontRegistry
 from ..fields.masks import segmentation
 from ..render.effects import photometric
 from ..sample.records import Profile, Sample
@@ -24,53 +23,43 @@ from ..spec.records import (
 )
 from ..spec.replay import make_sample
 from .transforms import Warp, _update_vectors, _visibility, warp_sample
-
-type Kind = Literal[
-    "blur", "noise", "brightness", "shift", "jpeg", "occlusion", "thumbnail"
-]
+from .types import (
+    _BootstrapDraws,
+    _Family,
+    _ImageFloor,
+    _Kind,
+    _Levels,
+    _Report,
+    _Scenarios,
+    _Severity,
+    _Split,
+    _Version,
+    _VisibilityFloor,
+)
 
 
 class Family(Struct, frozen=True):
-    """Five severity settings for a corruption family.
+    """Five severity settings for a corruption family."""
 
-    Attributes:
-        split: Name of the sample split.
-        levels: Parameter settings for the five increasing severity levels.
-    """
-
-    split: Literal["train", "validation", "test"]
-    levels: tuple[float, float, float, float, float]
+    split: _Split
+    levels: _Levels
 
 
 class ReportSettings(Struct, frozen=True):
-    """Controls for the packaged robustness evaluation protocol.
+    """Controls for the packaged robustness evaluation protocol."""
 
-    Attributes:
-        bootstrap_draws: Number of bootstrap resamples per measured condition.
-        image_floor: Lower image similarity bound used in condition scoring.
-        visibility_floor: Lower visible geometry bound used in condition
-            scoring.
-    """
-
-    bootstrap_draws: int
-    image_floor: float
-    visibility_floor: float
+    bootstrap_draws: _BootstrapDraws
+    image_floor: _ImageFloor
+    visibility_floor: _VisibilityFloor
 
 
 class Catalogue(Struct, frozen=True):
-    """Packaged corruption families, evaluation settings, and capture scenarios.
+    """Packaged corruption families, evaluation settings, and capture scenarios."""
 
-    Attributes:
-        version: Version of this record or reference format.
-        family: Corruption settings keyed by family name.
-        scenarios: Named combinations of corruption steps.
-        report: Settings shared across the evaluated conditions.
-    """
-
-    version: int
-    family: dict[Kind, Family]
-    scenarios: dict[str, tuple[Kind, ...]]
-    report: ReportSettings
+    version: _Version
+    family: _Family[Family]
+    scenarios: _Scenarios
+    report: _Report[ReportSettings]
 
 
 @cache
@@ -85,15 +74,10 @@ def catalogue() -> Catalogue:
 
 
 class Step(Struct, frozen=True):
-    """One corruption family at an integer severity from one to five.
+    """One corruption family at an integer severity from one to five."""
 
-    Attributes:
-        kind: Corruption family name.
-        severity: Severity from one to five.
-    """
-
-    kind: Kind
-    severity: int
+    kind: _Kind
+    severity: _Severity
 
     def __post_init__(self) -> None:
         """Validate the family name and severity.

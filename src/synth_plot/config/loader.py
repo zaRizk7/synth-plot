@@ -14,7 +14,7 @@ from msgspec.structs import fields
 from ..sample.coordinates import AxisScale
 from ..sample.records import Profile
 from .defaults import GENERATION_DEFAULTS, GENERATION_FILE
-from .records import Config, Table
+from .records import Config
 from .settings import (
     Choice,
     Draw,
@@ -25,6 +25,7 @@ from .settings import (
     SamplingDistributions,
     SplitSpace,
 )
+from .types import Table
 
 if TYPE_CHECKING:
     from ..dataset import Generator

@@ -13,43 +13,41 @@ from ..sample.types import Points
 from .expressions import Expression, sample_expression
 from .keys import SampleKey, digest
 from .observations import SampleRejection, choose_grid, observation_effects
+from .types import (
+    _X,
+    LatentExpression,
+    _Amplitude,
+    _Band,
+    _Breaks,
+    _Domain,
+    _Errorbar,
+    _Gap,
+    _Noise,
+    _Observed,
+    _Offset,
+    _Sampling,
+    _Uncertainty,
+    _UncertaintyUpper,
+)
 
 
 class Curve(Struct):
-    """A latent expression and the positions and effects of its observations.
+    """A latent expression and the positions and effects of its observations."""
 
-    Attributes:
-        expression: Latent expression tree for the curve.
-        sampling: Mode used to select the observation positions.
-        x: Observation positions in data units.
-        amplitude: Scale applied to the normalized expression value.
-        offset: Vertical shift in data units.
-        observed: Boolean flags for measurements that remain after dropout.
-        breaks: Intervals across which the path must remain disconnected.
-        gap: Optional missing interval on the normalized x axis.
-        uncertainty: Lower uncertainty size in data units.
-        errorbar: Draw uncertainty bars for this curve.
-        band: Draw an uncertainty band for this curve.
-        domain: Data x bounds used to normalize the observations.
-        noise: Y noise in data units for each observation. None if absent.
-        uncertainty_upper: Upper uncertainty size when different from the lower
-            size.
-    """
-
-    expression: Expression
-    sampling: str
-    x: Points
-    amplitude: float
-    offset: float
-    observed: np.ndarray[tuple[int], np.dtype[np.bool_]]
-    breaks: np.ndarray[tuple[int], np.dtype[np.bool_]]
-    gap: tuple[float, float] | None
-    uncertainty: float
-    errorbar: bool
-    band: bool
-    domain: tuple[float, float]
-    noise: Points | None = None
-    uncertainty_upper: float | None = None
+    expression: LatentExpression[Expression]
+    sampling: _Sampling
+    x: _X
+    amplitude: _Amplitude
+    offset: _Offset
+    observed: _Observed
+    breaks: _Breaks
+    gap: _Gap
+    uncertainty: _Uncertainty
+    errorbar: _Errorbar
+    band: _Band
+    domain: _Domain
+    noise: _Noise = None
+    uncertainty_upper: _UncertaintyUpper = None
 
     def values(self) -> Points:
         """Return the values supplied to the plotted observations.

@@ -11,7 +11,6 @@ from abc import ABCMeta
 from collections.abc import Iterator, Mapping
 from itertools import chain
 from math import prod
-from typing import Any, Literal
 
 import numpy as np
 from msgspec import Struct, StructMeta, field
@@ -20,8 +19,10 @@ from ...fields.masks import segmentation
 from ...fields.paths import DENSE_FIELDS, nearest_segments
 from ...sample.coordinates import Coordinates
 from ...sample.records import Instance, Profile, Sample
-from ...sample.types import Array
+from ...sample.types import Array, SeriesId
 from ..metadata import INSTANCE_ARRAYS
+from . import types as field_types
+from .types import Codec
 
 DERIVED_MASKS = frozenset(
     (
@@ -41,23 +42,13 @@ _BASE_INSTANCE_ARRAYS = frozenset(INSTANCE_ARRAYS) - {"path_data"}
 _DTYPE_NAMES = ("bool", "uint8", "uint16", "uint32", "int64", "float32", "float64")
 
 
-type Codec = Literal["raw-zlib", "raw-zlib-v1", "bits-v1", "alpha8-v1", "xor-f32-v1"]
-
-
 class ArrayRecord(Struct, frozen=True, forbid_unknown_fields=True):
-    """Shape, dtype, and compressed bytes for one target array.
+    """Shape, dtype, and compressed bytes for one target array."""
 
-    Attributes:
-        dtype: Encoded NumPy dtype string.
-        shape: Array dimensions in storage order.
-        codec: Encoding used before compressing or restoring this field.
-        payload: Compressed bytes of the encoded array.
-    """
-
-    dtype: str
-    shape: tuple[int, ...]
-    codec: Codec
-    payload: bytes
+    dtype: field_types._Dtype
+    shape: field_types._ArrayRecordShape
+    codec: field_types._Codec
+    payload: field_types._Payload
 
     @classmethod
     def from_array(
@@ -158,19 +149,12 @@ class ArrayRecord(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class InstanceRecord(Struct, frozen=True, forbid_unknown_fields=True):
-    """Point arrays and attributes needed to restore one chart series.
+    """Point arrays and attributes needed to restore one chart series."""
 
-    Attributes:
-        id: One-based series ID within the sample.
-        attributes: Additional per-series annotations and provenance.
-        observation_count: Number of original observations before dropout.
-        arrays: Point and visibility fields keyed by name.
-    """
-
-    id: int
-    attributes: dict[str, Any]
-    observation_count: int
-    arrays: dict[str, ArrayRecord]
+    id: SeriesId
+    attributes: field_types._Attributes
+    observation_count: field_types._ObservationCount
+    arrays: field_types._Arrays[ArrayRecord]
 
     @classmethod
     def from_instance(cls, item: Instance) -> InstanceRecord:
@@ -220,29 +204,17 @@ class InstanceRecord(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class Record(Struct, frozen=True, forbid_unknown_fields=True):
-    """Spec bytes and optional ground truth stored for a shard entry.
+    """Spec bytes and optional ground truth stored for a shard entry."""
 
-    Attributes:
-        spec: Canonical MessagePack specification bytes.
-        profile: Annotation profile used to select generated targets.
-        metadata: Sample, renderer, or evaluation metadata.
-        coordinates: Coordinate mapping or transform for the sample.
-        instances: Stored per-series instance records.
-        maps: Target arrays keyed by name.
-        dense: Configuration for reconstructing dense geometric targets.
-        version: Version of this record or reference format.
-        deferred_masks: Mask target names reconstructed when requested.
-    """
-
-    spec: bytes
-    profile: Profile
-    metadata: dict[str, Any] | None = None
-    coordinates: Coordinates | None = None
-    instances: tuple[InstanceRecord, ...] = ()
-    maps: dict[str, ArrayRecord] = field(default_factory=dict)
-    dense: tuple[str, ...] = ()
-    version: Literal[1, 2] = 2
-    deferred_masks: tuple[str, ...] = ()
+    spec: field_types._Spec
+    profile: field_types._RecordProfile[Profile]
+    metadata: field_types._Metadata = None
+    coordinates: field_types._Coordinates[Coordinates] = None
+    instances: field_types._RecordInstances[InstanceRecord] = ()
+    maps: field_types._Maps[ArrayRecord] = field(default_factory=dict)
+    dense: field_types._RecordDense = ()
+    version: field_types._Version = 2
+    deferred_masks: field_types._RecordDeferredMasks = ()
 
 
 class _MappingStructMeta(StructMeta, ABCMeta):
@@ -250,31 +222,18 @@ class _MappingStructMeta(StructMeta, ABCMeta):
 
 
 class LazyMaps(Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
-    """Read-only field mapping that decodes or derives targets on demand.
+    """Read-only field mapping that decodes or derives targets on demand."""
 
-    Attributes:
-        base: Separately stored fields keyed by target name.
-        dense: Configuration for reconstructing dense geometric targets.
-        instances: Decoded series used to reconstruct fields.
-        shape: Array dimensions in storage order.
-        profile: Annotation profile used to select generated targets.
-        exact: Use exact geometry during reconstruction.
-        cache: Arrays decoded or derived during previous accesses.
-        deferred_masks: Mask target names reconstructed when requested.
-        draw_order: One-based instance IDs in paint order.
-        mask_cache: Cached segmentation maps created on first access.
-    """
-
-    base: dict[str, Array]
-    dense: tuple[str, ...]
-    instances: list[Instance]
-    shape: tuple[int, int]
-    profile: Profile
-    exact: bool
-    cache: dict[str, Array] | None = None
-    deferred_masks: tuple[str, ...] = ()
-    draw_order: tuple[int, ...] | None = None
-    mask_cache: dict[str, Array] | None = None
+    base: field_types._Base
+    dense: field_types._RecordDense
+    instances: field_types._LazyMapsInstances[Instance]
+    shape: field_types._LazyMapsShape
+    profile: field_types._RecordProfile[Profile]
+    exact: field_types._Exact
+    cache: field_types._Cache = None
+    deferred_masks: field_types._RecordDeferredMasks = ()
+    draw_order: field_types._DrawOrder = None
+    mask_cache: field_types._MaskCache = None
 
     def __iter__(self) -> Iterator[str]:
         """Return an iterator over the available target names.

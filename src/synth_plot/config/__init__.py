@@ -7,4 +7,4 @@ from .loader import load_config as load_config
 from .loader import merge_tables as merge_tables
 from .loader import write_starter as write_starter
 from .records import Config as Config
-from .records import Table as Table
+from .types import Table as Table

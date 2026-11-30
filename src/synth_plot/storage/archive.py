@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from msgspec.json import decode as decode_json
 
 from .._digest import byte_sha256
-from ..config.fonts import FontRegistry
+from ..config.types import FontRegistry
 from .bundles import Archive
 
 if TYPE_CHECKING:

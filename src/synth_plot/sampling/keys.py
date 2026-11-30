@@ -10,7 +10,9 @@ import numpy as np
 from msgspec import Struct
 from numpy.random import Generator as Random
 
+from ..sample.types import RootSeed, SampleIndex, SplitName, SubsetName
 from ..serialization import legacy_json
+from .types import _Attempt
 
 
 def digest(value: object) -> str:
@@ -27,21 +29,13 @@ def digest(value: object) -> str:
 
 
 class SampleKey(Struct, frozen=True):
-    """Seed and address for the independent random streams of one candidate.
+    """Seed and address for the independent random streams of one candidate."""
 
-    Attributes:
-        seed: Root seed string for deterministic samples.
-        split: Name of the sample split.
-        index: Zero-based sample index within its split or reservation.
-        subset: Named evaluation reservation, if one is selected.
-        attempt: Retry number for a reserved sample.
-    """
-
-    seed: str
-    split: str
-    index: int
-    subset: str | None = None
-    attempt: int = 0
+    seed: RootSeed
+    split: SplitName
+    index: SampleIndex
+    subset: SubsetName = None
+    attempt: _Attempt = 0
 
     def __post_init__(self) -> None:
         """Check that indexed sample coordinates are valid.

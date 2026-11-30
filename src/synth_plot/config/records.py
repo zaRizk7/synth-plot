@@ -7,31 +7,22 @@ from typing import TYPE_CHECKING
 from msgspec import Struct, field, to_builtins
 
 from ..sample.records import Profile
+from ..sample.types import RootSeed
 from .settings import SplitSpace, space_settings
+from .types import CommonSpace, Table, TargetProfile, _Quotas, _Splits
 
 if TYPE_CHECKING:
     from ..dataset import Generator
 
 
-type Table = dict[str, object]
-
-
 class Config(Struct, frozen=True):
-    """Common generation settings with overrides for named splits.
+    """Common generation settings with overrides for named splits."""
 
-    Attributes:
-        space: Common sampling and drawing settings.
-        splits: Effective sampling spaces keyed by split name.
-        profile: Annotation profile used to select generated targets.
-        seed: Root seed string for deterministic samples.
-        quotas: Explicit sample count overrides keyed by subset.
-    """
-
-    space: SplitSpace
-    splits: dict[str, SplitSpace]
-    profile: Profile
-    seed: str
-    quotas: dict[str, int] = field(default_factory=dict)
+    space: CommonSpace[SplitSpace]
+    splits: _Splits[SplitSpace]
+    profile: TargetProfile[Profile]
+    seed: RootSeed
+    quotas: _Quotas = field(default_factory=dict)
 
     def document(self, *, include_font_paths: bool = True) -> Table:
         """Return the effective config in the overlay format.

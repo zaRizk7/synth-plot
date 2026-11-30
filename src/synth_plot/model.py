@@ -11,35 +11,33 @@ from .config.settings import Choice as Choice
 from .config.settings import Draw as Draw
 from .config.settings import Drawing as Drawing
 from .config.settings import Holdout as Holdout
-from .config.settings import LegendLocation as LegendLocation
 from .config.settings import Observation as Observation
-from .config.settings import ObservationDropoutBias as ObservationDropoutBias
-from .config.settings import (
-    ObservationHeteroscedasticity as ObservationHeteroscedasticity,
-)
-from .config.settings import ObservationNoiseStd as ObservationNoiseStd
-from .config.settings import ObservationOutlierRate as ObservationOutlierRate
-from .config.settings import ObservationOutlierScale as ObservationOutlierScale
-from .config.settings import (
-    ObservationUncertaintyAsymmetry as ObservationUncertaintyAsymmetry,
-)
-from .config.settings import Presentation as Presentation
 from .config.settings import QualityTier as QualityTier
 from .config.settings import SamplingDistributions as SamplingDistributions
-from .config.settings import SceneCase as SceneCase
-from .config.settings import SharedObservationGrid as SharedObservationGrid
 from .config.settings import SplitSpace as SplitSpace
 from .config.settings import space_settings as space_settings
-from .sample.coordinates import AxisKind as AxisKind
+from .config.types import LegendLocation as LegendLocation
+from .config.types import ObservationDropoutBias as ObservationDropoutBias
+from .config.types import ObservationHeteroscedasticity as ObservationHeteroscedasticity
+from .config.types import ObservationNoiseStd as ObservationNoiseStd
+from .config.types import ObservationOutlierRate as ObservationOutlierRate
+from .config.types import ObservationOutlierScale as ObservationOutlierScale
+from .config.types import (
+    ObservationUncertaintyAsymmetry as ObservationUncertaintyAsymmetry,
+)
+from .config.types import Presentation as Presentation
+from .config.types import SceneCase as SceneCase
+from .config.types import SharedObservationGrid as SharedObservationGrid
 from .sample.coordinates import AxisScale as AxisScale
 from .sample.coordinates import Coordinates as Coordinates
-from .sample.coordinates import ScaleKnots as ScaleKnots
-from .sample.coordinates import ScalePower as ScalePower
-from .sample.coordinates import SymLogThreshold as SymLogThreshold
 from .sample.records import Instance as Instance
 from .sample.records import Profile as Profile
 from .sample.records import Sample as Sample
 from .sample.types import JSON as JSON
 from .sample.types import Array as Array
+from .sample.types import AxisKind as AxisKind
 from .sample.types import Points as Points
+from .sample.types import ScaleKnots as ScaleKnots
+from .sample.types import ScalePower as ScalePower
+from .sample.types import SymLogThreshold as SymLogThreshold
 from .sample.types import Tier as Tier

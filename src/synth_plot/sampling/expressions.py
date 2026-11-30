@@ -7,10 +7,10 @@ parameters. Parameter names and order also identify the named draws.
 from __future__ import annotations
 
 from math import isfinite
-from typing import Annotated, cast
+from typing import cast
 
 import numpy as np
-from msgspec import Meta, Struct
+from msgspec import Struct
 
 from ..config.settings import (
     EXPRESSION_DERIVATIVE_STEP,
@@ -21,32 +21,20 @@ from ..config.settings import (
 from ..sample.types import JSON, Points
 from .expression_functions import DERIVATIVES, EVALUATORS
 from .keys import SampleKey
-
-type ExpressionName = Annotated[
-    str, Meta(extra={"description": "Leaf family or operator."})
-]
-type ExpressionParameters = Annotated[
-    tuple[float, ...],
-    Meta(extra={"description": "Values in the leaf family's parameter order."}),
-]
-type ExpressionChildren = Annotated[
-    tuple[Expression, ...],
-    Meta(extra={"description": "Operator operands in evaluation order."}),
-]
+from .types import (
+    ExpressionChildren,
+    ExpressionName,
+    ExpressionParameters,
+)
 
 
 class Expression(Struct, frozen=True):
-    # The published sample schema has no class description for this record.
     # An expression tree with ordered numeric parameters at each leaf.
-    #
-    # Attributes:
-    #     name: Primitive family or binary operator name.
-    #     parameters: Ordered numeric parameters that define the expression.
-    #     children: Child expression nodes in operand order.
+    # Keep the published schema free of a class description.
 
     name: ExpressionName
     parameters: ExpressionParameters = ()
-    children: ExpressionChildren = ()
+    children: ExpressionChildren[Expression] = ()
 
     def __post_init__(self) -> None:
         """Validate node names and arity before evaluation or replay.

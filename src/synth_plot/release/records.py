@@ -6,27 +6,21 @@ from msgspec import Struct
 
 from .._digest import byte_sha256
 from ..config.records import Config
+from ..sample.types import ConfigHash
 from ..spec.records import canonical_bytes
+from .types import _DatasetVersion, _ManifestRoot, _PackageVersion, _RootSeed
 
 DATASET_VERSION = "1.0.0"
 
 
 class ReleaseKey(Struct, frozen=True, forbid_unknown_fields=True):
-    """Hashes and versions needed to reconstruct a dataset release.
+    """Hashes and versions needed to reconstruct a dataset release."""
 
-    Attributes:
-        dataset_version: Version of the generated dataset release.
-        package_version: Version of the package that generated the release.
-        config_hash: Digest of the effective generation settings.
-        root_seed: Root seed used to resolve samples in the manifest.
-        manifest_root: Merkle root of the release manifest.
-    """
-
-    dataset_version: str
-    package_version: str
-    config_hash: str
-    root_seed: str
-    manifest_root: str
+    dataset_version: _DatasetVersion
+    package_version: _PackageVersion
+    config_hash: ConfigHash
+    root_seed: _RootSeed
+    manifest_root: _ManifestRoot
 
 
 def _config_hash(config: Config) -> str:

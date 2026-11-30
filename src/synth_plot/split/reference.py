@@ -14,6 +14,7 @@ from msgspec.json import decode as decode_json
 from ..config.defaults import resource
 from ..sampling.keys import digest
 from ..spec.records import SampleSpec
+from .types import _Categories, _Numbers, _Rows, _Seed, _SpecHashes, _Version
 
 
 def group_keys(spec: SampleSpec) -> dict[str, str]:
@@ -52,32 +53,19 @@ def group_keys(spec: SampleSpec) -> dict[str, str]:
 
 
 class ReferenceRow(Struct, frozen=True):
-    """Features for one sample in the frozen training comparison pool.
+    """Features for one sample in the frozen training comparison pool."""
 
-    Attributes:
-        categories: Categorical features in reference order.
-        numbers: Normalized numeric features in reference order.
-    """
-
-    categories: tuple[str, ...]
-    numbers: tuple[float, ...]
+    categories: _Categories
+    numbers: _Numbers
 
 
 class TrainingReference(Struct, frozen=True):
-    """Feature rows and categorical vocabularies for training comparisons.
+    """Feature rows and categorical vocabularies for training comparisons."""
 
-    Attributes:
-        version: Version of this record or reference format.
-        seed: Root seed used to resolve the fixed training features.
-        spec_hashes: Stored spec digests in the same order as the reference
-            rows.
-        rows: Training feature rows in their stored order.
-    """
-
-    version: int
-    seed: str
-    spec_hashes: tuple[str, ...]
-    rows: tuple[ReferenceRow, ...]
+    version: _Version
+    seed: _Seed
+    spec_hashes: _SpecHashes
+    rows: _Rows[ReferenceRow]
 
 
 def reference_row(spec: SampleSpec) -> ReferenceRow:

@@ -2,35 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, cast
+from typing import Any, cast
 
 import numpy as np
-from msgspec import UNSET, Meta, Struct, StructMeta, to_builtins
+from msgspec import UNSET, Struct, StructMeta, to_builtins
 
-from .types import Points
-
-_AXIS_DEFAULTS: dict[str, Any] = {
-    "kind": "linear",
-    "knots": (),
-    "linthresh": 0.2,
-    "power": 1.5,
-}
-type AxisKind = Annotated[
-    Literal[
-        "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
-    ],
-    Meta(extra_json_schema={"default": _AXIS_DEFAULTS["kind"]}),
-]
-type ScaleKnots = Annotated[
-    tuple[tuple[float, float], ...],
-    Meta(extra_json_schema={"default": _AXIS_DEFAULTS["knots"]}),
-]
-type SymLogThreshold = Annotated[
-    float, Meta(extra_json_schema={"default": _AXIS_DEFAULTS["linthresh"]})
-]
-type ScalePower = Annotated[
-    float, Meta(extra_json_schema={"default": _AXIS_DEFAULTS["power"]})
-]
+from .types import (
+    _AXIS_DEFAULTS,
+    _X,
+    _Y,
+    AxisKind,
+    Points,
+    ScaleKnots,
+    ScalePower,
+    SymLogThreshold,
+    _Offset,
+    _PlotBounds,
+    _Scale,
+)
 
 
 class _AxisScaleMeta(StructMeta):
@@ -54,14 +43,8 @@ class _AxisScaleMeta(StructMeta):
 
 
 class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
-    # The published sample schema has no class description for this record.
     # An invertible axis transform for sampling, rendering, and replay.
-    #
-    # Attributes:
-    #     kind: Name of the axis transform.
-    #     knots: Pairs of increasing input and output coordinates for a custom scale.
-    #     linthresh: Extent of the linear region for the symmetric log scale.
-    #     power: Exponent for the power scale.
+    # Keep the published schema free of a class description.
 
     # Decoders leave absent fields unset to retain the archived encoding.
 
@@ -238,21 +221,13 @@ class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
 
 
 class Coordinates(Struct, frozen=True):
-    """Pixel edge coordinates with image origin at the top left.
+    """Pixel edge coordinates with image origin at the top left."""
 
-    Attributes:
-        x: Scale for x data coordinates.
-        y: Scale for y data coordinates.
-        scale: Signed pixel scales for the transformed x and y axes.
-        offset: Pixel offsets added after scaling the transformed axes.
-        plot_bounds: Plot edges in left, bottom, right, top order. None if unavailable.
-    """
-
-    x: AxisScale
-    y: AxisScale
-    scale: tuple[float, float]
-    offset: tuple[float, float]
-    plot_bounds: tuple[float, float, float, float] | None = None
+    x: _X[AxisScale]
+    y: _Y[AxisScale]
+    scale: _Scale
+    offset: _Offset
+    plot_bounds: _PlotBounds = None
 
     def settings(self) -> dict[str, Any]:
         """Return the full coordinate record used in stored annotations.

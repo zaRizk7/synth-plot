@@ -10,8 +10,8 @@ from ..storage.shards.index import ShardIndex as ShardIndex
 from ..storage.shards.index import ShardManifest as ShardManifest
 from ..storage.shards.reader import ShardArchive as ShardArchive
 from ..storage.shards.records import ArrayRecord as ArrayRecord
-from ..storage.shards.records import Codec as Codec
 from ..storage.shards.records import InstanceRecord as InstanceRecord
 from ..storage.shards.records import LazyMaps as LazyMaps
 from ..storage.shards.records import Record as Record
+from ..storage.shards.types import Codec as Codec
 from ..storage.shards.writer import write_shards as write_shards
