@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 import typer
 
-from synth_plot.cli.options import PathOption
+from synth_plot.cli.types import PathOption
 
 
 def git(*args: str) -> str:

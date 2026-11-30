@@ -8,7 +8,7 @@ import typer
 
 from ..config.loader import load_config
 from ..serialization import pretty_json
-from .options import (
+from .types import (
     ConfigPaths,
     OptionalNonnegativeIntOption,
     OptionalTextListOption,

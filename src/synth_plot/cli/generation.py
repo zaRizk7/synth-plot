@@ -7,7 +7,7 @@ from pathlib import Path
 from ..config.loader import load_config
 from ..spec.replay import make_sample
 from ..storage.bundles import write_dataset, write_sample_files
-from .options import (
+from .types import (
     ArchiveFormat,
     ConfigPaths,
     Count,

@@ -48,7 +48,7 @@ For a sample defect, reproduce with the seed, split, index, config, and profile.
 
 Import msgspec symbols directly, including codec and struct operations.
 Use module-level `type` aliases for long record field annotations. Keep shared
-Typer option types in `cli/options.py` as ordinary `Annotated` assignments.
+Typer option types in `cli/types.py` as ordinary `Annotated` assignments.
 Typer reads their runtime metadata and can drop it inside a `type` declaration.
 
 Keep user-tunable defaults in the configuration owner. Keep fixed units and encoding invariants beside their implementation. For extensions, find the nearest existing primitive, style, effect, target, or CLI command. Check its configuration, callers, and tests before adding another path.

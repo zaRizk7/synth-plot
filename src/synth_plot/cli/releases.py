@@ -7,7 +7,7 @@ from pathlib import Path
 import typer
 
 from ..config.loader import load_config
-from .options import (
+from .types import (
     ConfigPaths,
     OptionalNonnegativeIntOption,
     OptionalPathOption,

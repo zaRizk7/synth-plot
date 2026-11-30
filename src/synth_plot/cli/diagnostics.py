@@ -15,7 +15,7 @@ from ..dataset import Generator
 from ..serialization import pretty_json
 from ..spec.records import SampleSpec
 from ..storage.archive import audit_splits
-from .options import (
+from .types import (
     ConfigPaths,
     Count,
     OptionalPositiveIntOption,

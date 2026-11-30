@@ -8,7 +8,7 @@ import typer
 
 from ..config.loader import load_config, write_starter
 from ..serialization import pretty_json, write_json
-from .options import ConfigPaths, Settings
+from .types import ConfigPaths, Settings
 
 
 def config_init(output: Path) -> None:
