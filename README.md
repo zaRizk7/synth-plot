@@ -114,7 +114,8 @@ Pass TOML or JSON files with `--config` to configure generation from the
 command line. Pass the option more than once to apply files in order.
 Later files override earlier values. Tables merge and arrays are
 replaced as a unit. Set `replace = true` in a table to discard earlier
-overrides for that table. Unspecified settings use the packaged defaults.
+overrides and common settings inherited by that table. Unspecified settings
+use the packaged defaults.
 
 Keep project settings in your workspace. Create the directory for the starter
 file. The `config init` command writes a TOML file with instructions next to

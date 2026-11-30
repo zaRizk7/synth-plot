@@ -197,9 +197,11 @@ def test_toml_overlays_merge_and_replace(tmp_path: Path) -> None:
     overlay.write_text(
         '[splits.validation]\nreplace = true\nstyles = ["bokeh"]\n', encoding="utf-8"
     )
-    assert config.load_config(base, overlay).generator(
-        seed="overlays", split="validation"
-    ).space == (SplitSpace(sizes=((192, 128),), styles=("bokeh",)))
+    resolved = config.load_config(base, overlay)
+    assert resolved.space_for("validation") == SplitSpace(styles=("bokeh",))
+    exported = tmp_path / "exported.json"
+    exported.write_bytes(encode_json(resolved.document()))
+    assert config.load_config(exported) == resolved
 
 
 @pytest.mark.parametrize(

@@ -72,7 +72,7 @@ def merge_tables(
                 previous if isinstance(previous, dict) else {},
                 value,
                 f"{path}.{key}",
-                split_depth=2
+                split_depth=1
                 if defer_splits and key == "splits"
                 else None
                 if split_depth is None
