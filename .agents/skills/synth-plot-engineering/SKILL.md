@@ -48,8 +48,9 @@ For a sample defect, reproduce with the seed, split, index, config, and profile.
 
 Use direct imports for msgspec record definitions and when a module qualifier
 causes Ruff to wrap a line. Use module-level `type` aliases for long
-`Annotated` field types. Keep Typer option metadata inline in command
-signatures. Typer can drop metadata inside a named alias.
+`Annotated` field types. Use ordinary module-level assignments for shared
+or long Typer `Annotated` types. Typer reads their runtime metadata and can
+drop it inside a `type` declaration.
 
 Keep user-tunable defaults in the configuration owner. Keep fixed units and encoding invariants beside their implementation. For extensions, find the nearest existing primitive, style, effect, target, or CLI command. Check its configuration, callers, and tests before adding another path.
 
