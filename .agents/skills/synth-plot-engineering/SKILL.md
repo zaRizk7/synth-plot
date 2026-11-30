@@ -58,6 +58,13 @@ Read [commits and versions](references/commits-and-versions.md) before preparing
 
 Keep helpers with callers across unrelated packages in `utils/`, grouped by purpose. Keep domain operations in their owning package. Use `utils.workers.ordered_spawn` for indexed jobs that must retain input order. Keep archive publication and locks in storage.
 
+Use `Sample.paths_for_targets` in operations that also work with retained
+paths. Keep the instance array list in `sample/records.py`. Use
+`sample/fingerprints.py` for decoded annotation digests. Bind the digest
+version to the manifest root and carry it in the rebuild key. Verify earlier
+manifests with their original digest rules. Include the evaluation policy
+version in the archive identity when a generator uses a named subset.
+
 ## Separate functions by responsibility
 
 - Extract a named algorithm or independently useful operation from the

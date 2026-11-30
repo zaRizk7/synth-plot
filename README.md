@@ -45,6 +45,9 @@ if the data loader starts new processes. Put calls to `write_dataset` that start
 workers under an `if __name__ == "__main__":` guard in Python scripts.
 
 Use the same configuration and an equal or larger count to resume a write.
+For a named evaluation subset, resume also requires the same reservation
+policy. Write a new archive when that policy changes. You can still read
+the earlier archive.
 The writer checks completed bundles and repairs corrupt bundles. Each bundle
 has a lossless Portable Network Graphics (PNG) image, compressed NumPy arrays,
 and JSON metadata. The writer publishes the manifest after it completes the
@@ -228,6 +231,9 @@ Use `manifest plan` to resolve the quota keys and check group capacity before
 drawing the charts. Use `manifest verify PATH` to check the Merkle root.
 Add `--regenerate` and the original configuration to compare each sample.
 Use `manifest select SOURCE OUTPUT --subset test/id` to write a child manifest.
+New manifests bind the annotation digest version to the Merkle root. Release
+verification checks decoded targets, including geometry retained to build later
+views. Earlier manifests retain their original digest rules.
 
 ### Observation and quality settings
 
