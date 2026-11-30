@@ -10,6 +10,7 @@ from pathlib import Path
 from msgspec.json import decode as decode_json
 
 from ...config.types import FontRegistry
+from ...sample.fingerprints import annotation_digest
 from ...sample.records import Sample
 from ...spec.replay import make_sample
 from ...utils.digest import byte_sha256
@@ -94,11 +95,11 @@ class ShardArchive:
             image = decode_rgb(read_member(archive, entry.image))
         return unpack_sample(record, image, exact=spec.semantics_version > "0.1")
 
-    def materialized_fingerprints(self) -> Iterator[tuple[str, str, str]]:
+    def materialized_fingerprints(self) -> Iterator[tuple[str, str, str, str]]:
         """Verify and fingerprint materialized entries in shard order.
 
         Yields:
-            The sample ID, spec digest, and RGB pixel digest for each index.
+            The sample ID and digests of its spec, RGB pixels, and annotations.
 
         Raises:
             ValueError: The archive is spec-only or an entry is inconsistent.
@@ -117,7 +118,7 @@ class ShardArchive:
                 raise ValueError(f"Invalid shard index at sample {first}")
             with tar.open("rb") as archive:
                 for index, entry in enumerate(table.entries, start=first):
-                    record, _ = read_entry(archive, entry, self.manifest, index)
+                    record, spec = read_entry(archive, entry, self.manifest, index)
                     if entry.image is None:
                         raise ValueError(f"Missing shard image at {index}")
                     image = decode_rgb(read_member(archive, entry.image))
@@ -125,4 +126,9 @@ class ShardArchive:
                         entry.sample_id,
                         byte_sha256(record.spec),
                         byte_sha256(image.tobytes()),
+                        annotation_digest(
+                            unpack_sample(
+                                record, image, exact=spec.semantics_version > "0.1"
+                            )
+                        ),
                     )

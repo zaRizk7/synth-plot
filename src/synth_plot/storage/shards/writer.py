@@ -16,6 +16,7 @@ from msgspec.msgpack import encode as encode_msgpack
 from PIL import Image
 
 from ...dataset import Generator
+from ...sample.records import Profile
 from ...spec.records import SEMANTICS_VERSION
 from ...spec.replay import make_sample
 from ...utils.digest import byte_sha256, file_sha256, identity_digest
@@ -56,7 +57,12 @@ def _add(archive: tarfile.TarFile, name: str, data: bytes) -> Member:
 
 
 def _current_shard(
-    tar: Path, idx: Path, manifest: ShardManifest, first: int, stop: int
+    tar: Path,
+    idx: Path,
+    manifest: ShardManifest,
+    first: int,
+    stop: int,
+    profile: Profile,
 ) -> bool:
     """Return whether both shard files match the expected index range.
 
@@ -66,6 +72,7 @@ def _current_shard(
         manifest: Typed sample manifest or shard archive metadata.
         first: First input, or inclusive first index for a shard range.
         stop: Exclusive end of the shard's sample index range.
+        profile: Annotation profile required by the resumed generator.
 
     Returns:
         Whether both shard files match the expected index range.
@@ -81,7 +88,9 @@ def _current_shard(
         ):
             with tar.open("rb") as archive:
                 for index, entry in enumerate(previous.entries, start=first):
-                    read_entry(archive, entry, manifest, index)
+                    record, _ = read_entry(archive, entry, manifest, index)
+                    if record.profile != profile:
+                        return False
                     if entry.image is not None:
                         read_member(archive, entry.image)
             return True
@@ -138,7 +147,7 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
     tar, idx = shard_paths(root, number)
     first = number * manifest.shard_size
     stop = min(manifest.count, first + manifest.shard_size)
-    if _current_shard(tar, idx, manifest, first, stop):
+    if _current_shard(tar, idx, manifest, first, stop, generator.profile):
         return
     with temporary_path(root) as temporary:
         entries = []

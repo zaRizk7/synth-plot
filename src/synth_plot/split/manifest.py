@@ -17,6 +17,7 @@ from msgspec import Struct, field
 from msgspec.json import decode as decode_json
 from PIL import Image
 
+from ..sample.fingerprints import annotation_digest
 from ..sample.types import ConfigHash, SampleId, SampleIndex, SplitName
 from ..spec.replay import make_sample
 from ..utils.digest import byte_sha256
@@ -65,11 +66,12 @@ class Manifest(Struct, frozen=True, forbid_unknown_fields=True):
     evaluation_version: field_types.EvaluationVersion = 1
 
 
-def _merkle(records: Sequence[ManifestSample]) -> str:
+def _merkle(records: Sequence[ManifestSample], evaluation_version: int) -> str:
     """Return the Merkle root of the ordered sample rows.
 
     Args:
         records: Ordered records used to compute the manifest root.
+        evaluation_version: Reservation policy to bind to the sample rows.
 
     Returns:
         The Merkle root of the ordered sample rows.
@@ -84,7 +86,12 @@ def _merkle(records: Sequence[ManifestSample]) -> str:
             hashlib.sha256(leaves[index] + leaves[index + 1]).digest()
             for index in range(0, len(leaves), 2)
         ]
-    return leaves[0].hex() if leaves else hashlib.sha256(b"").hexdigest()
+    root = leaves[0].hex() if leaves else hashlib.sha256(b"").hexdigest()
+    if evaluation_version == 1:
+        return root
+    return byte_sha256(
+        deterministic_msgpack(["synth-plot-evaluation", evaluation_version, root])
+    )
 
 
 def _record_sample(job: tuple[Generator, int]) -> ManifestSample:
@@ -107,21 +114,6 @@ def _record_sample(job: tuple[Generator, int]) -> ManifestSample:
     sample = make_sample(
         spec, profile=source.profile, font_assets=source.space.drawing.font_files
     )
-    array_digest = hashlib.sha256(
-        deterministic_msgpack([sample.metadata, sample.coordinates.settings()])
-    )
-    for name, array in sorted(sample.maps.items()):
-        array_digest.update(deterministic_msgpack((name, array.shape, array.dtype.str)))
-        array_digest.update(array.tobytes())
-    for item in sample.instances:
-        array_digest.update(deterministic_msgpack([item.id, item.attributes]))
-        for array in (
-            item.observations_data,
-            item.path_image,
-            item.edges,
-            item.visible,
-        ):
-            array_digest.update(array.tobytes())
     grid = np.asarray(Image.fromarray(sample.image).convert("L").resize((9, 8)))
     difference = np.packbits(grid[:, 1:] > grid[:, :-1]).tobytes()
     provenance = sample.metadata["provenance"]
@@ -138,7 +130,7 @@ def _record_sample(job: tuple[Generator, int]) -> ManifestSample:
         spec.semantics_version,
         byte_sha256(spec.encode()),
         byte_sha256(sample.image.tobytes()),
-        array_digest.hexdigest(),
+        annotation_digest(sample),
         provenance,
         geometry,
         group_keys(spec),
@@ -187,7 +179,7 @@ def build_manifest(
         config.seed,
         tuple(selectors),
         records,
-        _merkle(records),
+        _merkle(records, definition().version),
         evaluation_version=definition().version,
     )
     return _write_manifest(output, result)
@@ -226,7 +218,9 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
             records.
     """
     result = decode_json(path.read_bytes(), type=Manifest)
-    if _merkle(result.samples) != result.merkle_root:
+    if result.evaluation_version not in (1, definition().version):
+        raise ValueError("Unsupported evaluation policy version")
+    if _merkle(result.samples, result.evaluation_version) != result.merkle_root:
         raise ValueError("Manifest digest does not match its sample records")
     keys: set[tuple[str, int]] = set()
     ids: set[str] = set()
@@ -277,7 +271,7 @@ def select_manifest(source: Path, output: Path, selectors: Sequence[str]) -> Man
         parent.root_seed,
         tuple(selectors),
         records,
-        _merkle(records),
+        _merkle(records, parent.evaluation_version),
         parent.merkle_root,
         parent.evaluation_version,
     )

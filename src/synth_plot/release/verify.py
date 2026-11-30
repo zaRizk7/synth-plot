@@ -120,6 +120,7 @@ def verify_release(root: Path) -> ReleaseKey:
                 row.sample_id,
                 row.spec_digest,
                 row.image_digest,
+                row.annotation_digest,
             ) != fingerprints:
                 raise ValueError(
                     f"Evaluation shard identity does not match {subset}[{index}]"

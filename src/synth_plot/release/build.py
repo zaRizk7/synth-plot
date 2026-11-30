@@ -160,7 +160,11 @@ def rebuild(
             for item in expected.samples
             if item.subset in names and (limit is None or item.index < limit)
         )
-        canonical = canonical and selected == result.samples
+        canonical = (
+            canonical
+            and expected.evaluation_version == result.evaluation_version
+            and selected == result.samples
+        )
     write_json(
         output.with_suffix(".status.json"),
         {

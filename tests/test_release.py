@@ -135,23 +135,33 @@ def test_unsupported_version_fails_before_render() -> None:
         make_sample(modified)
 
 
-def test_release_rejects_shards_from_another_seed(tmp_path: Path) -> None:
+@pytest.mark.parametrize("different_profile", (False, True))
+def test_release_rejects_shards_with_mismatched_targets(
+    tmp_path: Path, different_profile: bool
+) -> None:
     from shutil import copyfile
 
+    from synth_plot import Profile
     from synth_plot.config import load_config
     from synth_plot.release import prepare_release, verify_release
     from synth_plot.shards import write_shards
     from synth_plot.utils.digest import file_sha256
 
-    config = load_config(settings=("space.sizes=[[192,128]]", "profile.fields=false"))
+    config = load_config(
+        settings=("space.sizes=[[192,128]]", 'profile.targets=["binary"]')
+    )
     lock = tmp_path / "source.lock"
     lock.touch()
     output = tmp_path / "candidate"
     prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
     other = tmp_path / "other"
-    write_shards(
-        config.generator(seed="different", split="test", subset="id"), other, 1
+    source = config.generator(split="test", subset="id")
+    other_source = (
+        replace(source, profile=Profile(targets=()))
+        if different_profile
+        else replace(source, seed="different")
     )
+    write_shards(other_source, other, 1)
     for filename in ("manifest.json", "000000.json", "000000.tar"):
         copyfile(other / filename, output / "test/id" / filename)
     sums = output / "SHA256SUMS"

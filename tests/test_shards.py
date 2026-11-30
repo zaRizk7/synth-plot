@@ -162,3 +162,28 @@ def test_resume_repairs_mismatched_index_identity(tmp_path: Path) -> None:
         Dataset.offline(tmp_path)[0]
     write_shards(source, tmp_path, 1)
     assert index.read_bytes() == original
+
+
+def test_resume_checks_stored_profile_even_with_matching_index_config(
+    tmp_path: Path,
+) -> None:
+    from shutil import copyfile
+
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.shards import write_shards
+
+    root, other = tmp_path / "expected", tmp_path / "wrong"
+    source = Generator("resume stored targets", profile=Profile(targets=("binary",)))
+    write_shards(source, root, 1)
+    write_shards(replace(source, profile=Profile(targets=())), other, 1)
+    index = root / "000000.json"
+    expected = decode_json(index.read_bytes())
+    wrong = decode_json((other / index.name).read_bytes())
+    wrong["configuration"] = expected["configuration"]
+    index.write_bytes(encode_json(wrong))
+    copyfile(other / "000000.tar", root / "000000.tar")
+    assert not Dataset.offline(root)[0].maps
+    write_shards(source, root, 1)
+    assert "binary" in Dataset.offline(root)[0].maps
