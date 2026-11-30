@@ -5,7 +5,7 @@ from __future__ import annotations
 from msgspec import Struct
 
 from ..config.records import Config
-from ..sample.types import ConfigHash
+from ..sample.types import AnnotationDigestVersion, ConfigHash
 from ..utils.digest import byte_sha256
 from ..utils.serialization import deterministic_msgpack
 from .types import _DatasetVersion, _ManifestRoot, _PackageVersion, _RootSeed
@@ -21,6 +21,7 @@ class ReleaseKey(Struct, frozen=True, forbid_unknown_fields=True):
     config_hash: ConfigHash
     root_seed: _RootSeed
     manifest_root: _ManifestRoot
+    annotation_version: AnnotationDigestVersion = 1
 
 
 def _config_hash(config: Config) -> str:

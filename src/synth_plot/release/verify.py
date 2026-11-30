@@ -83,7 +83,11 @@ def verify_release(root: Path) -> ReleaseKey:
             raise ValueError(f"Checksum mismatch for {name}")
     key = decode_json((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
     manifest = verify_manifest(root / "manifest.json")
-    if manifest.merkle_root != key.manifest_root or manifest.root_seed != key.root_seed:
+    if (
+        manifest.merkle_root != key.manifest_root
+        or manifest.root_seed != key.root_seed
+        or manifest.annotation_version != key.annotation_version
+    ):
         raise ValueError("Release manifest does not match its rebuild key")
     if _config_hash(load_config(root / "config.json")) != key.config_hash:
         raise ValueError("Release configuration does not match its rebuild key")
@@ -112,7 +116,9 @@ def verify_release(root: Path) -> ReleaseKey:
         for index, (row, fingerprints) in enumerate(
             zip(
                 sorted(rows, key=lambda row: row.index),
-                archive.materialized_fingerprints(),
+                archive.materialized_fingerprints(
+                    annotation_version=manifest.annotation_version
+                ),
                 strict=True,
             )
         ):

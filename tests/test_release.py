@@ -171,3 +171,116 @@ def test_release_rejects_shards_with_mismatched_targets(
     )
     with pytest.raises(ValueError, match="Evaluation shard identity"):
         verify_release(output)
+
+
+@pytest.mark.parametrize("targets", ("points", "distance"))
+def test_release_rejects_modified_observation_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, targets: str
+) -> None:
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release
+    from synth_plot.sample.records import Profile, Sample
+    from synth_plot.storage.shards import writer
+    from synth_plot.storage.shards.records import Record, pack_sample
+
+    def pack_with_wrong_flags(spec: bytes, profile: Profile, sample: Sample) -> Record:
+        paths = sample.instances if sample.target_paths is None else sample.target_paths
+        paths[0].observed = ~paths[0].observed
+        return pack_sample(spec, profile, sample)
+
+    monkeypatch.setattr(writer, "pack_sample", pack_with_wrong_flags)
+    config = load_config(
+        settings=("space.sizes=[[192,128]]", f'profile.targets=["{targets}"]')
+    )
+    lock = tmp_path / "source.lock"
+    lock.touch()
+    with pytest.raises(ValueError, match="Evaluation shard identity"):
+        prepare_release(
+            config, tmp_path / "candidate", lock=lock, selectors=("test/id",), limit=1
+        )
+
+
+@pytest.mark.parametrize("points", (False, True))
+def test_manifest_labels_the_effective_point_targets(
+    tmp_path: Path, points: bool
+) -> None:
+    from synth_plot.config import load_config
+    from synth_plot.split import build_manifest
+
+    target = "binary" if points else "points"
+    config = load_config(
+        settings=(
+            "space.sizes=[[192,128]]",
+            f"profile.points={str(points).lower()}",
+            f'profile.targets=["{target}"]',
+        )
+    )
+    manifest = build_manifest(
+        config, tmp_path / "manifest.json", selectors=("test/id",), limit=1
+    )
+    assert manifest.samples[0].features["annotation"] == (
+        "other" if points else "points"
+    )
+
+
+def test_versioned_annotation_digest_is_bound_to_the_manifest_root(
+    tmp_path: Path,
+) -> None:
+    from msgspec.json import encode as encode_json
+
+    from synth_plot.config import load_config
+    from synth_plot.split import build_manifest, select_manifest, verify_manifest
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    path = tmp_path / "manifest.json"
+    selected = tmp_path / "selected.json"
+    build_manifest(config, path, selectors=("test/id",), limit=1)
+    child = select_manifest(path, selected, ("test/id",))
+    assert verify_manifest(selected, config=config) == child
+    data = decode_json(path.read_bytes())
+    data["annotation_version"] = 1
+    path.write_bytes(encode_json(data))
+    with pytest.raises(ValueError, match="Manifest digest"):
+        verify_manifest(path)
+
+
+@pytest.mark.parametrize("with_reference", (False, True))
+def test_rebuild_accepts_an_earlier_annotation_digest(
+    tmp_path: Path, with_reference: bool
+) -> None:
+    from importlib.metadata import version
+
+    from msgspec.json import encode as encode_json
+
+    from synth_plot.config import load_config
+    from synth_plot.release import rebuild
+    from synth_plot.release.records import DATASET_VERSION, ReleaseKey, _config_hash
+    from synth_plot.split import build_manifest
+
+    config = load_config(
+        settings=("space.sizes=[[192,128]]", 'profile.targets=["points"]')
+    )
+    selectors = ("test/id",)
+    reference = tmp_path / "reference.json"
+    manifest = build_manifest(
+        config, reference, selectors=selectors, limit=1, annotation_version=1
+    )
+    key = ReleaseKey(
+        DATASET_VERSION,
+        version("synth-plot"),
+        _config_hash(config),
+        config.seed,
+        manifest.merkle_root,
+    )
+    document = decode_json(encode_json(key))
+    del document["annotation_version"]
+    key_file = tmp_path / "rebuild-key.json"
+    key_file.write_bytes(encode_json(document))
+    assert rebuild(
+        config,
+        key_file,
+        tmp_path / "rebuilt.json",
+        reference=reference if with_reference else None,
+        selectors=selectors,
+        limit=1,
+    )

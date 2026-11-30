@@ -37,6 +37,9 @@ type ConfigHash = Annotated[
     describe_field("Digest of the effective generation settings."),
 ]
 type SeriesId = Annotated[int, describe_field("One-based series ID within the sample.")]
+type AnnotationDigestVersion = Annotated[
+    int, describe_field("Version of the sample annotation fingerprint.")
+]
 type SampleStep = Annotated[
     float,
     describe_field("Distance in pixels between target path samples."),

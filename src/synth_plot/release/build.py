@@ -71,6 +71,7 @@ def prepare_release(
             _config_hash(config),
             config.seed,
             manifest.merkle_root,
+            manifest.annotation_version,
         )
         write_json(root / "rebuild-key.json", key)
         write_json(root / "config.json", config.document())
@@ -143,10 +144,18 @@ def rebuild(
     expected: Manifest | None = (
         verify_manifest(reference) if reference is not None else None
     )
-    if expected is not None and expected.merkle_root != key.manifest_root:
+    if expected is not None and (
+        expected.merkle_root != key.manifest_root
+        or expected.annotation_version != key.annotation_version
+    ):
         raise ValueError("Reference manifest does not match the rebuild key")
     result = build_manifest(
-        config, output, selectors=selectors, limit=limit, workers=workers
+        config,
+        output,
+        selectors=selectors,
+        limit=limit,
+        workers=workers,
+        annotation_version=key.annotation_version,
     )
     canonical = key.package_version == version(
         "synth-plot"
@@ -163,6 +172,7 @@ def rebuild(
         canonical = (
             canonical
             and expected.evaluation_version == result.evaluation_version
+            and expected.annotation_version == result.annotation_version
             and selected == result.samples
         )
     write_json(

@@ -1,4 +1,4 @@
-"""Instance arrays and renderer identity shared by archive formats."""
+"""Renderer identity shared by archive formats."""
 
 from __future__ import annotations
 
@@ -10,18 +10,6 @@ from PIL import __version__ as pillow_version
 
 from ..render import renderer_versions
 
-INSTANCE_ARRAYS = (
-    "observations_data",
-    "observations_image",
-    "observed",
-    "path_data",
-    "path_image",
-    "edges",
-    "visible",
-    "clipped",
-    "ambiguous",
-    "visibility",
-)
 RENDERER = [
     version("synth-plot"),
     platform.python_version(),

@@ -19,9 +19,8 @@ from ...fields import RETAINED_PATH_FIELDS
 from ...fields.masks import segmentation
 from ...fields.paths import DENSE_FIELDS, nearest_segments
 from ...sample.coordinates import Coordinates
-from ...sample.records import Instance, Profile, Sample
+from ...sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
 from ...sample.types import Array, SeriesId
-from ..metadata import INSTANCE_ARRAYS
 from . import types as field_types
 from .types import Codec
 
@@ -306,9 +305,7 @@ def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record
     Returns:
         The encoded spec and the fields required to rebuild the sample.
     """
-    instances = (
-        sample.target_paths if sample.target_paths is not None else sample.instances
-    )
+    instances = sample.paths_for_targets
     dense = tuple(name for name in DENSE_FIELDS if instances and name in sample.maps)
     masks = (
         tuple(sorted(DERIVED_MASKS.intersection(sample.maps)))

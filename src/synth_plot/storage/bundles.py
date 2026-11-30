@@ -16,7 +16,7 @@ from PIL import Image
 
 from ..dataset import SCHEMA, Generator
 from ..sample.coordinates import AxisScale, Coordinates
-from ..sample.records import Instance, Profile, Sample
+from ..sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
 from ..spec.records import SEMANTICS_VERSION, SampleSpec
 from ..utils.digest import byte_sha256, identity_digest
 from ..utils.files import temporary_path
@@ -24,7 +24,7 @@ from ..utils.images import decode_rgb, encode_png
 from ..utils.serialization import legacy_json, write_json
 from ..utils.workers import ordered_spawn
 from .files import atomic_json, lock_writer
-from .metadata import INSTANCE_ARRAYS, RENDERER
+from .metadata import RENDERER
 
 
 def _file(root: Path, index: int) -> Path:

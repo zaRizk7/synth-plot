@@ -10,7 +10,7 @@ from pathlib import Path
 from msgspec.json import decode as decode_json
 
 from ...config.types import FontRegistry
-from ...sample.fingerprints import annotation_digest
+from ...sample.fingerprints import ANNOTATION_DIGEST_VERSION, annotation_digest
 from ...sample.records import Sample
 from ...spec.replay import make_sample
 from ...utils.digest import byte_sha256
@@ -95,8 +95,13 @@ class ShardArchive:
             image = decode_rgb(read_member(archive, entry.image))
         return unpack_sample(record, image, exact=spec.semantics_version > "0.1")
 
-    def materialized_fingerprints(self) -> Iterator[tuple[str, str, str, str]]:
+    def materialized_fingerprints(
+        self, *, annotation_version: int = ANNOTATION_DIGEST_VERSION
+    ) -> Iterator[tuple[str, str, str, str]]:
         """Verify and fingerprint materialized entries in shard order.
+
+        Args:
+            annotation_version: Digest contract for the sample annotations.
 
         Yields:
             The sample ID and digests of its spec, RGB pixels, and annotations.
@@ -129,6 +134,7 @@ class ShardArchive:
                         annotation_digest(
                             unpack_sample(
                                 record, image, exact=spec.semantics_version > "0.1"
-                            )
+                            ),
+                            version=annotation_version,
                         ),
                     )

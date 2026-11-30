@@ -11,6 +11,19 @@ from . import types as field_types
 from .coordinates import Coordinates
 from .types import Points, SeriesId
 
+INSTANCE_ARRAYS = (
+    "observations_data",
+    "observations_image",
+    "observed",
+    "path_data",
+    "path_image",
+    "edges",
+    "visible",
+    "clipped",
+    "ambiguous",
+    "visibility",
+)
+
 
 class Profile(Struct, frozen=True):
     """Select targets and set the resolution of geometric fields."""
@@ -90,6 +103,15 @@ class Sample(Struct):
     target_paths: field_types._TargetPaths[Instance] = None
     target_coverage: field_types._TargetCoverage = None
     target_profile: field_types._TargetProfile[Profile] = None
+
+    @property
+    def paths_for_targets(self) -> list[Instance]:
+        """Return the paths available to derive targets.
+
+        Returns:
+            Retained paths when present, otherwise the public instances.
+        """
+        return self.instances if self.target_paths is None else self.target_paths
 
     def to_image(self, data: Points) -> Points:
         """Return image coordinates for data points in the chart.
