@@ -21,7 +21,7 @@ from .sample.records import Profile, Sample
 from .sample.types import RootSeed, SplitName, SubsetName
 from .sampling import Scene, sample_scene
 from .sampling.keys import SampleKey
-from .sampling.rules import validate_rules
+from .sampling.rules import ReservationSelectionError, validate_rules
 from .spec.records import ARCHIVE_SCHEMA, SampleSpec
 from .spec.replay import make_sample
 from .spec.resolution import resolve
@@ -118,15 +118,21 @@ class Generator(Struct, frozen=True, dict=True):
         from .split.quotas import reservation_matches
 
         space = self._space(index)
+        selection_error = None
         for attempt in range(space.attempts):
             key = SampleKey(self.seed, self.split, index, subset.name, attempt)
-            scene = sample_scene(key, space)
+            try:
+                scene = sample_scene(key, space)
+            except ReservationSelectionError as error:
+                selection_error = error
+                continue
             spec = resolve(key, space, scene=scene)
             if reservation_matches(spec, subset):
                 return scene, spec
+        detail = f": {selection_error}" if selection_error is not None else ""
         raise ValueError(
-            f"Could not satisfy reservation {subset.name}[{index}] in {space.attempts} attempts"
-        )
+            f"Could not satisfy reservation {subset.name}[{index}] in {space.attempts} attempts{detail}"
+        ) from selection_error
 
     def scene(self, index: int) -> Scene:
         """Return the resolved scene without drawing it.
@@ -162,7 +168,7 @@ class Generator(Struct, frozen=True, dict=True):
         return resolve(SampleKey(self.seed, self.split, index), self.space)
 
     def settings(self) -> dict[str, Any]:
-        """Return archive settings with custom font digests in place of paths.
+        """Return archive settings with font digests and reservation version.
 
         Returns:
             Archive settings with custom font digests in place of paths.
@@ -175,6 +181,10 @@ class Generator(Struct, frozen=True, dict=True):
                 name: identify_font(name, registry).sha256 for name in registry
             }
         settings["space"] = space
+        if self.subset is not None:
+            from .split.quotas import definition
+
+            settings["evaluation_version"] = definition().version
         return settings
 
     def __getitem__(self, index: int) -> Sample:

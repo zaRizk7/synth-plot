@@ -317,3 +317,17 @@ def test_reservation_selects_only_eligible_configured_choices() -> None:
     )
     with pytest.raises(ValueError, match="x_scale.*no eligible reservation"):
         forced.spec(1)
+
+
+def test_reservation_retries_ineligible_conditional_choices() -> None:
+    from synth_plot import Choice, Generator, SplitSpace
+
+    choice = Choice(1.0, (("style", "matplotlib"),), (("family", "sawtooth"),))
+    space = SplitSpace(
+        styles=("matplotlib", "seaborn"),
+        families=("linear", "sawtooth"),
+        choices=(choice,),
+    )
+    spec = Generator("review", "test", space, subset="id").spec(0)
+    assert spec.appearance.style == "seaborn"
+    assert all(curve.expression.name == "linear" for curve in spec.content.curves)

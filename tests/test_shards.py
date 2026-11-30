@@ -187,3 +187,40 @@ def test_resume_checks_stored_profile_even_with_matching_index_config(
     assert not Dataset.offline(root)[0].maps
     write_shards(source, root, 1)
     assert "binary" in Dataset.offline(root)[0].maps
+
+
+@pytest.mark.parametrize("format_name", ("zip", "shard", "spec"))
+def test_named_archives_reject_resume_across_evaluation_policies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, format_name: str
+) -> None:
+    from synth_plot import Profile, write_dataset
+    from synth_plot.shards import write_shards
+
+    source = Generator(
+        "review",
+        "test",
+        SplitSpace(sizes=((192, 128),), quality=()),
+        Profile(targets=("binary",)),
+        subset="id",
+    )
+    settings = Generator.settings
+
+    def previous_settings(generator: Generator) -> dict[str, object]:
+        result = settings(generator)
+        result.pop("evaluation_version", None)
+        return result
+
+    def write(count: int) -> None:
+        if format_name == "zip":
+            write_dataset(source, tmp_path, count)
+        else:
+            write_shards(source, tmp_path, count, spec_only=format_name == "spec")
+
+    with monkeypatch.context() as old:
+        old.setattr(Generator, "settings", previous_settings)
+        write(1)
+    with pytest.raises(ValueError, match="[Cc]onfiguration"):
+        write(2)
+    archive = Dataset.offline(tmp_path)
+    assert len(archive) == 1
+    assert archive[0].metadata["sample_id"] == source.spec(0).sample_id

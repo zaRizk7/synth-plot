@@ -21,6 +21,10 @@ if TYPE_CHECKING:
     from . import Scene
 
 
+class ReservationSelectionError(ValueError):
+    """An active configured selector has no value for this reservation draw."""
+
+
 def matches(rule: Holdout, scene: Scene) -> bool:
     """Return whether the scene meets every criterion of a holdout rule.
 
@@ -140,6 +144,8 @@ def draw_selectors(
     Raises:
         ValueError: A conditional draw produces a value outside its allowed
             options.
+        ReservationSelectionError: An active selector has no eligible value
+            for the current reservation draw.
     """
     values = {"style": str(key.rng(*path, "style").choice(space.styles))}
     scales = {
@@ -162,7 +168,7 @@ def draw_selectors(
                         if option in allowed[node.name]
                     )
                     if not eligible_options:
-                        raise ValueError(
+                        raise ReservationSelectionError(
                             f"Configured draw for {node.name} has no eligible reservation values"
                         )
                     active = replace(node, options=eligible_options)
@@ -173,7 +179,8 @@ def draw_selectors(
                         values[node.name] = value
                         break
                 else:
-                    raise ValueError(
+                    error = ReservationSelectionError if key.subset else ValueError
+                    raise error(
                         f"Configured draw for {node.name} produced no allowed value"
                     )
     used: dict[str, int] = {}
@@ -194,7 +201,7 @@ def draw_selectors(
                     if all(value in allowed[name] for name, value in choice.values)
                 )
                 if not choices:
-                    raise ValueError(
+                    raise ReservationSelectionError(
                         f"Configured choices for {', '.join(group_id_fields)} have no eligible reservation values"
                     )
             weights = np.asarray(
