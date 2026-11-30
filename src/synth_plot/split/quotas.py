@@ -21,6 +21,7 @@ from ..sample.types import JSON
 from ..utils.digest import identity_digest
 from ..utils.resources import bundled_toml
 from .types import (
+    ComplexityLevels,
     EvaluationVersion,
     _Axes,
     _Buckets,
@@ -40,6 +41,7 @@ from .types import (
 if TYPE_CHECKING:
     from ..config.records import Config
     from ..dataset import Generator
+    from ..spec.records import SampleSpec
 
 
 class AxisVariant(Struct, frozen=True):
@@ -59,6 +61,7 @@ class ReleaseDefinition(Struct, frozen=True):
     quotas: _Quotas
     variant: _Variant[AxisVariant]
     version: EvaluationVersion
+    complexity_levels: ComplexityLevels
 
 
 @cache
@@ -240,6 +243,82 @@ def subset_space(space: SplitSpace, subset: Subset, index: int = 0) -> SplitSpac
         ]
         options["x_scales"] = allowed_scales or [{"kind": "linear"}]
     return decode_space(options, subset.name)
+
+
+def _structure_matches(
+    spec: SampleSpec, case: dict[str, object], *, require_all: bool
+) -> bool:
+    """Check realized values against the distinguished settings of a structure case.
+
+    Args:
+        spec: Resolved sample.
+        case: Configured structure override.
+        require_all: Require the complete case. Otherwise detect any reserved feature.
+
+    Returns:
+        Whether the complete case or any reserved feature matched.
+    """
+    content = spec.content
+    matches = []
+    for name, value in case.items():
+        if name == "reverse_x":
+            matches.append(content.reverse_x == value)
+        elif name == "reverse_y":
+            matches.append(content.reverse_y == value)
+        elif name == "presentation":
+            matches.append(content.presentation == value)
+        elif name == "sizes" and isinstance(value, list):
+            matches.append(list(content.size) in value)
+        elif name == "instances" and isinstance(value, list):
+            low, high = value
+            matches.append(low <= len(content.curves) <= high)
+        elif name == "x_scales" or (name == "y_scales" and require_all):
+            scale = content.x_scale if name == "x_scales" else content.y_scale
+            if isinstance(value, list):
+                matches.append(
+                    any(
+                        isinstance(item, dict)
+                        and item.get("kind", "linear") == scale.kind
+                        for item in value
+                    )
+                )
+    return all(matches) if require_all else any(matches)
+
+
+def reservation_matches(spec: SampleSpec, subset: Subset) -> bool:
+    """Verify realized structure and difficulty at a reserved sample address.
+
+    Args:
+        spec: Candidate after the selector and scene constraints have been applied.
+        subset: Evaluation namespace for the candidate.
+
+    Returns:
+        Whether the realized chart meets the reservation.
+    """
+    from ..sampling.complexity import difficulty
+
+    release = definition()
+    axes = subset.for_index(spec.index).axes
+    structure = release.variant["structure"]
+    if "structure" in axes:
+        cases = (
+            structure.far_cases if subset.severity == "far" else structure.near_cases
+        )
+        if cases and not _structure_matches(
+            spec, cases[spec.index % len(cases)], require_all=True
+        ):
+            return False
+    elif any(
+        _structure_matches(spec, case, require_all=False)
+        for case in (*structure.near_cases, *structure.far_cases)
+    ):
+        return False
+
+    level = release.complexity_levels.get(subset.split)
+    if level is None:
+        return True
+    reserved = difficulty(spec)["level"] == level
+    return reserved == ("complexity" in axes)
 
 
 def subset_selection(selectors: Sequence[str]) -> tuple[Subset, ...]:

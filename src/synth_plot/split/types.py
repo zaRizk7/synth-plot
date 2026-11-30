@@ -146,3 +146,9 @@ type _Rows[T] = Annotated[
 type EvaluationVersion = Annotated[
     int, describe_field("Version of the evaluation reservation policy.")
 ]
+
+
+type ComplexityLevels = Annotated[
+    dict[str, int],
+    describe_field("Reserved difficulty level for each evaluation split."),
+]

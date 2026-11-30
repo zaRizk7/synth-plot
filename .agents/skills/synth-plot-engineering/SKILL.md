@@ -15,7 +15,7 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 | --- | --- |
 | Configuration, defaults, and validation | `config/loader.py`, `config/settings.py`, `configs/default/generation.toml`, `tests/test_splits.py` |
 | Resolved specs, canonical encoding, and replay | `spec/resolution.py`, `spec/records.py`, `spec/replay.py`, `tests/test_splits.py` |
-| Evaluation quotas, manifests, and association audits | `split/`, `configs/default/evaluation.toml`, `tests/test_evaluation_splits.py` |
+| Evaluation quotas, policy checks, and manifests | `split/`, `configs/default/evaluation.toml`, `tests/test_evaluation_splits.py` |
 | Seeds, expression trees, observations, and holdouts | `sampling/`, `tests/test_splits.py` |
 | Difficulty measures and training calibration | `sampling/complexity.py`, `tools/calibrate.py` |
 | Native drawing, transforms, clipping, and artist layers | `render/`, `tests/test_geometry.py` |
@@ -23,7 +23,7 @@ Start with [the public API and sample format](../../../README.md). Read the rele
 | Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage/bundles.py`, `storage/shards/`, `tests/test_acceptance.py`, `tests/test_shards.py` |
 | Warps, corruptions, metrics, and inspections | `views/`, `render/effects.py`, `eval/`, `cli/inspection.py`, `tests/test_views.py` |
 | Shared assignment, codecs, digests, resources, and workers | `utils/`, `tests/test_shards.py` |
-| Release preparation and verification | `release/`, `tools/verify.py`, `tools/commit_rules.py`, `tests/test_release.py` |
+| Release preparation and verification | `release/`, `sample/fingerprints.py`, `tools/verify.py`, `tools/commit_rules.py`, `tests/test_release.py` |
 | Command-line interface and optional PyTorch adapter | `cli/`, `torch/__init__.py`, `tests/test_torch.py` |
 
 Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. Import directly from the module that defines the symbol within the package. Keep documented package imports available. Update this map when ownership or entry points change.

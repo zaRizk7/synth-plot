@@ -102,6 +102,32 @@ class Generator(Struct, frozen=True, dict=True):
             return subset_space(self.space, reservation, index)
         return self._reserved_space
 
+    def _reserved_sample(self, index: int, subset: Subset) -> tuple[Scene, SampleSpec]:
+        """Resolve the scene and spec together for a named reservation.
+
+        Args:
+            index: Zero-based sample index.
+            subset: Namespace whose policy applies to this index.
+
+        Returns:
+            The first eligible scene and its resolved specification.
+
+        Raises:
+            ValueError: No candidate satisfies the reservation.
+        """
+        from .split.quotas import reservation_matches
+
+        space = self._space(index)
+        for attempt in range(space.attempts):
+            key = SampleKey(self.seed, self.split, index, subset.name, attempt)
+            scene = sample_scene(key, space)
+            spec = resolve(key, space, scene=scene)
+            if reservation_matches(spec, subset):
+                return scene, spec
+        raise ValueError(
+            f"Could not satisfy reservation {subset.name}[{index}] in {space.attempts} attempts"
+        )
+
     def scene(self, index: int) -> Scene:
         """Return the resolved scene without drawing it.
 
@@ -111,8 +137,9 @@ class Generator(Struct, frozen=True, dict=True):
         Returns:
             The resolved scene without drawing it.
         """
-        key = SampleKey(self.seed, self.split, index, self.subset)
-        return sample_scene(key, self._space(index))
+        if self._reservation is not None:
+            return self._reserved_sample(index, self._reservation)[0]
+        return sample_scene(SampleKey(self.seed, self.split, index), self.space)
 
     def spec(self, index: int, *, subset: str | None = None) -> SampleSpec:
         """Resolve one sample without drawing it.
@@ -130,23 +157,9 @@ class Generator(Struct, frozen=True, dict=True):
         """
         if subset is not None and subset != self.subset:
             return replace(self, subset=subset).spec(index)
-        active = self.subset
-        key = SampleKey(self.seed, self.split, index, active)
-        space = self._space(index)
-        if self._reservation is not None and "complexity" in self._reservation.axes:
-            from .sampling.complexity import difficulty
-
-            level = 4 if self.split == "validation" else 5
-            for attempt in range(space.attempts):
-                spec = resolve(
-                    SampleKey(self.seed, self.split, index, active, attempt), space
-                )
-                if difficulty(spec)["level"] == level:
-                    return spec
-            raise ValueError(
-                f"Could not reserve complexity level {level} for {active}[{index}]"
-            )
-        return resolve(key, space)
+        if self._reservation is not None:
+            return self._reserved_sample(index, self._reservation)[1]
+        return resolve(SampleKey(self.seed, self.split, index), self.space)
 
     def settings(self) -> dict[str, Any]:
         """Return archive settings with custom font digests in place of paths.

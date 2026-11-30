@@ -264,3 +264,56 @@ def test_per_call_reservation_and_cross_axis_isolation() -> None:
                     )
                     for curve in spec.content.curves
                 )
+
+
+def test_manifest_policy_cannot_be_relabeled(tmp_path: Path) -> None:
+    from synth_plot.split import build_manifest, verify_manifest
+
+    path = tmp_path / "manifest.json"
+    build_manifest(load_config(), path, selectors=("test/id",), limit=1)
+    payload = decode_json(path.read_bytes())
+    original = payload["evaluation_version"]
+    for changed in (1, original - 1, original + 1, -5):
+        payload["evaluation_version"] = changed
+        path.write_bytes(encode_json(payload))
+        with pytest.raises(ValueError, match="Manifest digest|policy version"):
+            verify_manifest(path)
+
+
+def test_reservations_exclude_realized_structure_and_complexity() -> None:
+    from synth_plot.sampling.complexity import difficulty
+
+    for settings in (("space.sizes=[[768,128]]",), ("space.instances=[6,8]",)):
+        config = load_config(settings=(*settings, "space.attempts=32"))
+        with pytest.raises(ValueError, match="reservation test/id"):
+            config.generator(split="test", subset="id").spec(0)
+    spec = load_config().generator(split="test", subset="id").spec(7)
+    assert difficulty(spec)["level"] != 5
+
+
+def test_reservation_selects_only_eligible_configured_choices() -> None:
+    from synth_plot import AxisScale, Choice, Generator, SplitSpace
+
+    linear = Choice(1.0, (), (("x_scale", "linear"),))
+    date = Choice(1.0, (), (("x_scale", "date"),))
+    space = SplitSpace(
+        x_scales=(AxisScale("linear"), AxisScale("date")), choices=(linear, date)
+    )
+    assert (
+        Generator("reservation", "test", space, subset="id")
+        .spec(0)
+        .content.x_scale.kind
+        == "linear"
+    )
+    reserved = Generator("reservation", "validation", space, subset="ood/structure")
+    assert reserved.spec(1).content.x_scale.kind == "date"
+    forced = Generator(
+        "reservation",
+        "validation",
+        SplitSpace(
+            x_scales=(AxisScale("linear"), AxisScale("date")), choices=(linear,)
+        ),
+        subset="ood/structure",
+    )
+    with pytest.raises(ValueError, match="x_scale.*no eligible reservation"):
+        forced.spec(1)

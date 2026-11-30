@@ -148,31 +148,55 @@ def draw_selectors(
     }
     for name, options in scales.items():
         values[name] = options[int(key.rng(*path, name).integers(len(options)))].kind
+    allowed = (
+        _choice_options(space) if space.draws or (key.subset and space.choices) else {}
+    )
     if space.draws:
-        allowed = _choice_options(space)
         for node in ordered_draws(space.draws):
             if all(values.get(name) == value for name, value in node.when.items()):
-                value = draw_value(
-                    node, values, key.rng(*path, "configured", node.name)
-                )
-                if value not in allowed[node.name]:
-                    raise ValueError(
-                        f"Configured draw {node.name} produced unsupported value {value!r}"
+                active = node
+                if key.subset and node.kind == "grammar":
+                    eligible_options = tuple(
+                        option
+                        for option in node.options
+                        if option in allowed[node.name]
                     )
-                values[node.name] = value
+                    if not eligible_options:
+                        raise ValueError(
+                            f"Configured draw for {node.name} has no eligible reservation values"
+                        )
+                    active = replace(node, options=eligible_options)
+                rng = key.rng(*path, "configured", node.name)
+                for _ in range(space.attempts if key.subset else 1):
+                    value = draw_value(active, values, rng)
+                    if value in allowed[node.name]:
+                        values[node.name] = value
+                        break
+                else:
+                    raise ValueError(
+                        f"Configured draw for {node.name} produced no allowed value"
+                    )
     used: dict[str, int] = {}
     for when, group in groupby(space.choices, key=lambda choice: choice.when):
         if all(values.get(key) == value for key, value in when):
             choices = tuple(group)
-            group_id = identity_digest(
-                [
-                    when,
-                    sorted({name for choice in choices for name, _ in choice.values}),
-                ]
+            group_id_fields = sorted(
+                {name for choice in choices for name, _ in choice.values}
             )
+            group_id = identity_digest([when, group_id_fields])
             occurrence = used.get(group_id, 0)
             used[group_id] = occurrence + 1
             rng = key.rng(*path, "choice", group_id, occurrence)
+            if key.subset:
+                choices = tuple(
+                    choice
+                    for choice in choices
+                    if all(value in allowed[name] for name, value in choice.values)
+                )
+                if not choices:
+                    raise ValueError(
+                        f"Configured choices for {', '.join(group_id_fields)} have no eligible reservation values"
+                    )
             weights = np.asarray(
                 [choice.probability for choice in choices], dtype=float
             )

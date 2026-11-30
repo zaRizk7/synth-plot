@@ -231,17 +231,21 @@ def _effects_spec(key: SampleKey, scene: Scene, space: SplitSpace) -> Effects:
     )
 
 
-def resolve(key: SampleKey, space: SplitSpace) -> SampleSpec:
+def resolve(
+    key: SampleKey, space: SplitSpace, *, scene: Scene | None = None
+) -> SampleSpec:
     """Sample content, appearance, and effects through independent streams.
 
     Args:
         key: Sample seed and index used to derive deterministic streams.
         space: Sampling and drawing settings for the split.
+        scene: Previously sampled scene at this key, when available.
 
     Returns:
         The canonical spec before rendering or target derivation.
     """
-    scene = sample_scene(key, space)
+    if scene is None:
+        scene = sample_scene(key, space)
     content = _content_spec(scene, space)
     appearance = _appearance_spec(key, scene, space)
     effects = _effects_spec(key, scene, space)
