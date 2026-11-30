@@ -85,8 +85,28 @@ def _scopes(paths: list[str], rules: dict[str, Any]) -> set[str]:
     return owners or {"project"}
 
 
+_SPEC_PATHS = ("src/synth_plot/spec/records.py", "src/synth_plot/spec.py")
+
+
+def _semantics_version(revision: str) -> int | None:
+    """Read the render semantics version from a commit or the index.
+
+    Args:
+        revision: Git revision, or an empty string for the index.
+
+    Returns:
+        The version if defined in either spec layout.
+    """
+    for path in _SPEC_PATHS:
+        source = git("show", f"{revision}:{path}", check=False)
+        match = re.search(r"^SEMANTICS_VERSION\s*=\s*(?:\x220\.)?([0-9]+)\b", source, re.M)
+        if match:
+            return int(match[1])
+    return None
+
+
 def _require_trailers(
-    paths: list[str], before: str, after: str, changes: str
+    paths: list[str], before: str, after: str, changes: str, revision: str | None = None
 ) -> set[str]:
     """Find additional trailers required by the changes.
 
@@ -95,6 +115,7 @@ def _require_trailers(
         before: Contents of the preceding project configuration.
         after: Contents of the new project configuration.
         changes: Unified diff to inspect for relevant edits.
+        revision: Commit under audit. None checks the index.
 
     Returns:
         Names of required change trailers other than contributor credit.
@@ -111,8 +132,11 @@ def _require_trailers(
         re.M,
     ):
         trailers.add("Threshold-Change")
-    if re.search(r"^\+SEMANTICS_VERSION\s*=\s*(?:\x220\.)?[2-9][0-9]*\b", changes, re.M):
-        trailers.add("Semantics-Change")
+    if not set(_SPEC_PATHS).isdisjoint(paths):
+        previous = _semantics_version(f"{revision}^" if revision else "HEAD")
+        current = _semantics_version(revision or "")
+        if current is not None and current > (previous if previous is not None else 1):
+            trailers.add("Semantics-Change")
     return trailers
 
 
@@ -225,7 +249,6 @@ def _diff_context(revision: str | None) -> tuple[list[str], str, str, str]:
                 "--",
                 "pyproject.toml",
                 ".github",
-                "src/synth_plot/spec.py",
                 "src/synth_plot/configs/default/benchmarks.toml",
                 "configs/development/benchmarks.toml",
                 "tools/verify.py",
@@ -245,7 +268,6 @@ def _diff_context(revision: str | None) -> tuple[list[str], str, str, str]:
             "--",
             "pyproject.toml",
             ".github",
-            "src/synth_plot/spec.py",
             "src/synth_plot/configs/default/benchmarks.toml",
             "configs/development/benchmarks.toml",
             "tools/verify.py",
@@ -268,7 +290,7 @@ def check_history(rules: dict[str, Any]) -> None:
             validate(
                 git("show", "-s", "--format=%B", revision),
                 paths,
-                _require_trailers(paths, before, after, changes),
+                _require_trailers(paths, before, after, changes, revision),
                 rules,
             )
         except ValueError as exc:

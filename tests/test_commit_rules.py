@@ -169,3 +169,54 @@ def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
     forbidden.write_text("import matplotlib.pyplot\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"Layer boundary.*observations.py"):
         layering(tmp_path)
+
+
+def test_semantics_trailer_tracks_spec_versions_across_moves(tmp_path: Path) -> None:
+    tool = Path(__file__).resolve().parents[1] / "tools" / "commit_rules.py"
+    args = [
+        sys.executable,
+        str(tool),
+        "--config",
+        str(tool.parents[1] / "pyproject.toml"),
+    ]
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for key, value in (
+        ("user.name", "Example Human"),
+        ("user.email", "human@example.org"),
+    ):
+        subprocess.run(["git", "config", key, value], cwd=tmp_path, check=True)
+    legacy = tmp_path / "src/synth_plot/spec.py"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("SEMANTICS_VERSION = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    message = tmp_path / "message"
+    byline = "Co-authored-by: GPT-6.2 Sol (Orchestrator, Tester) <noreply@openai.com>"
+    message.write_text(
+        f"fix(spec): adjust render semantics\n\n{byline}\n", encoding="utf-8"
+    )
+    subprocess.run(
+        ["git", "commit", "--no-verify", "-qF", str(message)], cwd=tmp_path, check=True
+    )
+    current = legacy.with_name("spec") / "records.py"
+    current.parent.mkdir()
+    legacy.rename(current)
+    subprocess.run(["git", "add", "-A", "src"], cwd=tmp_path, check=True)
+    subprocess.run([*args, "message", str(message)], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "commit", "--no-verify", "-qF", str(message)], cwd=tmp_path, check=True
+    )
+    current.write_text("SEMANTICS_VERSION = 10\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src"], cwd=tmp_path, check=True)
+    result = subprocess.run(
+        [*args, "message", str(message)], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode == 1
+    assert "Semantics-Change" in result.stderr
+    subprocess.run(
+        ["git", "commit", "--no-verify", "-qF", str(message)], cwd=tmp_path, check=True
+    )
+    result = subprocess.run(
+        [*args, "history"], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode == 1
+    assert "Semantics-Change" in result.stderr
