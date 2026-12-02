@@ -64,6 +64,10 @@ paths. Keep the instance array list in `sample/records.py`. Use
 version to the manifest root and carry it in the rebuild key. Verify earlier
 manifests with their original digest rules. Include the evaluation policy
 version in the archive identity when a generator uses a named subset.
+Use `Config.fingerprint()` to bind the effective configuration to new
+manifest roots and compare it with the configuration in a release. Retain
+internal paths for robustness measurements without adding public targets.
+Run the core gate in an environment without optional dependencies.
 
 ## Separate functions by responsibility
 

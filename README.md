@@ -231,9 +231,10 @@ Use `manifest plan` to resolve the quota keys and check group capacity before
 drawing the charts. Use `manifest verify PATH` to check the Merkle root.
 Add `--regenerate` and the original configuration to compare each sample.
 Use `manifest select SOURCE OUTPUT --subset test/id` to write a child manifest.
-New manifests bind the annotation digest version to the Merkle root. Release
-verification checks decoded targets, including geometry retained to build later
-views. Earlier manifests retain their original digest rules.
+New manifests bind the annotation digest version and effective configuration
+to the Merkle root. Release verification checks the stored configuration and
+decoded targets, including geometry retained to build later views. Earlier
+manifests retain their original digest rules.
 
 ### Observation and quality settings
 
