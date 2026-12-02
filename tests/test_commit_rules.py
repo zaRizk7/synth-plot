@@ -244,3 +244,21 @@ def test_extra_gate_stops_when_the_active_environment_lacks_a_dependency() -> No
         with raises(ImportError, match="science requires skimage"):
             verify("science")
     command.assert_not_called()
+
+
+def test_core_gate_rejects_loaded_optional_dependencies() -> None:
+    from runpy import run_path
+    from unittest.mock import Mock, patch
+
+    from pytest import raises
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "verify.py"
+    verify = run_path(str(tool))["verify"]
+    command = Mock()
+    with patch.dict(
+        verify.__globals__,
+        {"find_spec": lambda name: name == "torch" or None, "command": command},
+    ):
+        with raises(ValueError, match="core.*torch"):
+            verify("core")
+    command.assert_not_called()

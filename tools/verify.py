@@ -14,6 +14,7 @@ import sys
 import tomllib
 from importlib import import_module
 from importlib.metadata import packages_distributions
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
@@ -203,7 +204,19 @@ def verify(mode: str) -> None:
 
     Raises:
         ImportError: An optional dependency required by the mode cannot load.
+        ValueError: The core environment contains an optional dependency.
     """
+    if mode == "core":
+        present = [
+            module
+            for modules in _EXTRA_IMPORTS.values()
+            for module in modules
+            if find_spec(module) is not None
+        ]
+        if present:
+            raise ValueError(
+                f"Verification mode core contains {', '.join(present)}. Run uv sync --locked"
+            )
     for extra, modules in _EXTRA_IMPORTS.items():
         if mode in (extra, "all"):
             for module in modules:
