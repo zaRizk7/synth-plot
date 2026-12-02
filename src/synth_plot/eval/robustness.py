@@ -149,7 +149,7 @@ def _measure_sample(
         Measurements keyed by condition.
     """
     profile = source.profile
-    base = source[index]
+    base = source.sample(index, retain_paths=True)
     results = {name: _ConditionStats() for name in conditions}
     initial = score(base)
     visible = sum(np.count_nonzero(item.visible) for item in base.paths_for_targets)

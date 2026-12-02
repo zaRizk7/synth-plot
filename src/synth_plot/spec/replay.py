@@ -20,6 +20,7 @@ def make_sample(
     *,
     profile: Profile | None = None,
     font_assets: FontRegistry | None = None,
+    retain_paths: bool = False,
 ) -> Sample:
     """Build a chart and requested targets from a resolved specification.
 
@@ -28,6 +29,8 @@ def make_sample(
         profile: Controls which targets to compute and return.
         font_assets: Registry that maps custom font names to local TTF or OTF
             files.
+        retain_paths: Keep paths available for downstream measurements even
+            when the selected targets do not need them.
 
     Returns:
         The RGB image and annotations selected by the profile.
@@ -54,6 +57,9 @@ def make_sample(
     )
     profile = profile or Profile()
     requested, dependencies = select_fields(profile, legacy=spec.semantics_version == "0.1")
+    extra_paths = retain_paths and "paths" not in dependencies
+    if extra_paths:
+        dependencies.update(("paths", "ink"))
     rendered = render(
         scene,
         spec,
@@ -67,8 +73,10 @@ def make_sample(
     instances, maps, metadata = derive_targets(
         scene, spec, rendered, profile, requested, dependencies
     )
+    if extra_paths and "instances" in metadata:
+        metadata["instances"] = []
     _describe_sample(spec, scene, identifier, requested, metadata)
-    needs_paths = not requested.isdisjoint(RETAINED_PATH_FIELDS)
+    needs_paths = retain_paths or not requested.isdisjoint(RETAINED_PATH_FIELDS)
     points = "points" in requested
     return Sample(
         rendered.image,

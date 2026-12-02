@@ -350,7 +350,7 @@ def test_sparse_robustness_uses_retained_paths_for_visibility() -> None:
     from synth_plot.eval import robustness_report
 
     space = SplitSpace(sizes=((192, 128),), quality=())
-    for targets in (("points", "distance"), ("distance",)):
+    for targets in (("points", "binary"), ("binary",), ("distance",)):
         source = Generator("review3", space=space, profile=Profile(targets=targets))
         report = robustness_report(
             source,

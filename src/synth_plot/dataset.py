@@ -196,10 +196,23 @@ class Generator(Struct, frozen=True, dict=True):
         Returns:
             A rendered chart with the configured profile.
         """
+        return self.sample(index)
+
+    def sample(self, index: int, *, retain_paths: bool = False) -> Sample:
+        """Render a sample with optional paths for downstream measurements.
+
+        Args:
+            index: Zero-based sample index.
+            retain_paths: Retain paths even if the profile omits them.
+
+        Returns:
+            The rendered sample with the configured public targets.
+        """
         return make_sample(
             self.spec(index),
             profile=self.profile,
             font_assets=self.space.drawing.font_files,
+            retain_paths=retain_paths,
         )
 
 
