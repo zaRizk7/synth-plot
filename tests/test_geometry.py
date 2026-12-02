@@ -474,23 +474,17 @@ def test_nearest_segment_projects_between_samples() -> None:
 
 
 def test_reference_render_and_targets() -> None:
-    from pathlib import Path
+    from golden_reference import FIXTURES, reference, reference_path
 
-    from golden_reference import reference
-
-    expected = decode_json(
-        (Path(__file__).parent / "fixtures" / "render-reference.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    path = reference_path()
+    expected = decode_json((path or FIXTURES / "render-reference.json").read_bytes())
     actual = reference()
     assert actual["versions"][0] == expected["versions"][0]
     assert actual["maps"].keys() == expected["maps"].keys()
-    assert actual["sample_id"] == expected["sample_id"]
-    if (
-        actual["platform"] == expected["platform"]
-        and actual["renderer"] == expected["renderer"]
-    ):
+    if path is not None:
+        assert actual["platform"] == expected["platform"]
+        assert actual["renderer"] == expected["renderer"]
+        assert actual["sample_id"] == expected["sample_id"]
         assert actual["image"] == expected["image"]
         assert actual["maps"] == expected["maps"]
 

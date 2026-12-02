@@ -80,7 +80,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.poe.tasks.golden-update]
-cmd = "python tests/golden_reference.py tests/fixtures/render-reference.json"
+cmd = "python tests/golden_reference.py"
 help = "Update the render and target reference on this platform"
 
 [project.entry-points."commitizen.plugin"]

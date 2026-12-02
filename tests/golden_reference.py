@@ -19,6 +19,21 @@ from synth_plot import Generator, SplitSpace
 from synth_plot.spec import SEMANTICS_VERSION
 from synth_plot.utils.serialization import pretty_json
 
+FIXTURES = Path(__file__).parent / "fixtures"
+REFERENCE_FILES = {
+    ("Darwin", "arm64"): FIXTURES / "render-reference.json",
+    ("Linux", "x86_64"): FIXTURES / "render-reference-linux-x86_64.json",
+}
+
+
+def reference_path() -> Path | None:
+    """Find the checked render reference for this platform.
+
+    Returns:
+        The reference path, or None for a platform without a fixture.
+    """
+    return REFERENCE_FILES.get((platform.system(), platform.machine()))
+
 
 class RenderReference(TypedDict):
     """Platform identifiers and hashes for the fixed renderer fixture.
@@ -68,4 +83,9 @@ def reference() -> RenderReference:
 
 
 if __name__ == "__main__":
-    Path(sys.argv[1]).write_bytes(pretty_json(reference()) + b"\n")
+    output = Path(sys.argv[1]) if len(sys.argv) > 1 else reference_path()
+    if output is None:
+        raise SystemExit(
+            "This platform has no tracked render reference. Supply an output path."
+        )
+    output.write_bytes(pretty_json(reference()) + b"\n")
