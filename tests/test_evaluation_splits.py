@@ -331,3 +331,12 @@ def test_reservation_retries_ineligible_conditional_choices() -> None:
     spec = Generator("review", "test", space, subset="id").spec(0)
     assert spec.appearance.style == "seaborn"
     assert all(curve.expression.name == "linear" for curve in spec.content.curves)
+
+
+def test_reservation_retries_after_scene_exhaustion() -> None:
+    from synth_plot import Generator, SplitSpace
+
+    source = Generator(
+        "review", "test", SplitSpace(attempts=2, instances=(1, 1)), subset="id"
+    )
+    assert source.spec(8).subset == "test/id"

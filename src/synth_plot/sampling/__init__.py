@@ -249,7 +249,7 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
                 scene.draw_trace = tuple(sorted(selectors.items()))
             return scene
         rejected["required rule"] += 1
-    raise ValueError(
+    raise SampleRejection(
         f"Could not sample {key.split}[{key.index}] in {space.attempts} attempts: {dict(rejected)}"
     )
 

@@ -19,7 +19,7 @@ from .config.settings import SplitSpace, space_settings
 from .config.types import CommonSpace, FontRegistry, TargetProfile
 from .sample.records import Profile, Sample
 from .sample.types import RootSeed, SplitName, SubsetName
-from .sampling import Scene, sample_scene
+from .sampling import SampleRejection, Scene, sample_scene
 from .sampling.keys import SampleKey
 from .sampling.rules import ReservationSelectionError, validate_rules
 from .spec.records import ARCHIVE_SCHEMA, SampleSpec
@@ -118,21 +118,21 @@ class Generator(Struct, frozen=True, dict=True):
         from .split.quotas import reservation_matches
 
         space = self._space(index)
-        selection_error = None
+        rejection = None
         for attempt in range(space.attempts):
             key = SampleKey(self.seed, self.split, index, subset.name, attempt)
             try:
                 scene = sample_scene(key, space)
-            except ReservationSelectionError as error:
-                selection_error = error
+            except (ReservationSelectionError, SampleRejection) as error:
+                rejection = error
                 continue
             spec = resolve(key, space, scene=scene)
             if reservation_matches(spec, subset):
                 return scene, spec
-        detail = f": {selection_error}" if selection_error is not None else ""
+        detail = f": {rejection}" if rejection is not None else ""
         raise ValueError(
             f"Could not satisfy reservation {subset.name}[{index}] in {space.attempts} attempts{detail}"
-        ) from selection_error
+        ) from rejection
 
     def scene(self, index: int) -> Scene:
         """Return the resolved scene without drawing it.
