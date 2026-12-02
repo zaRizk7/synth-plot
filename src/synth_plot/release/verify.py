@@ -11,7 +11,7 @@ from ..config.loader import load_config
 from ..split.manifest import ManifestSample, verify_manifest
 from ..storage.shards.reader import ShardArchive
 from ..utils.digest import file_sha256
-from .records import ReleaseKey, _config_hash
+from .records import ReleaseKey
 
 
 def _checksums(text: str) -> dict[str, str]:
@@ -89,8 +89,14 @@ def verify_release(root: Path) -> ReleaseKey:
         or manifest.annotation_version != key.annotation_version
     ):
         raise ValueError("Release manifest does not match its rebuild key")
-    if _config_hash(load_config(root / "config.json")) != key.config_hash:
+    config = load_config(root / "config.json")
+    if config.seed != key.root_seed or config.fingerprint() != key.config_hash:
         raise ValueError("Release configuration does not match its rebuild key")
+    config_hash = manifest.release_config_hash
+    if (config_hash is not None) != key.config_bound or (
+        config_hash is not None and config_hash != key.config_hash
+    ):
+        raise ValueError("Release configuration does not match its frozen manifest")
     evaluation: dict[str, list[ManifestSample]] = defaultdict(list)
     for row in manifest.samples:
         if row.split != "train":

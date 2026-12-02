@@ -20,3 +20,6 @@ type _ManifestRoot = Annotated[
     str,
     describe_field("Merkle root of the release manifest."),
 ]
+type _ConfigBound = Annotated[
+    bool, describe_field("Whether the manifest root binds its configuration.")
+]

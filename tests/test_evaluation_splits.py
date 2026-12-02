@@ -235,7 +235,7 @@ def test_preflight_and_regeneration_check_selected_records(tmp_path: Path) -> No
     other = load_config(
         settings=("space.sizes=[[192,128]]", "profile.targets=['points']")
     )
-    with pytest.raises(ValueError, match="Manifest sample does not match"):
+    with pytest.raises(ValueError, match="Manifest configuration does not match"):
         verify_manifest(path, config=other)
 
 

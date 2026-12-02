@@ -8,6 +8,8 @@ from msgspec import Struct, field, to_builtins
 
 from ..sample.records import Profile
 from ..sample.types import RootSeed
+from ..utils.digest import byte_sha256
+from ..utils.serialization import deterministic_msgpack
 from .settings import SplitSpace, space_settings
 from .types import CommonSpace, Table, TargetProfile, _Quotas, _Splits
 
@@ -63,6 +65,16 @@ class Config(Struct, frozen=True):
         values["space"] = common
         values["splits"] = splits
         return values
+
+    def fingerprint(self) -> str:
+        """Hash the effective configuration without local font paths.
+
+        Returns:
+            The hexadecimal SHA-256 digest of the effective settings.
+        """
+        return byte_sha256(
+            deterministic_msgpack(self.document(include_font_paths=False))
+        )
 
     def space_for(self, split: str) -> SplitSpace:
         """Return the generation settings for one split.

@@ -58,6 +58,10 @@ type _RootSeed = Annotated[
     str,
     describe_field("Root seed used to resolve samples in the manifest."),
 ]
+type _ReleaseConfigHash = Annotated[
+    str | None,
+    describe_field("Digest of the effective release configuration, if bound."),
+]
 type _Selectors = Annotated[
     tuple[str, ...],
     describe_field("Evaluation selectors used to build the manifest."),

@@ -17,7 +17,7 @@ from ..split.quotas import check_capacity, subset_selection
 from ..storage.shards.writer import write_shards
 from ..utils.digest import file_sha256
 from ..utils.serialization import write_json
-from .records import DATASET_VERSION, ReleaseKey, _config_hash
+from .records import DATASET_VERSION, ReleaseKey
 from .verify import verify_release
 
 
@@ -68,10 +68,11 @@ def prepare_release(
         key = ReleaseKey(
             DATASET_VERSION,
             version("synth-plot"),
-            _config_hash(config),
+            config.fingerprint(),
             config.seed,
             manifest.merkle_root,
             manifest.annotation_version,
+            config_bound=True,
         )
         write_json(root / "rebuild-key.json", key)
         write_json(root / "config.json", config.document())
@@ -147,6 +148,11 @@ def rebuild(
     if expected is not None and (
         expected.merkle_root != key.manifest_root
         or expected.annotation_version != key.annotation_version
+        or (expected.release_config_hash is not None) != key.config_bound
+        or (
+            expected.release_config_hash is not None
+            and expected.release_config_hash != key.config_hash
+        )
     ):
         raise ValueError("Reference manifest does not match the rebuild key")
     result = build_manifest(
@@ -156,10 +162,12 @@ def rebuild(
         limit=limit,
         workers=workers,
         annotation_version=key.annotation_version,
+        bind_config=key.config_bound,
     )
-    canonical = key.package_version == version(
-        "synth-plot"
-    ) and key.config_hash == _config_hash(config)
+    canonical = (
+        key.package_version == version("synth-plot")
+        and key.config_hash == config.fingerprint()
+    )
     if expected is None:
         canonical = canonical and result.merkle_root == key.manifest_root
     else:

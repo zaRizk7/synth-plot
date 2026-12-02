@@ -254,7 +254,7 @@ def test_rebuild_accepts_an_earlier_annotation_digest(
 
     from synth_plot.config import load_config
     from synth_plot.release import rebuild
-    from synth_plot.release.records import DATASET_VERSION, ReleaseKey, _config_hash
+    from synth_plot.release.records import DATASET_VERSION, ReleaseKey
     from synth_plot.split import build_manifest
 
     config = load_config(
@@ -263,12 +263,17 @@ def test_rebuild_accepts_an_earlier_annotation_digest(
     selectors = ("test/id",)
     reference = tmp_path / "reference.json"
     manifest = build_manifest(
-        config, reference, selectors=selectors, limit=1, annotation_version=1
+        config,
+        reference,
+        selectors=selectors,
+        limit=1,
+        annotation_version=1,
+        bind_config=False,
     )
     key = ReleaseKey(
         DATASET_VERSION,
         version("synth-plot"),
-        _config_hash(config),
+        config.fingerprint(),
         config.seed,
         manifest.merkle_root,
     )
@@ -284,3 +289,35 @@ def test_rebuild_accepts_an_earlier_annotation_digest(
         selectors=selectors,
         limit=1,
     )
+
+
+@pytest.mark.parametrize(
+    "override", ('profile.targets=["binary"]', 'seed="replacement"')
+)
+def test_release_configuration_must_match_frozen_manifest(
+    tmp_path: Path, override: str
+) -> None:
+    from msgspec.json import encode as encode_json
+
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+    from synth_plot.utils.digest import file_sha256
+
+    settings = ("space.sizes=[[192,128]]", 'profile.targets=["points"]')
+    config = load_config(settings=settings)
+    replacement = load_config(settings=(*settings, override))
+    lock = tmp_path / "source.lock"
+    lock.touch()
+    output = tmp_path / "candidate"
+    key = prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    (output / "config.json").write_bytes(encode_json(replacement.document()))
+    (output / "rebuild-key.json").write_bytes(
+        encode_json(replace(key, config_hash=replacement.fingerprint()))
+    )
+    checksums = output / "SHA256SUMS"
+    paths = [line.split("  ", 1)[1] for line in checksums.read_text().splitlines()]
+    checksums.write_text(
+        "".join(f"{file_sha256(output / path)}  {path}\n" for path in paths)
+    )
+    with pytest.raises(ValueError, match="configuration"):
+        verify_release(output)

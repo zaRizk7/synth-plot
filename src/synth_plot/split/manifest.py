@@ -72,12 +72,14 @@ class Manifest(Struct, frozen=True, forbid_unknown_fields=True):
     parent_hash: field_types._ParentHash = None
     evaluation_version: field_types.EvaluationVersion = 1
     annotation_version: AnnotationDigestVersion = 1
+    release_config_hash: field_types._ReleaseConfigHash = None
 
 
 def _merkle(
     records: Sequence[ManifestSample],
     evaluation_version: int,
     annotation_version: int = 1,
+    config_identity: tuple[str, str] | None = None,
 ) -> str:
     """Return the Merkle root of the ordered sample rows.
 
@@ -85,6 +87,7 @@ def _merkle(
         records: Ordered records used to compute the manifest root.
         evaluation_version: Reservation policy to bind to the sample rows.
         annotation_version: Digest contract for the sample annotations.
+        config_identity: Root seed and effective configuration digest, when bound.
 
     Returns:
         The Merkle root of the ordered sample rows.
@@ -100,6 +103,18 @@ def _merkle(
             for index in range(0, len(leaves), 2)
         ]
     root = leaves[0].hex() if leaves else hashlib.sha256(b"").hexdigest()
+    if config_identity is not None:
+        return byte_sha256(
+            deterministic_msgpack(
+                [
+                    "synth-plot-configured-manifest",
+                    evaluation_version,
+                    annotation_version,
+                    config_identity,
+                    root,
+                ]
+            )
+        )
     if annotation_version != 1:
         return byte_sha256(
             deterministic_msgpack(
@@ -180,6 +195,7 @@ def build_manifest(
     limit: int | None = None,
     workers: int = 1,
     annotation_version: int = ANNOTATION_DIGEST_VERSION,
+    bind_config: bool = True,
 ) -> Manifest:
     """Render, fingerprint, and write a new manifest for selected prefixes.
 
@@ -192,6 +208,8 @@ def build_manifest(
             items.
         workers: Number of worker processes. Use one for serial execution.
         annotation_version: Digest contract to use for the sample annotations.
+        bind_config: Include the effective configuration in the root. Earlier
+            release keys can request their original roots.
 
     Returns:
         The manifest written to the requested path.
@@ -208,13 +226,16 @@ def build_manifest(
     )
     record = partial(_record_sample, annotation_version=annotation_version)
     records = tuple(ordered_spawn(record, jobs, workers))
+    config_hash = config.fingerprint() if bind_config else None
+    identity = (config.seed, config_hash) if config_hash is not None else None
     result = Manifest(
         config.seed,
         tuple(selectors),
         records,
-        _merkle(records, definition().version, annotation_version),
+        _merkle(records, definition().version, annotation_version, identity),
         evaluation_version=definition().version,
         annotation_version=annotation_version,
+        release_config_hash=config_hash,
     )
     return _write_manifest(output, result)
 
@@ -256,8 +277,15 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         raise ValueError("Unsupported evaluation policy version")
     if result.annotation_version not in (1, ANNOTATION_DIGEST_VERSION):
         raise ValueError("Unsupported annotation digest version")
+    config_hash = result.release_config_hash
+    identity = (result.root_seed, config_hash) if config_hash is not None else None
     if (
-        _merkle(result.samples, result.evaluation_version, result.annotation_version)
+        _merkle(
+            result.samples,
+            result.evaluation_version,
+            result.annotation_version,
+            identity,
+        )
         != result.merkle_root
     ):
         raise ValueError("Manifest digest does not match its sample records")
@@ -276,6 +304,10 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         if config.seed != result.root_seed:
             raise ValueError(
                 "Manifest root seed does not match the verification config"
+            )
+        if config_hash is not None and config.fingerprint() != config_hash:
+            raise ValueError(
+                "Manifest configuration does not match the verification config"
             )
         sources = {
             item.name: config.generator(split=item.split, subset=item.name)
@@ -310,13 +342,18 @@ def select_manifest(source: Path, output: Path, selectors: Sequence[str]) -> Man
     parent = verify_manifest(source)
     selected = {item.name for item in subset_selection(selectors)}
     records = tuple(item for item in parent.samples if item.subset in selected)
+    config_hash = parent.release_config_hash
+    identity = (parent.root_seed, config_hash) if config_hash is not None else None
     result = Manifest(
         parent.root_seed,
         tuple(selectors),
         records,
-        _merkle(records, parent.evaluation_version, parent.annotation_version),
+        _merkle(
+            records, parent.evaluation_version, parent.annotation_version, identity
+        ),
         parent.merkle_root,
         parent.evaluation_version,
         parent.annotation_version,
+        config_hash,
     )
     return _write_manifest(output, result)
