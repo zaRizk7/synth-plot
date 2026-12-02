@@ -833,3 +833,43 @@ def test_logit_axis_near_domain_boundary(domain: str, tmp_path: Path) -> None:
         )
         == 0
     )
+
+
+@pytest.mark.parametrize(
+    "domain", ("[1e-16,1e-15]", "[0.9999999999999998,0.9999999999999999]")
+)
+def test_logit_axis_preserves_observations_in_narrow_domains(
+    domain: str, tmp_path: Path
+) -> None:
+    from synth_plot import Dataset, write_dataset
+    from synth_plot.config import load_config
+    from synth_plot.shards import write_shards
+
+    source = load_config(
+        settings=(
+            'space.x_scales=[{kind="logit"}]',
+            f"space.observation_domain={domain}",
+            "space.sizes=[[192,128]]",
+            "space.quality=[]",
+            "space.clip_rate=0",
+            "space.errorbar_rate=1",
+            "space.band_rate=0",
+            'profile.targets=["points","anatomy"]',
+        )
+    ).generator(seed="review")
+    sample = source[0]
+    assert sample.coordinates.precise_logit
+    for series in sample.instances:
+        assert np.isfinite(series.path_data).all()
+        assert np.isfinite(series.path_image).all()
+        image = series.observations_image
+        np.testing.assert_allclose(
+            sample.to_image(sample.to_data(image)), image, atol=1e-6
+        )
+    for name, writer in (("zip", write_dataset), ("tar", write_shards)):
+        output = tmp_path / name
+        writer(source, output, 1)
+        restored = Dataset.offline(output)[0]
+        assert restored.coordinates == sample.coordinates
+        for expected, actual in zip(sample.instances, restored.instances, strict=True):
+            np.testing.assert_array_equal(actual.path_data, expected.path_data)

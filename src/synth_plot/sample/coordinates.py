@@ -18,6 +18,7 @@ from .types import (
     SymLogThreshold,
     _Offset,
     _PlotBounds,
+    _PreciseLogit,
     _Scale,
 )
 
@@ -184,11 +185,12 @@ class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
             return self._custom(values, False)
         return values
 
-    def inverse(self, values: Points) -> Points:
+    def inverse(self, values: Points, *, precise_logit: bool = True) -> Points:
         """Return data values for the supplied axis coordinates.
 
         Args:
             values: Values to process in their input order.
+            precise_logit: Use the stable inverse for logit coordinates.
 
         Returns:
             Data values for the supplied axis coordinates.
@@ -196,15 +198,20 @@ class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
         if self.kind == "power":
             return np.sign(values) * np.abs(values) ** (1 / self.power)
         if self.kind == "logit":
-            # Preserve existing values unless rounding leaves the open domain.
+            # Earlier specs used tanh except where it rounded to an endpoint.
             restored = (1 + np.tanh(values / 2)) / 2
-            rounded = np.isfinite(values) & ((restored == 0) | (restored == 1))
-            if np.any(rounded):
+            finite = np.isfinite(values)
+            stable_mask = (
+                finite
+                if precise_logit
+                else finite & ((restored == 0) | (restored == 1))
+            )
+            if np.any(stable_mask):
                 stable = np.exp(-np.logaddexp(0, -values))
                 interior = np.clip(
                     stable, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)
                 )
-                return np.where(rounded, interior, restored)
+                return np.where(stable_mask, interior, restored)
             return restored
         if self.kind == "log":
             return 10.0**values
@@ -236,6 +243,7 @@ class Coordinates(Struct, frozen=True):
     scale: _Scale
     offset: _Offset
     plot_bounds: _PlotBounds = None
+    precise_logit: _PreciseLogit = False
 
     def settings(self) -> dict[str, Any]:
         """Return the full coordinate record used in stored annotations.
@@ -246,6 +254,8 @@ class Coordinates(Struct, frozen=True):
         fields: dict[str, Any] = to_builtins(self)
         fields["x"] = self.x.settings()
         fields["y"] = self.y.settings()
+        if not self.precise_logit:
+            del fields["precise_logit"]
         return fields
 
     def to_plot_area(self, data: Points) -> Points:
@@ -318,5 +328,8 @@ class Coordinates(Struct, frozen=True):
         """
         scaled = (image - self.offset) / self.scale
         return np.column_stack(
-            (self.x.inverse(scaled[:, 0]), self.y.inverse(scaled[:, 1]))
+            (
+                self.x.inverse(scaled[:, 0], precise_logit=self.precise_logit),
+                self.y.inverse(scaled[:, 1], precise_logit=self.precise_logit),
+            )
         )

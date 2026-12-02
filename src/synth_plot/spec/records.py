@@ -26,7 +26,9 @@ from . import types as field_types
 
 BASE_SCHEMA_VERSION: Literal["0.6"] = "0.6"
 SPEC_SCHEMA_VERSION: Literal["0.7"] = "0.7"
-SEMANTICS_VERSION = "0.4"
+SEMANTICS_VERSION = "0.5"
+BASE_SEMANTICS_VERSION = "0.4"
+PRECISE_LOGIT_SEMANTICS = "0.5"
 ARCHIVE_SCHEMA = 1
 _SUPPORTED_VERSIONS = {
     "0.1": ("0.1",),
@@ -34,8 +36,8 @@ _SUPPORTED_VERSIONS = {
     "0.3": ("0.3",),
     "0.4": ("0.3",),
     "0.5": ("0.3",),
-    BASE_SCHEMA_VERSION: ("0.3", SEMANTICS_VERSION),
-    SPEC_SCHEMA_VERSION: ("0.3", SEMANTICS_VERSION),
+    BASE_SCHEMA_VERSION: ("0.3", BASE_SEMANTICS_VERSION, SEMANTICS_VERSION),
+    SPEC_SCHEMA_VERSION: ("0.3", BASE_SEMANTICS_VERSION, SEMANTICS_VERSION),
 }
 
 
@@ -212,7 +214,7 @@ class SampleSpec(Struct, frozen=True, forbid_unknown_fields=True):
     sample_step: SampleStep
     chart_type: field_types._ChartType = "line"
     schema_version: field_types._SchemaVersion = BASE_SCHEMA_VERSION
-    semantics_version: field_types._SemanticsVersion = SEMANTICS_VERSION
+    semantics_version: field_types._SemanticsVersion = BASE_SEMANTICS_VERSION
     font_asset: field_types._FontAsset[FontAsset] = None
 
     def document(self) -> dict[str, object]:

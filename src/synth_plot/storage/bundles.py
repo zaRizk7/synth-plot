@@ -169,6 +169,7 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
         tuple(params["scale"]),
         tuple(params["offset"]),
         tuple(params["plot_bounds"]) if params.get("plot_bounds") else None,
+        params.get("precise_logit", False),
     )
     hidden = info.get("target_paths_only", False)
     return Sample(

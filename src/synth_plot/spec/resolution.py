@@ -14,6 +14,8 @@ from ..sampling.keys import SampleKey
 from ..utils.digest import identity_digest
 from .records import (
     BASE_SCHEMA_VERSION,
+    BASE_SEMANTICS_VERSION,
+    PRECISE_LOGIT_SEMANTICS,
     SPEC_SCHEMA_VERSION,
     THEMES,
     Appearance,
@@ -275,6 +277,9 @@ def resolve(
         effects,
         space.sample_step,
         schema_version=SPEC_SCHEMA_VERSION if font_asset else BASE_SCHEMA_VERSION,
+        semantics_version=PRECISE_LOGIT_SEMANTICS
+        if "logit" in (content.x_scale.kind, content.y_scale.kind)
+        else BASE_SEMANTICS_VERSION,
         font_asset=font_asset,
     )
 

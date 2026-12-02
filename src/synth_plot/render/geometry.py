@@ -54,7 +54,12 @@ def native_points(data: Points, transform: Transform, height: int) -> Points:
 
 
 def coordinates_from_axes(
-    x_scale: AxisScale, y_scale: AxisScale, ax: Axes, height: int
+    x_scale: AxisScale,
+    y_scale: AxisScale,
+    ax: Axes,
+    height: int,
+    *,
+    precise_logit: bool,
 ) -> Coordinates:
     """Compute the coordinate mapping from the drawn axes.
 
@@ -63,6 +68,7 @@ def coordinates_from_axes(
         y_scale: Transform for the data y axis.
         ax: Matplotlib axes for the chart panel.
         height: Image height in pixels.
+        precise_logit: Use the stable inverse for logit coordinates.
 
     Returns:
         The scale and offset mapping into top-left image coordinates.
@@ -79,6 +85,7 @@ def coordinates_from_axes(
             float(ax.bbox.x1),
             float(height - ax.bbox.y1),
         ),
+        precise_logit,
     )
 
 

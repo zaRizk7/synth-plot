@@ -101,6 +101,9 @@ type _PlotBounds = Annotated[
         "Plot edges in left, bottom, right, top order. None if unavailable."
     ),
 ]
+type _PreciseLogit = Annotated[
+    bool, describe_field("Use the stable inverse for logit coordinate transforms.")
+]
 type _Points = Annotated[bool, describe_field("Include continuous point clouds.")]
 type _Anatomy = Annotated[
     bool,
