@@ -67,6 +67,10 @@ venv = ".venv"
 [tool.coverage.run]
 source = ["synth_plot"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
 
