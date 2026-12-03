@@ -1,8 +1,10 @@
+# Evaluation policy. Changing the salt or buckets changes split assignment.
 version = 3
 salt = "synth-plot-v1-evaluation"
 buckets = 100
 complexity_levels = {validation = 4, test = 5}
 
+# Sample counts per subset. Axis quotas apply to each named axis.
 [quotas]
 "train/id" = 14000
 "validation/id" = 800

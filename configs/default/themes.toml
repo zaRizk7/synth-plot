@@ -1,4 +1,4 @@
-# Style presets used by the renderer.
+# Each table names a style you can select with space.styles.
 [matplotlib]
 background = "white"
 panel = "white"

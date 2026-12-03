@@ -1,35 +1,27 @@
-# Synth-plot generation settings. Edit this file in your workspace.
-# Validate with: synth-plot config validate --config starter.toml
-# Generate with: synth-plot generate data --seed trial --count 1 --config starter.toml
-# Replace starter.toml with the path to this file.
-# Remove any entry to use the packaged default. Tables merge. Arrays replace.
-# Separate named splits inherit [space]. For example:
-# [splits.validation]
-# styles = ["bokeh"]
-# Add one split table for each split you want to use with this file.
-# See the Configuration section of the README for draw rules, holdouts, and quotas.
+# Validate with: synth-plot config validate --config PATH
+# Pass the same --config PATH to generate.
+# Omitted keys use packaged defaults. Tables merge. Arrays replace.
+# Put split overrides under [splits.<name>] and keep shared settings in [space].
 
-# String seed for the same sample at each index.
 seed = "synth-plot"
 
-# Counts and depth use inclusive integer bounds. Sizes use [width, height] in pixels.
-# Depth 0 draws one family. Higher depths add operators. Use depth from 0 to 8.
 [space]
+# Counts and depth use inclusive bounds. Depth 0 uses one expression family.
 instances = [1, 4]
 observations = [24, 95]
 depth = [0, 2]
+# Sizes are [width, height] in pixels.
 sizes = [[384, 256], [320, 320], [512, 288]]
 styles = ["matplotlib", "seaborn", "ggplot2", "base-r", "matlab", "plotly", "altair", "bokeh", "dark"]
 families = ["linear", "quadratic", "exponential", "sigmoid", "spectral", "step", "peak", "stochastic", "chaotic"]
 operators = ["sum", "product", "compose"]
 sampling = ["regular", "irregular", "clustered", "adaptive"]
-# Choose axis scale tables. Custom knots must increase in both axes.
 x_scales = [{kind = "linear"}, {kind = "log"}, {kind = "exponential"}]
 y_scales = [{kind = "linear"}, {kind = "symlog"}, {kind = "log"}]
-# Maximum draws to find a sample that meets its constraints.
+# Retry limit for a sample that must meet constraints.
 attempts = 512
 
-# Feature probabilities for each sampled chart or curve.
+# Rates from 0 to 1. Clipping and occlusion apply to the chart.
 missing_rate = 0.04
 overlap_rate = 0.10
 occlusion_rate = 0.18
@@ -37,13 +29,11 @@ errorbar_rate = 0.16
 band_rate = 0.20
 clip_rate = 0.12
 
-# Effects use pixels, RGB channel levels, and JPEG quality respectively.
-blur = [0.0, 0.35]
-noise = [0.0, 1.8]
-jpeg_quality = [70, 98]
+blur = [0.0, 0.35]       # Blur radius in pixels.
+noise = [0.0, 1.8]       # Noise in RGB channel levels.
+jpeg_quality = [70, 98]  # Higher values preserve more detail.
 antialias = [true, true, false]
-# Spacing between target points in pixels.
-sample_step = 0.85
+sample_step = 0.85       # Maximum spacing between target path points in pixels.
 reverse_x = false
 reverse_y = false
 node_budget = 511
@@ -51,9 +41,9 @@ node_budget = 511
 scene_case = "random"
 # Use standard, sparkline, or vertical_time.
 presentation = "standard"
-# Increasing x limits in data units. Log scales require positive limits.
+# X limits in data units. Use positive limits for a log scale.
 observation_domain = [0.1, 1.0]
-# Weighted resolution, dpi, and effect tiers. Use [] to disable them.
+# Use [] to disable tier sampling and use the base settings above.
 quality = [
     {name = "low", weight = 30, long_side = [224, 480], dpi = [50, 80], jpeg = [20, 60], blur = [0.12, 0.7], noise = [0.8, 2.5]},
     {name = "medium", weight = 50, long_side = [480, 1024], dpi = [72, 120], jpeg = [70, 93], blur = [0.0, 0.24], noise = [0.0, 1.3]},
@@ -61,22 +51,19 @@ quality = [
 ]
 aspect_ratios = [[1, 1], [4, 3], [3, 2], [16, 9], [2, 1], [3, 4]]
 
-# Curve transforms use data units before scale-specific safety adjustments.
 [space.distributions]
-amplitude = [0.35, 1.35]       # Uniform multiplier. Use positive values.
-offset = [0.0, 0.42]          # Normal mean and nonnegative standard deviation.
-uncertainty = [0.015, 0.09]    # Uniform error size. Use nonnegative values.
-gap_start = [0.24, 0.65]       # Start in normalized x units, strictly inside (0, 1).
-gap_length = [0.04, 0.15]      # Positive length in normalized x units. Keep gaps inside (0, 1).
-jitter = [-0.45, 0.45]        # Fraction of regular spacing. Use bounds within [-0.5, 0.5].
-cluster_centers = [0.1, 0.9]   # Uniform center positions in normalized x units.
-cluster_count = 3             # Positive integer.
-cluster_std = 0.06            # Nonnegative spread in normalized x units.
-adaptive_baseline = 0.08      # Positive baseline weight for adaptive spacing.
+amplitude = [0.35, 1.35]    # Positive amplitude multiplier.
+offset = [0.0, 0.42]       # [Mean, standard deviation] in y units.
+uncertainty = [0.015, 0.09] # Error size in y units.
+gap_start = [0.24, 0.65]    # Gap start in normalized x units.
+gap_length = [0.04, 0.15]   # Gap length. Keep start + length below 1.
+jitter = [-0.45, 0.45]     # Fraction of regular spacing. Keep within [-0.5, 0.5].
+cluster_centers = [0.1, 0.9] # Center bounds in normalized x units.
+cluster_count = 3
+cluster_std = 0.06          # Spread in normalized x units.
+adaptive_baseline = 0.08
 
-# Each parameter has [lower, upper] bounds for a uniform draw.
-# Equal bounds fix a value. Positions use normalized x units. Phases use radians.
-# Keep all bounds finite. See the README for restrictions on specific families.
+# Use equal bounds to fix a parameter. Positions use normalized x. Phases use radians.
 [space.distributions.parameters.linear]
 slope_factor = [0.5, 1.6]
 
@@ -130,28 +117,26 @@ pole = [1.05, 1.5]
 rate = [0.5, 3.5]
 midpoint = [0.2, 0.8]
 
-# Set measurement noise in y data units. Use rates from zero to one.
-# Shared grids give all curves the same x coordinates.
 [space.observation]
-shared_grid = false
-noise_std = 0.0
+shared_grid = false  # Reuse the same x grid for all curves.
+noise_std = 0.0      # Measurement noise in y units.
 heteroscedasticity = 0.0
 dropout_bias = 0.0
 outlier_rate = 0.0
 outlier_scale = 0.0
 uncertainty_asymmetry = 1.0
 
-# Lengths for text, strokes, markers, and caps use points.
-# Margins, edges, clipping, and annotation positions use fractions.
-# An empty font name uses the style preset. An empty palette uses its colors.
+# Lengths use points. Positions and margins use fractions.
 [space.drawing]
 dpi = 100.0
 left_margin = [0.13, 0.20]
 bottom_margin = [0.15, 0.22]
 right_edge = 0.95
 top_edge = 0.85
+# Empty font names and palettes use the selected style.
 fonts = ["", "", "DejaVu Serif", "DejaVu Sans Mono"]
 font_size = [7.0, 10.0]
+# Each row gives [title, x label, x unit, y label, y unit].
 labels = [
     ["Response profile", "Position", "m", "Displacement", "mm"],
     ["Signal over time", "Time", "s", "Voltage", "V"],
@@ -160,6 +145,7 @@ labels = [
 grid_rate = 0.85
 grid_width = 0.65
 palette = []
+# Repeat a value to make it more likely.
 line_styles = ["-", "-", "-", "--", "-.", ":"]
 markers = ["None", "None", "None", ".", "o", "s", "^", "x"]
 marker_size = [2.0, 4.0]
@@ -185,8 +171,7 @@ annotation_rate = 0.33
 annotation_position = [0.42, 0.72]
 annotation_text = "Reference"
 
-# The flags select which targets to produce.
-# Affinity steps are [dx, dy] offsets in pixels. Landmark sigma is in pixels.
+# Set target flags to false to omit groups you do not need.
 [profile]
 points = true
 anatomy = true
@@ -194,12 +179,10 @@ mathematics = true
 masks = true
 fields = true
 landmarks = true
-# Maximum distance from a path, in pixels, for geometric fields.
-field_radius = 6.0
-affinity_steps = [[1, 0], [0, 1]]
-landmark_sigma = 1.5
+field_radius = 6.0               # Distance limit from each path in pixels.
+affinity_steps = [[1, 0], [0, 1]] # [dx, dy] offsets in pixels.
+landmark_sigma = 1.5             # Landmark spread in pixels.
 
-# To register a font, add a table like this and add "My Font" to space.drawing.fonts.
-# Paths are relative to this file. Use a TTF or OTF file.
+# Add "My Font" to fonts above. Resolve font paths from this config file.
 # [space.drawing.font_files]
 # "My Font" = "fonts/my-font.ttf"

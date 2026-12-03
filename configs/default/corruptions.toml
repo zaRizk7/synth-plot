@@ -1,5 +1,6 @@
 version = 1
 
+# Levels run from mild to severe. Blur uses pixels. Noise uses RGB levels.
 [family.blur]
 split = "train"
 levels = [0.5, 1.0, 1.7, 2.7, 4.0]
@@ -28,12 +29,14 @@ levels = [0.10, 0.20, 0.32, 0.46, 0.60]
 split = "test"
 levels = [0.90, 0.75, 0.60, 0.45, 0.30]
 
+# Apply each listed effect in order.
 [scenarios]
 screen_photo = ["brightness", "blur", "noise"]
 scan = ["shift", "noise"]
 photocopy = ["brightness", "blur", "jpeg"]
 thumbnail = ["thumbnail", "jpeg"]
 
+# Mark a pair weak below either similarity or retained visibility threshold.
 [report]
 bootstrap_draws = 256
 image_floor = 0.2
