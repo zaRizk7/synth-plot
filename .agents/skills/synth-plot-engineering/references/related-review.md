@@ -42,9 +42,15 @@ group ID as a TOML table name. List exact repository-relative paths under
 `files`. Use a directory ending in `/` under `prefixes` to cover that
 directory's Python files. Use `symbols` for stable definitions in the
 form `source.py:Class.method`. Each declaration includes its containing
-page. A file can belong to several groups.
+page. A file can belong to several groups. Use `fallback = true` on one group to
+catch tracked files that have no specific pointer. Review new or changed
+fallback members for missing tests, documents, and skill links. Move them
+to a specific group when they support a named contract. Unmapped Python
+files still need an explicit owner. Never add private or generated local
+outputs to Git for review.
 
 The checker parses named Python definitions and shows changes to direct
 internal imports. Add explicit pointers for runtime dependencies, CLI and
 archive contracts, documents, skills, and tests. An import notice is a
-prompt to investigate the dependency.
+prompt to investigate the dependency. Follow runtime registries and archive
+headers by hand. Static imports alone cannot identify these dependencies.

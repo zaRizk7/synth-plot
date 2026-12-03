@@ -59,3 +59,12 @@ files = [
     "tools/normalize_notebooks.py",
 ]
 ```
+
+Review unassigned tracked artifacts through the repository fallback. Use
+this group to check new documents, fixtures, assets, and configuration
+files until they have a specific owner.
+
+```related-files
+[repository]
+fallback = true
+```

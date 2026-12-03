@@ -133,6 +133,21 @@ files = [
     "tests/test_geometry.py",
 ]
 
+[repository]
+files = [
+    ".agents/skills/synth-plot-engineering/references/modules/tooling.md",
+    ".agents/verification/LICENSE-pstack",
+    ".agents/verification/upstream.md",
+    ".gitignore",
+    ".python-version",
+    "AGENTS.md",
+    "LICENSE",
+    "assets/fonts/LICENSE_DEJAVU",
+    "assets/fonts/fontlist-v3.11.0.json",
+    "py.typed",
+    "uv.lock",
+]
+
 [sample]
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/sample.md",

@@ -308,3 +308,38 @@ def test_amend_retains_reviews_from_the_parent_diff(repo: Path) -> None:
     )
     run(repo, "git", "commit", "--amend", "-qF", "message")
     run(repo, sys.executable, str(TOOLS / "commit_rules.py"), "history")
+
+
+def test_fallback_group_reviews_unmapped_artifact_lifecycle(repo: Path) -> None:
+    page = f"{MODULES}/repository.md"
+    write(
+        repo,
+        page,
+        "# Repository\n\n```related-files\n[repository]\nfallback = true\n```\n",
+    )
+    staged(repo, page)
+    index(repo)
+    accept(repo, records(repo))
+    run(repo, "git", "commit", "-qF", "message")
+
+    artifact = "docs/new-workflow.md"
+    write(repo, artifact, "# Workflow\n")
+    staged(repo, artifact)
+    assert "generated index" in accept(repo, "", ok=False)
+    index(repo)
+    first = records(repo)
+    assert first.startswith("Related-Review: repository ")
+    accept(repo, first)
+    run(repo, "git", "commit", "-qF", "message")
+
+    write(repo, artifact, "# Updated workflow\n")
+    staged(repo, artifact)
+    assert (second := records(repo)) != first
+    accept(repo, second)
+    run(repo, "git", "commit", "-qF", "message")
+
+    (repo / artifact).unlink()
+    staged(repo, artifact)
+    index(repo)
+    assert (third := records(repo)) != second
+    accept(repo, third)

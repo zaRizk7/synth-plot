@@ -212,6 +212,7 @@ def generate(files: set[str], contents: dict[str, bytes]) -> dict[str, Group]:
     groups = {}
     definitions: dict[str, set[str]] = {}
     covered: set[str] = set()
+    fallback: str | None = None
     for page in sorted(path for path in files if reference_file(path)):
         text = contents[page].decode("utf-8")
         for link in LINK.findall(BLOCK.sub("", text)):
@@ -228,14 +229,22 @@ def generate(files: set[str], contents: dict[str, bytes]) -> dict[str, Group]:
                     GROUP_ID.fullmatch(name) is None
                     or name in groups
                     or not isinstance(value, dict)
-                    or value.keys() - {"files", "prefixes", "symbols"}
+                    or value.keys() - {"files", "prefixes", "symbols", "fallback"}
+                    or not isinstance(value.get("fallback", False), bool)
                     or any(
                         not isinstance(items, list)
                         or not all(isinstance(item, str) and item for item in items)
-                        for items in value.values()
+                        for key, items in value.items()
+                        if key != "fallback"
                     )
                 ):
                     raise ValueError(f"Invalid or duplicate group {name!r} in {page}")
+                if value.get("fallback", False):
+                    if fallback is not None:
+                        raise ValueError(
+                            f"Multiple fallback groups: {fallback}, {name}"
+                        )
+                    fallback = name
                 members = {page, *value.get("files", [])}
                 for prefix in value.get("prefixes", []):
                     found = {
@@ -271,6 +280,12 @@ def generate(files: set[str], contents: dict[str, bytes]) -> dict[str, Group]:
                 )
     if missing_code := {path for path in files if source_file(path)} - covered:
         raise ValueError(f"Unmapped Python file: {', '.join(sorted(missing_code))}")
+    if fallback is not None:
+        group = groups[fallback]
+        remaining = files - covered - {INDEX}
+        groups[fallback] = Group(
+            tuple(sorted(remaining.union(group.files))), group.symbols
+        )
     if not groups:
         raise ValueError("No related-file groups found in module references")
     return groups
