@@ -885,3 +885,23 @@ def test_replay_preserves_positive_zero_in_damped_observations() -> None:
     assert (
         sample.instances[0].observations_data[0, 1].tobytes() == np.float64(0).tobytes()
     )
+
+
+def test_path_budget_applies_to_generation_and_replay() -> None:
+    from synth_plot import SampleSpec, make_sample
+    from synth_plot.config import load_config
+
+    source = load_config(
+        settings=(
+            "space.sizes=[[192,128]]",
+            "space.sample_step=1e-320",
+            'profile.targets=["points"]',
+        )
+    ).generator(seed="review")
+    spec = source.spec(0)
+    with pytest.raises(ValueError, match="path point limit"):
+        source[0]
+    with pytest.raises(ValueError, match="path point limit"):
+        make_sample(
+            decode_msgpack(spec.encode(), type=SampleSpec), profile=source.profile
+        )

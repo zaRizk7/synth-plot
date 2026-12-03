@@ -64,6 +64,7 @@ files = [
     "src/synth_plot/eval/metrics.py",
     "src/synth_plot/eval/robustness.py",
     "src/synth_plot/eval/types.py",
+    "src/synth_plot/fields/masks.py",
     "tests/test_views.py",
 ]
 
@@ -71,11 +72,13 @@ files = [
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/fields.md",
     "notebooks/02-configuration-and-targets.ipynb",
+    "src/synth_plot/config/settings.py",
     "src/synth_plot/fields/__init__.py",
     "src/synth_plot/fields/instances.py",
     "src/synth_plot/fields/landmarks.py",
     "src/synth_plot/fields/masks.py",
     "src/synth_plot/fields/paths.py",
+    "src/synth_plot/spec/replay.py",
     "tests/test_geometry.py",
     "tests/test_views.py",
 ]

@@ -12,7 +12,7 @@ import numpy as np
 
 from ..sample.records import Instance
 from ..sample.types import JSON, Array, Points
-from .paths import densify_path
+from .paths import MAX_PATH_POINTS, densify_path
 
 if TYPE_CHECKING:
     from ..render.layers import RenderResult
@@ -94,12 +94,17 @@ def derive_instance(
 
     Returns:
         An instance with native paths, annotations, and visibility.
+
+    Raises:
+        ValueError: The path exceeds the resampling point limit.
     """
     height, width = render.image.shape[:2]
     vertical = spec.content.presentation == "vertical_time"
     left, bottom, right, top = bounds
     curve = scene.curves[index]
-    points, edges = densify_path(render.vertices[index], spec.sample_step)
+    points, edges = densify_path(
+        render.vertices[index], spec.sample_step, max_points=MAX_PATH_POINTS
+    )
     px, py = points.T
     clipped = (
         (px < max(0, left))

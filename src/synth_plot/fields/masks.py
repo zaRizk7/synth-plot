@@ -83,6 +83,11 @@ def mask_iou(left: Array, right: Array) -> float:
 
     Returns:
         Intersection over union for two Boolean masks.
+
+    Raises:
+        ValueError: The masks have different shapes.
     """
+    if left.shape != right.shape:
+        raise ValueError("Masks must have the same shape")
     union = np.count_nonzero(left | right)
     return float(np.count_nonzero(left & right) / union) if union else 1.0

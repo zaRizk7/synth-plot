@@ -14,6 +14,9 @@ from ..sample.types import JSON, Array, Points
 DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
 
 
+MAX_PATH_POINTS = 2_000_000
+
+
 def nearest_segments(
     instances: list[Instance],
     shape: tuple[int, int],

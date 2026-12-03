@@ -1,6 +1,6 @@
 # Field derivation
 
-Start with `derive_targets` and `select_fields`. Follow native renderer geometry into instance paths, masks, dense fields, and landmarks. Check path validity, sparse profiles, and parity after transforms.
+Start with `derive_targets` and `select_fields`. Follow native renderer geometry into instance paths, masks, dense fields, and landmarks. Check path validity, the per-path point limit, sparse profiles, and parity after transforms. Test both generation and spec replay when sampling bounds change.
 
 | Module | Responsibility |
 | --- | --- |
@@ -17,6 +17,8 @@ Focused checks: [`tests/test_geometry.py`](../../../../../tests/test_geometry.py
 prefixes = ["src/synth_plot/fields/"]
 files = [
     "notebooks/02-configuration-and-targets.ipynb",
+    "src/synth_plot/config/settings.py",
+    "src/synth_plot/spec/replay.py",
     "tests/test_geometry.py",
     "tests/test_views.py",
 ]

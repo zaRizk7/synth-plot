@@ -1,6 +1,6 @@
 # Evaluation metrics
 
-Start with `evaluate_sample` for mask and geometry scores or `robustness_report` for paired corrupted views. Follow matching to the shared assignment solver. Exercise sparse profiles and cases with insufficient evidence.
+Start with `evaluate_sample` for mask and geometry scores or `robustness_report` for paired corrupted views. Follow matching to the shared assignment solver. Exercise sparse profiles, masks on different pixel grids, and cases with insufficient evidence.
 
 | Module | Responsibility |
 | --- | --- |
@@ -17,6 +17,7 @@ prefixes = ["src/synth_plot/eval/"]
 files = [
     "configs/default/corruptions.toml",
     "notebooks/04-evaluation-and-robustness.ipynb",
+    "src/synth_plot/fields/masks.py",
     "tests/test_views.py",
 ]
 ```

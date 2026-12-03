@@ -413,3 +413,19 @@ def test_evaluate_cli_supplies_binary_target_for_default_score(tmp_path: Path) -
     )
     assert status == 0
     assert decode_json(output.read_bytes())["count"] == 1
+
+
+@pytest.mark.parametrize("target", ["binary", "centerline"])
+def test_sparse_metrics_reject_different_pixel_grids(target: str) -> None:
+    from synth_plot import Profile
+    from synth_plot.eval import evaluate_sample
+    from synth_plot.views import Warp, warp_sample
+
+    base = Generator(
+        "different-grids",
+        space=SplitSpace(sizes=((192, 128),)),
+        profile=Profile(targets=(target,)),
+    )[0]
+    cropped = warp_sample(base, Warp((1, 1), (0, 0), (1, 128)))
+    with pytest.raises(ValueError, match="same shape"):
+        evaluate_sample(base, cropped)

@@ -129,6 +129,9 @@ def evaluate_sample(
 
     Returns:
         A JSON dictionary of metrics for the available chart targets.
+
+    Raises:
+        ValueError: Compared masks use different pixel grids.
     """
     true_masks = truth.maps.get("amodal")
     predicted_masks = prediction.maps.get("amodal")
