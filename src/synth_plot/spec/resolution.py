@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from ..config.records import Config
 
 
-def _content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:
+def content_spec(scene: Scene, space: SplitSpace) -> ContentSpec:
     """Capture the sampled scene content required for replay.
 
     Args:
@@ -245,7 +245,7 @@ def resolve(
     """
     if scene is None:
         scene = sample_scene(key, space)
-    content = _content_spec(scene, space)
+    content = content_spec(scene, space)
     appearance = _appearance_spec(key, scene, space)
     effects = _effects_spec(key, scene, space)
     drawing = space.drawing

@@ -17,6 +17,10 @@ DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
 MAX_PATH_POINTS = 2_000_000
 
 
+class PathPointLimitError(ValueError):
+    """Densification would exceed the supplied point limit."""
+
+
 def nearest_segments(
     instances: list[Instance],
     shape: tuple[int, int],
@@ -149,7 +153,7 @@ def densify_path(
         A tuple of resampled points and index pairs for connected segments.
 
     Raises:
-        ValueError: Resampling would exceed the supplied point limit.
+        PathPointLimitError: Resampling would exceed the supplied point limit.
     """
     if max_points is not None:
         starts, stops = path_segments(vertices)
@@ -161,10 +165,10 @@ def densify_path(
                 or not np.isfinite(step)
                 or distance > step * (max_points - count)
             ):
-                raise ValueError("Densification exceeds the path point limit")
+                raise PathPointLimitError("Densification exceeds the path point limit")
             count += max(1, int(np.ceil(distance / step)))
         if count > max_points:
-            raise ValueError("Densification exceeds the path point limit")
+            raise PathPointLimitError("Densification exceeds the path point limit")
     runs = []
     edges = []
     previous = None

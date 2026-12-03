@@ -1,18 +1,40 @@
 # Public dataset API
 
-Start with `Generator` for deterministic indexing and `Dataset` for online or offline access. Follow a spec into replay or archive loading. Check public imports and profile parity.
+Start with `Generator` for deterministic indexing and `Dataset` for online or offline access. Follow a spec into replay or archive loading. Check public imports, quota assignment, preset selection, and profile parity.
+
+Changing the annotation profile keeps the finite sample ID. Archive
+settings still include the profile. The finite dataset settings version
+also binds resume to the sample identity rule.
+
+Check the first matching overlap rule before placement. A chart with
+one curve skips placement. For a chart with two or more curves, place
+curves only on a linear response axis in a space without holdouts.
 
 | Module | Responsibility |
 | --- | --- |
 | [`__init__.py`](../../../../../src/synth_plot/__init__.py) | Synthetic scientific line plots and spatial training annotations. |
 | [`dataset.py`](../../../../../src/synth_plot/dataset.py) | Deterministic sample access and optional transforms. |
 
-Focused checks: [`tests/test_acceptance.py`](../../../../../tests/test_acceptance.py), [`tests/test_splits.py`](../../../../../tests/test_splits.py), [`tests/test_shards.py`](../../../../../tests/test_shards.py).
+Focused checks: [`tests/test_dataset_config.py`](../../../../../tests/test_dataset_config.py), [`tests/test_acceptance.py`](../../../../../tests/test_acceptance.py), [`tests/test_splits.py`](../../../../../tests/test_splits.py), [`tests/test_shards.py`](../../../../../tests/test_shards.py).
 
 ```related-files
 [dataset]
 files = [
+    "README.md",
     "notebooks/01-quickstart.ipynb",
+    "src/synth_plot/cli/generation.py",
+    "src/synth_plot/config/dataset.py",
+    "src/synth_plot/config/appearance.py",
+    "src/synth_plot/render/agg.py",
+    "src/synth_plot/sampling/__init__.py",
+    "src/synth_plot/sampling/rules.py",
+    "src/synth_plot/spec/appearance.py",
+    "src/synth_plot/spec/selection.py",
+    "src/synth_plot/config/overlap.py",
+    "src/synth_plot/fields/overlap.py",
+    "src/synth_plot/storage/bundles.py",
+    "src/synth_plot/storage/shards/writer.py",
+    "tests/test_dataset_config.py",
     "src/synth_plot/__init__.py",
     "src/synth_plot/dataset.py",
     "tests/test_acceptance.py",

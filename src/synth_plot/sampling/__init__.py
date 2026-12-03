@@ -120,6 +120,8 @@ def _attempt_curves(
     selectors: dict[str, str],
     y_scale: AxisScale,
     rejected: Counter[str],
+    *,
+    curve_attempt: int = 0,
 ) -> list[Curve]:
     """Sample candidate curves while enforcing scene constraints.
 
@@ -130,6 +132,7 @@ def _attempt_curves(
         selectors: Resolved family, operator, count, and sampling overrides.
         y_scale: Transform for the data y axis.
         rejected: Counter to update with reasons for rejecting candidates.
+        curve_attempt: Retry stream for curve parameters only.
 
     Returns:
         The chart's valid curves, or an empty list after a retryable rejection.
@@ -149,6 +152,8 @@ def _attempt_curves(
     if space.scene_case in ("crossing", "overlap"):
         count = max(2, count)
     retryable = space.provenance is not None or space.node_budget < 511
+    if curve_attempt:
+        path = (*path, "dataset-candidate", curve_attempt)
     for index in range(count):
         curve_path = (*path, "curve", index)
         source = (
@@ -197,12 +202,22 @@ def _attempt_curves(
     return curves if len(curves) == count else []
 
 
-def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
+def sample_scene(
+    key: SampleKey,
+    space: SplitSpace,
+    *,
+    instances: str | None = None,
+    assigned_instances: bool = False,
+    curve_attempt: int = 0,
+) -> Scene:
     """Return a deterministic scene that satisfies the configured sampling rules.
 
     Args:
         key: Sample seed and index used to derive deterministic streams.
         space: Sampling and drawing settings for the split.
+        instances: Assigned count, or None to draw the count.
+        assigned_instances: Enable conditions on a finite instance quota.
+        curve_attempt: Named retry for curve sampling with fixed layout streams.
 
     Returns:
         A deterministic scene that satisfies the configured sampling rules.
@@ -222,7 +237,9 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
             or space.node_budget < 511
             else ("scene",)
         )
-        selectors = draw_selectors(key, path, space)
+        selectors = draw_selectors(
+            key, path, space, instances=instances, assigned_instances=assigned_instances
+        )
         style = selectors["style"]
         size = next(
             (
@@ -235,7 +252,9 @@ def sample_scene(key: SampleKey, space: SplitSpace) -> Scene:
         )
         x_scale = _axis_variant(key, path, "x", selectors["x_scale"], space.x_scales)
         y_scale = _axis_variant(key, path, "y", selectors["y_scale"], space.y_scales)
-        curves = _attempt_curves(key, path, space, selectors, y_scale, rejected)
+        curves = _attempt_curves(
+            key, path, space, selectors, y_scale, rejected, curve_attempt=curve_attempt
+        )
         if not curves:
             continue
         scene = build_scene(style, size, x_scale, y_scale, curves)

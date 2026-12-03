@@ -246,7 +246,11 @@ def _generate_with_arguments(args: tuple[int, Generator, Path, str]) -> None:
 
 
 def write_dataset(
-    generator: Generator, root: str | Path, count: int, *, workers: int = 1
+    generator: Generator,
+    root: str | Path,
+    count: int | None = None,
+    *,
+    workers: int = 1,
 ) -> None:
     """Write or resume an archive. Publish the manifest after all bundles exist.
 
@@ -260,15 +264,9 @@ def write_dataset(
         ValueError: Existing archive settings differ or the requested count is
             invalid.
     """
-    if (
-        not isinstance(count, int)
-        or isinstance(count, bool)
-        or count < 0
-        or not isinstance(workers, int)
-        or isinstance(workers, bool)
-        or workers < 1
-    ):
-        raise ValueError("Count must be nonnegative and workers must be positive")
+    count = generator.resolve_count(count)
+    if not isinstance(workers, int) or isinstance(workers, bool) or workers < 1:
+        raise ValueError("Workers must be positive")
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     manifest = root / "manifest.json"

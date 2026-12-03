@@ -75,4 +75,4 @@ def validate(
     """
     resolved = load_config(*(config or ()), settings=settings or ())
     for split in resolved.splits or ("train",):
-        resolved.generator(seed="", split=split)
+        resolved.generator(split=split)

@@ -26,11 +26,14 @@ _ARGUMENT_COUNTS = {
 }
 
 
-def ordered_draws(draws: tuple[Draw, ...]) -> tuple[Draw, ...]:
+def ordered_draws(
+    draws: tuple[Draw, ...], *, assigned_instances: bool = False
+) -> tuple[Draw, ...]:
     """Validate names, references, and the order required by configured draws.
 
     Args:
         draws: Named draw records and their declared dependencies.
+        assigned_instances: Permit a condition on the finite instance quota.
 
     Returns:
         Draws in dependency order, retaining the input order where possible.
@@ -50,7 +53,10 @@ def ordered_draws(draws: tuple[Draw, ...]) -> tuple[Draw, ...]:
             if isinstance(value, str)
         }
         required.update(node.when)
-        if unknown := required - nodes.keys() - set(_BASE_NODES):
+        allowed = set(_BASE_NODES)
+        if assigned_instances and "instances" in node.when:
+            allowed.add("instances")
+        if unknown := required - nodes.keys() - allowed:
             raise ValueError(
                 f"Unknown draw references for {node.name}: {sorted(unknown)}"
             )

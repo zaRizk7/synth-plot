@@ -91,7 +91,7 @@ def _choice_options(space: SplitSpace) -> dict[str, tuple[str, ...]]:
     }
 
 
-def validate_rules(space: SplitSpace) -> None:
+def validate_rules(space: SplitSpace, *, assigned_instances: bool = False) -> None:
     """Reject invalid holdout parameters and unsupported selection rules.
 
     Args:
@@ -113,7 +113,7 @@ def validate_rules(space: SplitSpace) -> None:
     if not space.choices and not space.draws:
         return
     options = _choice_options(space)
-    for node in ordered_draws(space.draws):
+    for node in ordered_draws(space.draws, assigned_instances=assigned_instances):
         if node.name not in options or any(
             value not in options[node.name] for value in node.options
         ):
@@ -130,6 +130,9 @@ def draw_selectors(
     key: SampleKey,
     path: tuple[str | int, ...],
     space: SplitSpace,
+    *,
+    instances: str | None = None,
+    assigned_instances: bool = False,
 ) -> dict[str, str]:
     """Return the resolved categorical selectors for a candidate.
 
@@ -137,6 +140,7 @@ def draw_selectors(
         key: Sample seed and index used to derive deterministic streams.
         path: Scene address used to derive the selector streams.
         space: Sampling and drawing settings for the split.
+        instances: Assigned count, or None to draw the count.
 
     Returns:
         The resolved categorical selectors for a candidate.
@@ -148,6 +152,8 @@ def draw_selectors(
             for the current reservation draw.
     """
     values = {"style": str(key.rng(*path, "style").choice(space.styles))}
+    if instances is not None:
+        values["instances"] = instances
     scales = {
         "x_scale": space.x_scales,
         "y_scale": space.y_scales,
@@ -158,7 +164,7 @@ def draw_selectors(
         _choice_options(space) if space.draws or (key.subset and space.choices) else {}
     )
     if space.draws:
-        for node in ordered_draws(space.draws):
+        for node in ordered_draws(space.draws, assigned_instances=assigned_instances):
             if all(values.get(name) == value for name, value in node.when.items()):
                 active = node
                 if key.subset and node.kind == "grammar":

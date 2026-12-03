@@ -455,3 +455,54 @@ type _Distributions[T] = Annotated[
     T,
     describe_field("Parameter bounds and related curve and observation settings."),
 ]
+
+type _DatasetCount = Annotated[
+    int, describe_field("Total number of indices in the finite dataset.")
+]
+type _DatasetQuotas[T] = Annotated[
+    tuple[T, ...], describe_field("Exact quotas in dependency order.")
+]
+type _DatasetSnapshot = Annotated[
+    bytes | None, describe_field("Canonical settings snapshot for finite generation.")
+]
+type _QuotaName = Annotated[str, describe_field("Attribute name and shuffle stream.")]
+type _QuotaWeights = Annotated[
+    dict[str, int], describe_field("Positive allocation weights by label.")
+]
+type _LabelConditions = Annotated[
+    dict[str, tuple[str, ...]], describe_field("Allowed labels by attribute name.")
+]
+type _QuotaFraction = Annotated[
+    float | None,
+    describe_field("Share of the basis population or None for full allocation."),
+]
+type _PresetWeight = Annotated[int, describe_field("Positive preset draw weight.")]
+type _PresetSpace = Annotated[Table, describe_field("Overlay for the selected space.")]
+type _DatasetPresets[T] = Annotated[
+    dict[str, T], describe_field("Weighted space presets keyed by label.")
+]
+type _AppearanceRules[T] = Annotated[
+    tuple[T, ...], describe_field("Appearance overrides in increasing priority.")
+]
+type _SharedWidth = Annotated[
+    tuple[float, float] | None, describe_field("Shared stroke width bounds in points.")
+]
+type _SharedAlpha = Annotated[
+    tuple[float, float] | None, describe_field("Shared opacity bounds.")
+]
+type _DatasetBlur = Annotated[
+    tuple[float, float] | None, describe_field("Blur radius bounds in image pixels.")
+]
+type _StyleWeights = Annotated[
+    dict[str, int] | None, describe_field("Positive draw weights by stroke style.")
+]
+type _MarkerProbability = Annotated[
+    float | None, describe_field("Probability in the closed interval zero to one.")
+]
+type _OptionalPaintOptions = Annotated[
+    tuple[str, ...] | None,
+    describe_field("Allowed options. None keeps inherited values."),
+]
+type _Distinct = Annotated[
+    bool | None, describe_field("Select without replacement when true.")
+]

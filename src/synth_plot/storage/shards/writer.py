@@ -124,7 +124,7 @@ def _write_entry(
         sample = make_sample(
             spec,
             profile=generator.profile,
-            font_assets=generator.space.drawing.font_files,
+            font_assets=generator.font_assets,
         )
         image = _add(
             archive, f"{identifier}.png", encode_png(Image.fromarray(sample.image))
@@ -178,7 +178,7 @@ def _generate_shard(job: tuple[Generator, Path, int, ShardManifest]) -> None:
 def write_shards(
     generator: Generator,
     root: str | Path,
-    count: int,
+    count: int | None = None,
     *,
     workers: int = 1,
     shard_size: int = 64,
@@ -200,6 +200,7 @@ def write_shards(
             differs.
         OSError: The requested tar and index files cannot be written.
     """
+    count = generator.resolve_count(count)
     if (
         any(type(value) is not int for value in (count, workers, shard_size))
         or min(workers, shard_size) < 1

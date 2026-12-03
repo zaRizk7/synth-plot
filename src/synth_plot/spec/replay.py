@@ -42,14 +42,7 @@ def make_sample(
 
     validate_versions(spec.schema_version, spec.semantics_version)
     identifier = spec.sample_id
-    content = spec.content
-    scene = build_scene(
-        spec.appearance.style,
-        content.size,
-        content.x_scale,
-        content.y_scale,
-        [curve.build() for curve in content.curves],
-    )
+    scene = scene_from_spec(spec)
     profile = profile or Profile()
     requested, dependencies = select_fields(profile)
     extra_paths = retain_paths and "paths" not in dependencies
@@ -84,6 +77,18 @@ def make_sample(
         if "occluded_coverage" in requested and "coverage" not in requested
         else None,
         target_profile=profile if needs_paths else None,
+    )
+
+
+def scene_from_spec(spec: SampleSpec) -> Scene:
+    """Return the renderer's scene for a resolved specification."""
+    content = spec.content
+    return build_scene(
+        spec.appearance.style,
+        content.size,
+        content.x_scale,
+        content.y_scale,
+        [curve.build() for curve in content.curves],
     )
 
 

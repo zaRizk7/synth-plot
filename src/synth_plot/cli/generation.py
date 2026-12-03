@@ -4,26 +4,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from typer import BadParameter
+
 from ..config.loader import load_config
 from ..spec.replay import make_sample
 from ..storage.bundles import write_dataset, write_sample_files
 from .types import (
     ArchiveFormat,
     ConfigPaths,
-    Count,
     NonnegativeIntOption,
+    OptionalNonnegativeIntOption,
     OptionalTextOption,
     PathOption,
     PositiveIntOption,
-    Seed,
     Settings,
 )
 
 
 def generate(
     output: Path,
-    seed: Seed,
-    count: Count,
+    seed: OptionalTextOption = None,
+    count: OptionalNonnegativeIntOption = None,
     workers: int = 1,
     archive_format: ArchiveFormat = "zip",
     shard_size: PositiveIntOption = 64,
@@ -47,11 +48,18 @@ def generate(
             order.
         settings: Ordered dotted key=value overrides applied after the files.
     """
-    source = load_config(*(config or ()), settings=settings or ()).generator(
-        seed=seed,
-        split=split,
-        subset=subset,
-    )
+    resolved = load_config(*(config or ()), settings=settings or ())
+    if resolved.dataset is None and seed is None:
+        raise BadParameter(
+            "Specify --seed when dataset settings are absent", param_hint="--seed"
+        )
+    if count is None:
+        if resolved.dataset is None:
+            raise BadParameter(
+                "Specify --count when dataset settings are absent", param_hint="--count"
+            )
+        count = resolved.dataset.count
+    source = resolved.generator(seed=seed, split=split, subset=subset)
     if archive_format == "zip":
         write_dataset(source, output, count, workers=workers)
     else:
@@ -93,7 +101,5 @@ def sample(
     write_sample_files(
         out,
         spec,
-        make_sample(
-            spec, profile=source.profile, font_assets=source.space.drawing.font_files
-        ),
+        make_sample(spec, profile=source.profile, font_assets=source.font_assets),
     )

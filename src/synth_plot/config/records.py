@@ -10,6 +10,7 @@ from ..sample.records import Profile
 from ..sample.types import RootSeed
 from ..utils.digest import byte_sha256
 from ..utils.serialization import deterministic_msgpack
+from .dataset import DatasetSettings
 from .settings import SplitSpace, space_settings
 from .types import CommonSpace, Table, TargetProfile, _Quotas, _Splits
 
@@ -42,6 +43,8 @@ class Config(Struct, frozen=True):
     seed: RootSeed
     quotas: _Quotas = field(default_factory=dict)
 
+    dataset: DatasetSettings | None = None
+
     def document(self, *, include_font_paths: bool = True) -> Table:
         """Return the effective config in the overlay format.
 
@@ -53,6 +56,8 @@ class Config(Struct, frozen=True):
             The effective settings in the overlay format.
         """
         values: Table = to_builtins(self)
+        if self.dataset is None:
+            del values["dataset"]
         common = space_settings(self.space, include_font_paths=include_font_paths)
         splits = {}
         for name, space in self.splits.items():
@@ -114,5 +119,10 @@ class Config(Struct, frozen=True):
 
         space = self.space_for(split)
         return Generator(
-            self.seed if seed is None else seed, split, space, self.profile, subset
+            self.seed if seed is None else seed,
+            split,
+            space,
+            self.profile,
+            subset,
+            None if self.dataset is None else deterministic_msgpack(self.dataset),
         )

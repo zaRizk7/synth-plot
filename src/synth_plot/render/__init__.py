@@ -6,6 +6,8 @@ coverage or chart anatomy needed for downstream targets.
 
 from threading import RLock
 
+import numpy as np
+
 from ..config.types import FontRegistry
 from ..sample.types import JSON
 from ..sampling import Scene
@@ -14,7 +16,7 @@ from .agg import Figure, FigureCanvasAgg, chart_image, font_path, font_propertie
 from .agg import renderer_versions as renderer_versions
 from .artists import draw_annotation, draw_legend, draw_occluder, draw_series
 from .axes import draw_fitted, set_limits, set_scales, style_axes
-from .geometry import capture_anatomy, coordinates_from_axes
+from .geometry import capture_anatomy, coordinates_from_axes, native_points
 from .layers import RenderResult as RenderResult
 from .layers import capture_layers
 
@@ -61,6 +63,7 @@ def _render(
     geometric: bool,
     anatomy: bool,
     font_assets: FontRegistry | None = None,
+    paths_only: bool = False,
 ) -> RenderResult:
     """Draw the figure, capture requested layers, and clear the figure afterward.
 
@@ -127,7 +130,11 @@ def _render(
         rectangle = draw_occluder(ax, paint)
         annotation = draw_annotation(ax, paint, font_settings, sparkline=sparkline)
         draw_fitted(canvas, ax, width, height)
-        image = chart_image(canvas, spec.effects)
+        image = (
+            np.empty((0, 0, 3), dtype=np.uint8)
+            if paths_only
+            else chart_image(canvas, spec.effects)
+        )
         coordinates = coordinates_from_axes(x_scale, y_scale, ax, height)
         metadata: dict[str, JSON] = {
             "style": scene.style,
@@ -162,7 +169,11 @@ def _render(
         result = RenderResult(
             image, coordinates, metadata, [], [], [], [], draw_indices
         )
-        if layers:
+        if paths_only:
+            result.vertices = [
+                native_points(path, ax.transData, height) for path in artists.vertices
+            ]
+        elif layers:
             foreground = [
                 artist
                 for artist in (legend, rectangle, annotation)
@@ -193,6 +204,7 @@ def render(
     geometric: bool,
     anatomy: bool,
     font_assets: FontRegistry | None = None,
+    paths_only: bool = False,
 ) -> RenderResult:
     """Draw a resolved chart and extract native geometry and requested layers.
 
@@ -224,4 +236,5 @@ def render(
             geometric=geometric,
             anatomy=anatomy,
             font_assets=font_assets,
+            paths_only=paths_only,
         )

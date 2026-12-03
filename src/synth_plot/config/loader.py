@@ -13,6 +13,7 @@ from msgspec.structs import fields
 
 from ..sample.coordinates import AxisScale
 from ..sample.records import Profile
+from .dataset import DatasetSettings
 from .defaults import GENERATION_DEFAULTS, GENERATION_FILE
 from .records import Config
 from .settings import (
@@ -24,6 +25,7 @@ from .settings import (
     QualityTier,
     SamplingDistributions,
     SplitSpace,
+    space_settings,
 )
 from .types import Table
 
@@ -38,6 +40,7 @@ def merge_tables(
     *,
     defer_splits: bool = False,
     split_depth: int | None = None,
+    preset_level: int = -1,
 ) -> Table:
     """Merge tables in order and replace arrays as a unit.
 
@@ -46,7 +49,8 @@ def merge_tables(
         overlay: Values to apply after the base values.
         path: Dotted location used for errors in nested tables.
         defer_splits: Keep nested replacement markers for split inheritance.
-        split_depth: Remaining levels before an inherited split field.
+        split_depth: Remaining levels before an inherited space field.
+        preset_level: Traversal level for dataset preset overlays.
 
     Returns:
         A new table with the merged options.
@@ -67,6 +71,15 @@ def merge_tables(
         if key == "replace":
             continue
         previous = merged.get(key)
+        preset_child = (
+            0
+            if defer_splits and key == "dataset"
+            else 1
+            if preset_level == 0 and key == "presets"
+            else 2
+            if preset_level == 1
+            else -1
+        )
         merged[key] = (
             merge_tables(
                 previous if isinstance(previous, dict) else {},
@@ -74,9 +87,12 @@ def merge_tables(
                 f"{path}.{key}",
                 split_depth=1
                 if defer_splits and key == "splits"
+                else 0
+                if preset_level == 2 and key == "space"
                 else None
                 if split_depth is None
                 else max(0, split_depth - 1),
+                preset_level=preset_child,
             )
             if isinstance(value, dict)
             else value
@@ -135,7 +151,7 @@ def decode_space(table: Table, path: str) -> SplitSpace:
         if not isinstance(joint, list):
             raise ValueError(f"{path}.joint must be an array of tables")
         choices = values.get("choices", [])
-        if not isinstance(choices, list):
+        if not isinstance(choices, (list, tuple)):
             raise ValueError(f"{path}.choices must be an array")
         adapted = []
         for index, item in enumerate(joint):
@@ -146,7 +162,7 @@ def decode_space(table: Table, path: str) -> SplitSpace:
                 if isinstance(option.get(name), dict):
                     option[name] = list(option[name].items())
             adapted.append(option)
-        values["choices"] = choices + adapted
+        values["choices"] = [*choices, *adapted]
     for key, record in (
         ("x_scales", AxisScale),
         ("y_scales", AxisScale),
@@ -159,7 +175,7 @@ def decode_space(table: Table, path: str) -> SplitSpace:
         if key not in values:
             continue
         items = values[key]
-        if not isinstance(items, list):
+        if not isinstance(items, (list, tuple)):
             raise ValueError(f"{path}.{key} must be an array")
         values[key] = [
             decode_record(record, item, f"{path}.{key}[{index}]")
@@ -190,8 +206,8 @@ def decode_space(table: Table, path: str) -> SplitSpace:
     return decode_record(SplitSpace, values, path)
 
 
-def _resolve_overlay_fonts(document: Table, directory: Path) -> None:
-    """Resolve registered font paths in place against the declaring file.
+def _resolve_overlay_paths(document: Table, directory: Path) -> None:
+    """Resolve font and preset paths in place against the declaring file.
 
     Args:
         document: Configuration table to read or update.
@@ -206,6 +222,76 @@ def _resolve_overlay_fonts(document: Table, directory: Path) -> None:
             for name, filename in files.items():
                 if name != "replace" and isinstance(filename, str):
                     files[name] = str((directory / filename).resolve())
+
+    dataset = document.get("dataset")
+    presets = dataset.get("presets") if isinstance(dataset, dict) else None
+    if isinstance(presets, dict):
+        for preset in presets.values():
+            if isinstance(preset, dict) and isinstance(preset.get("path"), str):
+                preset["path"] = str((directory / preset["path"]).resolve())
+
+
+def _read_overlay(path: Path) -> Table:
+    """Read a TOML or JSON table from disk."""
+    raw = (
+        tomllib.loads(path.read_text(encoding="utf-8"))
+        if path.suffix.lower() == ".toml"
+        else decode_json(path.read_bytes())
+    )
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path} must contain a configuration table")
+    return raw
+
+
+def _decode_dataset(raw: object) -> DatasetSettings | None:
+    """Expand preset files into self-contained settings before decoding."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("dataset must be a table")
+    document = raw.copy()
+    presets = document.get("presets", {})
+    if not isinstance(presets, dict):
+        raise ValueError("dataset.presets must be a table")
+    expanded = {}
+    for name, preset in presets.items():
+        location = f"dataset.presets.{name}"
+        if not isinstance(preset, dict):
+            raise ValueError(f"{location} must be a table")
+        values = preset.copy()
+        filename = values.pop("path", None)
+        if filename is not None:
+            if not isinstance(filename, str) or not filename:
+                raise ValueError(f"{location}.path must be a file path")
+            overlay = _read_overlay(Path(filename))
+            if overlay.keys() != {"space"} or not isinstance(overlay["space"], dict):
+                raise ValueError(
+                    f"{location}.path must name an overlay with one space table"
+                )
+            inline = values.get("space", {})
+            if not isinstance(inline, dict):
+                raise ValueError(f"{location}.space must be a table")
+            values["space"] = merge_tables(
+                merge_tables({}, overlay["space"], location, split_depth=0),
+                inline,
+                location,
+                split_depth=0,
+            )
+        expanded[name] = values
+    document["presets"] = expanded
+    return decode_record(DatasetSettings, document, "dataset")
+
+
+def preset_space(base: SplitSpace, overlay: Table, path: str) -> SplitSpace:
+    """Apply a dataset preset to an effective split space."""
+    inherited = space_settings(base)
+    if "joint" in overlay:
+        inherited.pop("choices", None)
+    merged = merge_tables(inherited, overlay, path)
+    drawing = merged.get("drawing", {})
+    if base.drawing.font_files and isinstance(drawing, dict):
+        merged["drawing"] = drawing | {"font_files": base.drawing.font_files}
+    return decode_space(merged, path)
 
 
 def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
@@ -227,14 +313,8 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     document: Table = {}
     for filename in overlays:
         path = Path(filename)
-        overlay = (
-            tomllib.loads(path.read_text(encoding="utf-8"))
-            if path.suffix.lower() == ".toml"
-            else decode_json(path.read_bytes())
-        )
-        if not isinstance(overlay, dict):
-            raise ValueError(f"{path} must contain a configuration table")
-        _resolve_overlay_fonts(overlay, path.absolute().parent)
+        overlay = _read_overlay(path)
+        _resolve_overlay_paths(overlay, path.absolute().parent)
         document = merge_tables(document, overlay, str(path), defer_splits=True)
     for setting in settings:
         key, equals, raw = setting.partition("=")
@@ -251,9 +331,16 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         option: Table = {keys[-1]: value}
         for name in reversed(keys[:-1]):
             option = {name: option}
-        _resolve_overlay_fonts(option, Path.cwd())
+        _resolve_overlay_paths(option, Path.cwd())
         document = merge_tables(document, option, "--set", defer_splits=True)
-    if extra := document.keys() - {"space", "splits", "profile", "seed", "quotas"}:
+    if extra := document.keys() - {
+        "space",
+        "splits",
+        "profile",
+        "seed",
+        "quotas",
+        "dataset",
+    }:
         raise ValueError(f"Unknown configuration key {sorted(extra)[0]}")
     seed = document.get("seed", GENERATION_DEFAULTS["seed"])
     if not isinstance(seed, str):
@@ -291,6 +378,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         profile,
         seed,
         quotas,
+        _decode_dataset(document.get("dataset")),
     )
 
 

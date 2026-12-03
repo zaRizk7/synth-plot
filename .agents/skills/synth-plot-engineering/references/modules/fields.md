@@ -8,6 +8,7 @@ Start with `derive_targets` and `select_fields`. Follow native renderer geometry
 | [`fields/instances.py`](../../../../../src/synth_plot/fields/instances.py) | Derive per-instance paths, point flags, and mathematical attributes. |
 | [`fields/landmarks.py`](../../../../../src/synth_plot/fields/landmarks.py) | Place landmarks and rasterize their heatmaps. |
 | [`fields/masks.py`](../../../../../src/synth_plot/fields/masks.py) | Derive image-grid masks from ordered artist coverage. |
+| [`fields/overlap.py`](../../../../../src/synth_plot/fields/overlap.py) | Measure nearby footprints and intersection regions on the image grid. |
 | [`fields/paths.py`](../../../../../src/synth_plot/fields/paths.py) | Sample native paths and measure their nearest segments and intersections. |
 
 Focused checks: [`tests/test_geometry.py`](../../../../../tests/test_geometry.py), [`tests/test_views.py`](../../../../../tests/test_views.py).
@@ -16,6 +17,8 @@ Focused checks: [`tests/test_geometry.py`](../../../../../tests/test_geometry.py
 [fields]
 prefixes = ["src/synth_plot/fields/"]
 files = [
+    "tests/test_dataset_config.py",
+    "src/synth_plot/config/overlap.py",
     "notebooks/02-configuration-and-targets.ipynb",
     "src/synth_plot/config/settings.py",
     "src/synth_plot/spec/replay.py",

@@ -90,6 +90,177 @@ float and integer values. It packs Boolean fields as bits. It can store
 resolved specification and profile. A spec archive requires the recorded
 renderer environment. Open all archive formats with `Dataset.offline`.
 
+## Configure a finite dataset
+
+Use a checkout that includes finite dataset support. In its repository root,
+run `uv sync --locked` and activate the environment with
+`source .venv/bin/activate`. The pinned Git revision predates this feature.
+
+Add a `[dataset]` table to a configuration overlay to set the dataset size.
+The same configuration and seed assign the same labels to each index.
+
+```toml
+seed = "example"
+
+[dataset]
+count = 7
+
+[[dataset.quotas]]
+name = "instances"
+weights = { "1" = 1, "2" = 1 }
+```
+
+Run `synth-plot generate OUTPUT --config dataset.toml`. The command uses the
+config seed and count when you omit the corresponding options. Use
+`--seed` to override the seed. To change the total, use
+`--set dataset.count=VALUE`. An explicit `--count` must agree with the
+effective count. A different count requires a new archive directory.
+
+Use `load_config("dataset.toml").generator()` from `synth_plot.config` in
+Python. Call `generator.assignment(index)` to read the quota labels, or
+`generator[index]` to get a chart and its targets. The index starts at zero
+and must be less than the configured count. Use `Dataset.online(generator)`
+for a finite view. Pass the generator and output directory to
+`synth_plot.storage.write_dataset` to write a ZIP archive with the configured
+count.
+
+List quotas in dependency order. A quota distributes its eligible indices
+in proportion to its positive integer weights. It rounds down each share,
+then assigns the remaining places in order of largest fractional remainder.
+It breaks ties by label in ascending order. Each quota uses a separate
+seeded shuffle. A `when` table can restrict eligibility to labels from
+earlier quotas. Each condition maps a quota name to an array of allowed
+labels. Use the empty string to match an index without that label.
+
+Set `fraction` to assign only a share of the dataset or of the indices
+that match `basis`. The resulting count rounds to the nearest integer,
+with ties rounded up. The `when` table still controls eligibility.
+Generation rejects a quota that needs more indices than are eligible.
+The `instances` quota sets the number of curves. Its labels must be integer
+strings within `space.instances`. It cannot share control of this selector
+with a configured choice or draw. Other choices and draws can use the
+assigned count as a condition. A crossing or overlap scene requires at
+least two curves. Use named evaluation subsets with the split configuration.
+
+Add weighted presets to vary the sampling space. This example adds two
+presets to the dataset above.
+
+```toml
+[dataset.presets.compact]
+weight = 3
+
+[dataset.presets.compact.space]
+sizes = [[320, 240]]
+
+[dataset.presets.wide]
+weight = 1
+path = "wide.toml"
+
+[[dataset.appearance]]
+width_pt = [1.0, 2.0]
+alpha = [0.8, 1.0]
+
+[[dataset.appearance]]
+when = { preset = ["wide"], instances = ["2"] }
+style_weights = { "-" = 2, "--" = 1 }
+markers = ["o", "x"]
+marker_styles = ["-"]
+marker_probability = 0.25
+blur_px = [0.4, 0.8]
+```
+
+Give each preset a positive integer weight. The generator selects one preset
+per index from an independent stream. Read its name in the `preset` label
+from `generator.assignment(index)`. Reserve that name for preset selection.
+
+Define a preset inline with `space`, in a separate file with `path`, or
+with both. The file must contain one `[space]` table. Resolve a relative
+path from the directory of the overlay that defines it. Resolve a path
+set with `--set` from the current directory. Apply the selected preset over
+the effective split. Apply the inline settings after the preset file.
+Use `replace = true` at a preset space table or subtable to clear inherited
+values at that point. Packaged defaults fill omitted settings. A preset
+`joint` array replaces inherited choices. Put both arrays in the preset
+if you want both forms.
+Use the common or split drawing table to register fonts. Export includes
+the preset content so that the exported config can load without the preset
+file.
+
+List appearance rules in increasing priority. A rule with no `when` table
+applies to every index. Each field in a later matching rule replaces the
+same field from an earlier rule. Set `width_pt` in points and `blur_px` in
+image pixels. Sample one width and one opacity per chart when you set
+`width_pt` and `alpha`. Stroke styles and marker draws use per-stroke streams.
+Set `no_marker_probability` to suppress all markers with one chart-level
+draw. Set `marker_styles` to limit marker draws to the listed line styles.
+
+Set `palette` to choose colors from that list. Set `distinct_colors = true`
+to select different colors for all curves. Set `distinct_pairs = true` to
+select different style and marker pairs. This mode samples uniformly from
+the available pairs and controls markers through that pool. Include
+`"None"` in `markers` to allow a pair without a marker. A chart requires
+enough colors and pairs for its curve count. Config validation checks the
+pool before generation. It can sample a scene to check its realized count
+and style when the pool cannot serve every possible scene.
+
+### Measure overlap
+
+Install the `metrics` extra to use measured overlap. Add named rules below
+`dataset.overlap`. The generator uses the first rule whose `when` conditions
+match the assignment. An index with one curve or no matching rule skips
+measurement.
+
+```toml
+[dataset.overlap]
+attempts = 4
+on_miss = "keep"
+proximity_px = 2.0
+step_px = 0.25
+
+[[dataset.overlap.rules]]
+name = "separated"
+when = { instances = ["2"] }
+bands = [{ score = [0, 0.1], max_regions = 0 }]
+```
+
+A rule accepts a chart when one band passes all of its bounds. Set
+`score = [low, high]` for inclusive bounds on the mean nearby fraction.
+Set `min_regions` or `max_regions` for the total number of intersection
+regions. Set `min_regions_per_pair` for a lower bound on the total divided
+by the number of possible curve pairs.
+
+The measurement samples continuous native paths at intervals of at most
+`step_px`. It marks pixel centers in the plot area within half the stroke
+width of the sampled path, with a minimum radius of one pixel. It averages
+the fraction of each curve footprint within `proximity_px` of any other
+footprint. It counts 8-connected intersection regions for each pair.
+Dashes, markers, color, opacity, foreground occlusion, and image effects
+do not change the footprint. The footprint is a diagnostic measurement.
+
+Set `attempts` from 1 through 64. The search uses separate curve streams
+while preserving the first chart's layout and paint. A rule can optionally
+steer placement with `placement.span`, which sets the response range of
+each curve. Use `spacing` for center-to-center spacing, `center` for a
+range of random offsets, and `second_offset` to replace the second
+center before shuffling. Placement uses linear response-axis data units
+and requires a space without holdout rules or provenance reservations.
+
+Set `on_miss = "error"` to stop when no candidate passes. This is the
+default. Use `"keep"` to retain the candidate with the smallest distance
+to an allowed band. The loss adds the score distance and the largest
+region shortfall multiplied by `region_penalty`. The first candidate
+wins a tie. Empty footprints cannot pass. Generation fails if there is
+no measurable candidate. Each native path has a limit of 100,000 sampled
+points. The product of curve count and image pixel count has a limit of
+8,000,000 per candidate.
+
+Call `generator.dataset_result(index)` to inspect the selected spec,
+assigned labels, rule name, measured score and regions, attempt count,
+and zero-based selected attempt. Its status is `matched`, `miss`, or
+`not_applicable`. The archive stores the selected spec for ordinary
+replay. To repeat the measurement on that spec, use
+`synth_plot.fields.overlap.measure_overlap(spec, config.dataset.overlap)`.
+
 ## Set up splits
 
 Give every split its own `SplitSpace`. Reuse a space with different split names
@@ -429,16 +600,20 @@ retain input order. Each batch submits at most four jobs per worker. Peak
 memory depends on the profile, image size, and platform. Measure a short
 run on the target machine before raising the worker count.
 
-Run `synth-plot release-prep --out candidate --subset test/id --limit 1`
-to build a local release candidate. Remove the limit for the full
-selection. If you omit the subset, the command uses the full quota table.
-The output has an effective config, dataset card, lock, manifest,
-checksums, rebuild key, and validation and test shards.
+Run these commands from the synth-plot repository root. The preparation
+command uses the `uv.lock` file in that directory.
 
-Use `synth-plot fetch SOURCE --out downloaded` to transfer and verify a
-release directory. Use `synth-plot rebuild --key KEY --config CONFIG
---reference MANIFEST --out rebuilt.json` to compare an exact rebuild.
-For part of a release, include the reference manifest and add `--subset`.
+```sh
+uv run --locked synth-plot release-prep --out candidate --subset test/id --limit 1
+uv run --locked synth-plot fetch candidate --out downloaded
+uv run --locked synth-plot rebuild --key downloaded/rebuild-key.json \
+  --config downloaded/config.json --reference downloaded/manifest.json \
+  --subset test/id --limit 1 --out rebuilt.json
+```
+
+Use the same subset and limit for preparation and rebuild.
+The release contains the effective config, dataset card, lock, manifest,
+checksums, rebuild key, and shards for the selected subsets.
 
 Build a package from its release tag on clean `main` with
 `uv run --locked python tools/release_build.py --out dist`. The command

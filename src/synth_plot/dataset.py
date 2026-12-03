@@ -7,24 +7,35 @@ Dataset.offline when the source needs a finite length.
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from msgspec import Struct, field, to_builtins
+from msgspec.msgpack import decode
 from msgspec.structs import force_setattr, replace
 
+from .config.dataset import DatasetSettings, allocate, decode_dataset_snapshot
 from .config.fonts import identify_font
 from .config.settings import SplitSpace, space_settings
-from .config.types import CommonSpace, FontRegistry, TargetProfile
+from .config.types import CommonSpace, FontRegistry, TargetProfile, _DatasetSnapshot
 from .sample.records import Profile, Sample
 from .sample.types import RootSeed, SplitName, SubsetName
 from .sampling import SampleRejection, Scene, sample_scene
 from .sampling.keys import SampleKey
 from .sampling.rules import ReservationSelectionError, validate_rules
+from .spec.appearance import appearance_for, apply_appearance, validate_capacity
 from .spec.records import ARCHIVE_SCHEMA, SampleSpec
-from .spec.replay import make_sample
-from .spec.resolution import resolve
+from .spec.replay import make_sample, scene_from_spec
+from .spec.resolution import content_spec, resolve
+from .spec.selection import (
+    DatasetResult,
+    overlap_rule,
+    select_overlap,
+    validate_placement_axis,
+)
+from .utils.digest import identity_digest
+from .utils.serialization import deterministic_msgpack
 
 if TYPE_CHECKING:
     from .split.quotas import Subset
@@ -43,6 +54,9 @@ class Generator(Struct, frozen=True, dict=True):
     profile: TargetProfile[Profile] = Profile()
     subset: SubsetName = None
 
+    dataset_snapshot: _DatasetSnapshot = None
+    _space_snapshot: _DatasetSnapshot = None
+
     def __post_init__(self) -> None:
         """Validate the seed, split name, and sampling rules.
 
@@ -55,7 +69,22 @@ class Generator(Struct, frozen=True, dict=True):
             or not self.split
         ):
             raise ValueError("Use a string seed and a nonempty split name")
-        validate_rules(self.space)
+        if self._dataset is None:
+            validate_rules(self.space)
+        else:
+            if self.subset is not None:
+                raise ValueError(
+                    "Finite datasets cannot be combined with an evaluation subset"
+                )
+            if self._space_snapshot is None:
+                force_setattr(
+                    self, "_space_snapshot", deterministic_msgpack(self.space)
+                )
+                for space in self._presets.values() or (self._finite_space,):
+                    self._dataset.validate_space(space)
+                    validate_rules(space, assigned_instances=self._has_instance_quota)
+                self._validate_overlap_placement()
+                self._validate_dataset_appearance()
         if self.subset is not None:
             from .split.quotas import get_subset
 
@@ -134,21 +163,232 @@ class Generator(Struct, frozen=True, dict=True):
             f"Could not satisfy reservation {subset.name}[{index}] in {space.attempts} attempts{detail}"
         ) from rejection
 
+    @cached_property
+    def _dataset(self) -> DatasetSettings | None:
+        """Decode the immutable settings snapshot for this generator."""
+        if self.dataset_snapshot is None:
+            return None
+        return decode_dataset_snapshot(self.dataset_snapshot)
+
+    @cached_property
+    def _has_instance_quota(self) -> bool:
+        """Return whether a dataset quota controls the instances selector."""
+        return self._dataset is not None and any(
+            quota.name == "instances" for quota in self._dataset.quotas
+        )
+
+    @cached_property
+    def _finite_space(self) -> SplitSpace:
+        """Read the same immutable split input in the parent and workers."""
+        if self._space_snapshot is None:
+            return self.space
+        return decode(self._space_snapshot, type=SplitSpace)
+
+    @cached_property
+    def _presets(self) -> dict[str, SplitSpace]:
+        """Return compiled preset spaces shared within a worker."""
+        if self._space_snapshot is None or self.dataset_snapshot is None:
+            return {}
+        return _preset_spaces(self._space_snapshot, self.dataset_snapshot)
+
+    def _validate_overlap_placement(self) -> None:
+        """Check the selected scenes that can violate placement constraints."""
+        dataset = self._dataset
+        if (
+            dataset is None
+            or not dataset.count
+            or dataset.overlap is None
+            or not any(rule.placement is not None for rule in dataset.overlap.rules)
+        ):
+            return
+        spaces = self._presets or {"": self._finite_space}
+        held_out = {
+            name
+            for name, space in spaces.items()
+            if space.require or space.exclude or space.provenance is not None
+        }
+        constrained = held_out | {
+            name
+            for name, space in spaces.items()
+            if any(scale.kind != "linear" for scale in space.y_scales)
+        }
+        if not constrained:
+            return
+        for index in range(dataset.count):
+            labels = self.assignment(index)
+            name = labels.get("preset", "")
+            if name not in constrained:
+                continue
+            rule = overlap_rule(labels, dataset.overlap)
+            if rule is None or rule.placement is None:
+                continue
+            scene = self._dataset_scene(
+                SampleKey(self.seed, self.split, index), spaces[name], labels
+            )
+            if len(scene.curves) < 2:
+                continue
+            if name in held_out:
+                raise ValueError(
+                    "Overlap placement cannot change a held-out sampling space"
+                )
+            validate_placement_axis(scene.y_scale.kind)
+
+    def _validate_dataset_appearance(self) -> None:
+        """Check guaranteed pool requirements before rendering or writing."""
+        assignments = self._assignments
+        if (
+            self._dataset is None
+            or not self._dataset.appearance
+            or not self._dataset.count
+        ):
+            return
+        if assignments:
+            groups = {
+                tuple(sorted(self.assignment(index).items()))
+                for index in range(len(assignments))
+            }
+        else:
+            groups = {(("preset", name),) for name in self._presets} or {()}
+        limited = {}
+        for group in groups:
+            labels = dict(group)
+            space = self._dataset_space(labels)
+            maximum = int(labels.get("instances", space.instances[1]))
+            if space.scene_case in ("crossing", "overlap"):
+                maximum = max(2, maximum)
+            rule = appearance_for(labels, self._dataset.appearance)
+            try:
+                validate_capacity(space, rule, maximum)
+            except ValueError:
+                limited[group] = rule
+        if not limited:
+            return
+        # Conditional selectors can reduce the count or choose a different
+        # palette. Resolve the actual scenes only when a pool may be too small.
+        for index in range(self._dataset.count):
+            labels = self.assignment(index)
+            group = tuple(sorted(labels.items()))
+            if group in limited:
+                space = self._dataset_space(labels)
+                scene = self._dataset_scene(
+                    SampleKey(self.seed, self.split, index), space, labels
+                )
+                validate_capacity(
+                    space, limited[group], len(scene.curves), style=scene.style
+                )
+
+    @cached_property
+    def _assignments(self) -> tuple[dict[str, str], ...]:
+        """Return finite quota assignments in index order."""
+        if self._dataset is None:
+            return ()
+        return allocate(self._dataset, SampleKey(self.seed, self.split, 0))
+
+    @cached_property
+    def _preset_weights(self) -> tuple[tuple[str, ...], tuple[float, ...]]:
+        """Return preset labels and normalized weights in name order."""
+        if self._dataset is None:
+            return (), ()
+        names = tuple(sorted(self._dataset.presets))
+        total = sum(self._dataset.presets[name].weight for name in names)
+        return names, tuple(
+            self._dataset.presets[name].weight / total for name in names
+        )
+
+    def assignment(self, index: int) -> dict[str, str]:
+        """Return the quota labels and selected preset for an index."""
+        key = SampleKey(self.seed, self.split, index)
+        if self._dataset is None:
+            return {}
+        if index >= self._dataset.count:
+            raise IndexError(index)
+        labels = self._assignments[index].copy() if self._assignments else {}
+        if self._presets:
+            names, probabilities = self._preset_weights
+            selected = key.rng("dataset", "preset").choice(len(names), p=probabilities)
+            labels["preset"] = names[int(selected)]
+        return labels
+
+    def resolve_count(self, count: int | None = None) -> int:
+        """Return the finite count and verify any explicit count agrees."""
+        if count is None:
+            if self._dataset is None:
+                raise ValueError("Specify a count when dataset settings are absent")
+            return self._dataset.count
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise ValueError("Count must be a nonnegative integer")
+        if self._dataset is not None and count != self._dataset.count:
+            raise ValueError(
+                f"Count must equal the configured dataset count {self._dataset.count}"
+            )
+        return count
+
+    def _dataset_space(self, labels: dict[str, str]) -> SplitSpace:
+        """Return the selected preset or the common space."""
+        return (
+            self._presets[labels["preset"]]
+            if "preset" in labels
+            else self._finite_space
+        )
+
+    def _dataset_scene(
+        self,
+        key: SampleKey,
+        space: SplitSpace,
+        labels: dict[str, str],
+        *,
+        curve_attempt: int = 0,
+    ) -> Scene:
+        """Sample the finite scene with the assigned instance selector."""
+        return sample_scene(
+            key,
+            space,
+            instances=labels.get("instances"),
+            assigned_instances=self._has_instance_quota,
+            curve_attempt=curve_attempt,
+        )
+
+    @cached_property
+    def _dataset_identity(self) -> str:
+        """Return the finite sample identity without annotation settings."""
+        settings = self.settings()
+        del settings["profile"]
+        return identity_digest(settings)
+
     def scene(self, index: int) -> Scene:
-        """Return the resolved scene without drawing it.
+        """Return the resolved scene, with measurement if configured.
 
         Args:
             index: Zero-based sample index.
 
         Returns:
-            The resolved scene without drawing it.
+            The resolved scene selected for this index.
         """
         if self._reservation is not None:
             return self._reserved_sample(index, self._reservation)[0]
-        return sample_scene(SampleKey(self.seed, self.split, index), self.space)
+        key = SampleKey(self.seed, self.split, index)
+        if self._dataset is None:
+            return sample_scene(key, self.space)
+        if self._dataset.overlap is not None:
+            result = self.dataset_result(index)
+            selected = scene_from_spec(result.spec)
+            content = result.spec.content
+            selected.rejections = content.rejections
+            selected.draw_trace = content.draw_trace
+            selected.quality = next(
+                (
+                    tier
+                    for tier in self._dataset_space(result.labels).quality
+                    if tier.name == content.quality
+                ),
+                None,
+            )
+            return selected
+        labels = self.assignment(index)
+        return self._dataset_scene(key, self._dataset_space(labels), labels)
 
     def spec(self, index: int, *, subset: str | None = None) -> SampleSpec:
-        """Resolve one sample without drawing it.
+        """Resolve one sample, with measurement if configured.
 
         Args:
             index: Zero-based sample index.
@@ -165,7 +405,63 @@ class Generator(Struct, frozen=True, dict=True):
             return replace(self, subset=subset).spec(index)
         if self._reservation is not None:
             return self._reserved_sample(index, self._reservation)[1]
-        return resolve(SampleKey(self.seed, self.split, index), self.space)
+        key = SampleKey(self.seed, self.split, index)
+        if self._dataset is None:
+            return resolve(key, self.space)
+        return self.dataset_result(index).spec
+
+    def dataset_result(self, index: int) -> DatasetResult:
+        """Return the finite spec and its assignment and measurement outcome."""
+        if self._dataset is None:
+            raise ValueError("Dataset results require a finite dataset configuration")
+        key = SampleKey(self.seed, self.split, index)
+        labels = self.assignment(index)
+        space = self._dataset_space(labels)
+        overlap = self._dataset.overlap
+        rule = overlap_rule(labels, overlap)
+
+        scene = self._dataset_scene(key, space, labels)
+        spec = resolve(key, space, scene=scene)
+        if self._dataset.appearance:
+            spec = apply_appearance(spec, key, labels, self._dataset.appearance, space)
+        spec = replace(
+            spec,
+            config_hash=identity_digest([spec.config_hash, self._dataset_identity]),
+        )
+        if overlap is None or rule is None:
+            return DatasetResult(spec, labels)
+
+        def candidate(attempt: int) -> SampleSpec:
+            retry = self._dataset_scene(key, space, labels, curve_attempt=attempt)
+            content = content_spec(retry, space)
+            if (
+                content.size,
+                content.x_scale,
+                content.y_scale,
+                len(content.curves),
+                retry.style,
+                content.draw_trace,
+            ) != (
+                spec.content.size,
+                spec.content.x_scale,
+                spec.content.y_scale,
+                len(spec.content.curves),
+                spec.appearance.style,
+                spec.content.draw_trace,
+            ):
+                raise SampleRejection(
+                    "Overlap retry changed the template layout or selectors"
+                )
+            return replace(spec, content=content)
+
+        return select_overlap(
+            spec, candidate, labels, overlap, rule, key, self.font_assets
+        )
+
+    @property
+    def font_assets(self) -> FontRegistry:
+        """Return the local replay font registry."""
+        return dict(self._finite_space.drawing.font_files)
 
     def settings(self) -> dict[str, Any]:
         """Return archive settings with font digests and reservation version.
@@ -174,8 +470,17 @@ class Generator(Struct, frozen=True, dict=True):
             Archive settings with custom font digests in place of paths.
         """
         settings: dict[str, Any] = to_builtins(self)
-        space = space_settings(self.space, include_font_paths=False)
-        registry = self.space.drawing.font_files
+        del settings["dataset_snapshot"]
+        del settings["_space_snapshot"]
+        if self._dataset is not None:
+            settings["dataset"] = to_builtins(self._dataset)
+            settings["dataset_version"] = 2
+            if self._dataset.overlap is not None:
+                from .fields.overlap import measurement_backend
+
+                settings["overlap_backend"] = measurement_backend()
+        space = space_settings(self._finite_space, include_font_paths=False)
+        registry = self.font_assets
         if registry:
             space["drawing"]["font_files"] = {
                 name: identify_font(name, registry).sha256 for name in registry
@@ -211,9 +516,23 @@ class Generator(Struct, frozen=True, dict=True):
         return make_sample(
             self.spec(index),
             profile=self.profile,
-            font_assets=self.space.drawing.font_files,
+            font_assets=self.font_assets,
             retain_paths=retain_paths,
         )
+
+
+@lru_cache(maxsize=4)
+def _preset_spaces(
+    space_snapshot: bytes, dataset_snapshot: bytes
+) -> dict[str, SplitSpace]:
+    """Compile preset overlays once per immutable configuration in a worker."""
+    from .config.loader import preset_space
+
+    base = decode(space_snapshot, type=SplitSpace)
+    return {
+        name: preset_space(base, preset.space, f"dataset.presets.{name}.space")
+        for name, preset in decode_dataset_snapshot(dataset_snapshot).presets.items()
+    }
 
 
 class Dataset[T]:
@@ -243,6 +562,8 @@ class Dataset[T]:
         """
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             raise ValueError("Count must be a nonnegative integer")
+        if isinstance(source, Generator):
+            source.resolve_count(count)
         self.source = source
         self.count = count
         self.transform = transform
@@ -250,18 +571,26 @@ class Dataset[T]:
     @overload
     @staticmethod
     def online(
-        generator: Generator, count: int, transform: None = None
+        generator: Generator, count: int | None = None, transform: None = None
     ) -> Dataset[Sample]: ...
 
     @overload
     @staticmethod
     def online(
-        generator: Generator, count: int, transform: Callable[[Sample], T]
+        generator: Generator, count: int | None, transform: Callable[[Sample], T]
+    ) -> Dataset[T]: ...
+
+    @overload
+    @staticmethod
+    def online(
+        generator: Generator, *, transform: Callable[[Sample], T]
     ) -> Dataset[T]: ...
 
     @staticmethod
     def online(
-        generator: Generator, count: int, transform: Callable[[Sample], T] | None = None
+        generator: Generator,
+        count: int | None = None,
+        transform: Callable[[Sample], T] | None = None,
     ) -> Dataset[Sample] | Dataset[T]:
         """Return a finite view over an online generator.
 
@@ -274,6 +603,7 @@ class Dataset[T]:
         Returns:
             A finite view over an online generator.
         """
+        count = generator.resolve_count(count)
         if transform is None:
             return Dataset(generator, count, _identity)
         return Dataset(generator, count, transform)

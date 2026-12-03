@@ -9,10 +9,11 @@ import and restore the caller's environment afterward.
 import atexit
 import os
 import sys
+from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -185,4 +186,39 @@ def chart_image(canvas: FigureCanvasAgg, effects: Effects) -> np.ndarray:
         noise=effects.noise,
         noise_seed=int(effects.noise_seed, 16),
         jpeg_quality=effects.jpeg_quality,
+    )
+
+
+def validate_paint(
+    palette: tuple[str, ...] | None,
+    styles: Iterable[str] | None,
+    markers: tuple[str, ...] | None,
+) -> None:
+    """Check that Agg can interpret the requested color, style, and marker names."""
+    for color in palette or ():
+        mpl.colors.to_rgba(color)
+    for style in styles or ():
+        stroke_identity(style, "None")
+    for marker in markers or ():
+        stroke_identity("-", marker)
+
+
+@cache
+def color_identity(color: str) -> tuple[float, float, float, float]:
+    """Return the canonical rgba channels of a Matplotlib color."""
+    return mpl.colors.to_rgba(color)
+
+
+@cache
+def stroke_identity(style: str, marker: str) -> tuple[str, str]:
+    """Return the canonical Agg line style and marker names."""
+    from matplotlib.lines import Line2D
+
+    line = Line2D([], [], linestyle=cast(Any, style), marker=marker)
+    marker_name = str(line.get_marker())
+    return (
+        str(line.get_linestyle()),
+        "None"
+        if not marker_name.strip() or marker_name.lower() == "none"
+        else marker_name,
     )
