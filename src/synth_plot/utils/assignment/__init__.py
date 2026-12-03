@@ -98,7 +98,6 @@ def assign_exact(
     if not cardinality:
         return []
 
-    # Dummy rows and columns fix the pair count without changing real scores.
     size = count_rows + count_cols - cardinality
     costs = np.full((size, size), np.inf)
     costs[:count_rows, :count_cols][allowed] = -weights

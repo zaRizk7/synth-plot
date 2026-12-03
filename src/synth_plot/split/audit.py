@@ -113,7 +113,6 @@ def audit_manifest(manifest: Manifest) -> dict[str, JSON]:
                     }
                 )
         for band in range(5):
-            # At most four differing bits leave at least one identical band.
             bits = (row.perceptual_hash >> (13 * band)) & ((1 << 13) - 1)
             candidates = neighbors.setdefault((band, bits), {})
             for (split, fingerprint), identifier in candidates.items():

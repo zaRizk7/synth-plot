@@ -1,11 +1,13 @@
-"""Reusable Typer option annotations for the CLI and project tools."""
+"""Reusable Typer option annotations for the CLI and project tools.
+
+Typer reads option metadata from each runtime Annotated object.
+"""
 
 from pathlib import Path
 from typing import Annotated, Literal
 
 from typer import Option
 
-# Typer reads option metadata from the runtime Annotated object.
 ConfigPaths = Annotated[
     list[Path] | None, Option("--config", help="Apply a TOML or JSON overlay.")
 ]

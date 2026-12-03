@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from msgspec import Meta
 from numpy.typing import NDArray
 
 from ..utils.metadata import describe_field
@@ -45,46 +44,22 @@ type SampleStep = Annotated[
     describe_field("Distance in pixels between target path samples."),
 ]
 
-_AXIS_DEFAULTS: dict[str, Any] = {
-    "kind": "linear",
-    "knots": (),
-    "linthresh": 0.2,
-    "power": 1.5,
-}
 type AxisKind = Annotated[
     Literal[
         "linear", "log", "exponential", "symlog", "custom", "logit", "power", "date"
     ],
-    Meta(
-        extra={"description": "Name of the axis transform."},
-        extra_json_schema={"default": _AXIS_DEFAULTS["kind"]},
-    ),
+    describe_field("Name of the axis transform."),
 ]
 type ScaleKnots = Annotated[
     tuple[tuple[float, float], ...],
-    Meta(
-        extra={
-            "description": "Pairs of increasing input and output coordinates for a custom scale."
-        },
-        extra_json_schema={"default": _AXIS_DEFAULTS["knots"]},
+    describe_field(
+        "Pairs of increasing input and output coordinates for a custom scale."
     ),
 ]
 type SymLogThreshold = Annotated[
-    float,
-    Meta(
-        extra={
-            "description": "Extent of the linear region for the symmetric log scale."
-        },
-        extra_json_schema={"default": _AXIS_DEFAULTS["linthresh"]},
-    ),
+    float, describe_field("Extent of the linear region for the symmetric log scale.")
 ]
-type ScalePower = Annotated[
-    float,
-    Meta(
-        extra={"description": "Exponent for the power scale."},
-        extra_json_schema={"default": _AXIS_DEFAULTS["power"]},
-    ),
-]
+type ScalePower = Annotated[float, describe_field("Exponent for the power scale.")]
 type _X[T] = Annotated[T, describe_field("Scale for x data coordinates.")]
 type _Y[T] = Annotated[T, describe_field("Scale for y data coordinates.")]
 type _Scale = Annotated[
@@ -100,9 +75,6 @@ type _PlotBounds = Annotated[
     describe_field(
         "Plot edges in left, bottom, right, top order. None if unavailable."
     ),
-]
-type _PreciseLogit = Annotated[
-    bool, describe_field("Use the stable inverse for logit coordinate transforms.")
 ]
 type _Points = Annotated[bool, describe_field("Include continuous point clouds.")]
 type _Anatomy = Annotated[

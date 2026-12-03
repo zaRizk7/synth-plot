@@ -13,7 +13,7 @@ from synth_plot import Dataset, Generator, SplitSpace
 
 
 def test_shard_formats_match_online_and_resume(tmp_path: Path) -> None:
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
 
     generator = Generator("indexed-shards", space=SplitSpace(sizes=((192, 128),)))
     roots = [tmp_path / item for item in ("serial", "parallel", "spec")]
@@ -75,7 +75,8 @@ def test_indexed_archive_can_expand_partial_shard(tmp_path: Path) -> None:
 
 def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
 
-    from synth_plot.shards import LazyMaps, write_shards
+    from synth_plot.storage.shards.records import LazyMaps
+    from synth_plot.storage.shards.writer import write_shards
 
     generator = Generator("partial", space=SplitSpace(sizes=((192, 128),)))
     write_shards(generator, tmp_path, 1)
@@ -99,7 +100,7 @@ def test_shard_defers_dense_fields_and_repairs_index(tmp_path: Path) -> None:
 def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
 
     from synth_plot import Holdout
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
 
     generator = Generator("fails", space=SplitSpace(exclude=(Holdout(),), attempts=1))
     with pytest.raises(ValueError, match=r"Sample train/default\[0\]"):
@@ -111,7 +112,8 @@ def test_shard_records_a_failed_sample_key(tmp_path: Path) -> None:
 
 def test_compact_record_recovers_exact_paths_and_masks(tmp_path: Path) -> None:
 
-    from synth_plot.shards import Record, write_shards
+    from synth_plot.storage.shards.records import Record
+    from synth_plot.storage.shards.writer import write_shards
 
     generator = Generator("compact", space=SplitSpace(sizes=((192, 128),)))
     write_shards(generator, tmp_path, 1)
@@ -133,7 +135,7 @@ def test_compact_record_recovers_exact_paths_and_masks(tmp_path: Path) -> None:
 
 
 def test_coverage_delta_codec_is_lossless() -> None:
-    from synth_plot.shards import ArrayRecord
+    from synth_plot.storage.shards.records import ArrayRecord
 
     random = np.random.default_rng(34)
     coverage = random.integers(0, 256, size=(3, 30, 40)).astype(np.float32) / 255
@@ -149,7 +151,7 @@ def test_coverage_delta_codec_is_lossless() -> None:
 
 
 def test_resume_repairs_mismatched_index_identity(tmp_path: Path) -> None:
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
 
     source = Generator("index identity", space=SplitSpace(sizes=((192, 128),)))
     write_shards(source, tmp_path, 1)
@@ -172,7 +174,7 @@ def test_resume_checks_stored_profile_even_with_matching_index_config(
     from msgspec.structs import replace
 
     from synth_plot import Profile
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
 
     root, other = tmp_path / "expected", tmp_path / "wrong"
     source = Generator("resume stored targets", profile=Profile(targets=("binary",)))
@@ -194,7 +196,7 @@ def test_named_archives_reject_resume_across_evaluation_policies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, format_name: str
 ) -> None:
     from synth_plot import Profile, write_dataset
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
 
     source = Generator(
         "review",

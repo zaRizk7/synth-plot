@@ -1,0 +1,60 @@
+# Developer tools and verification
+
+Use `verify.py` for local and hosted gates. Follow staged checks through `commit_rules.py` and `related_review.py`. Use the benchmark and calibration tools with their declared workloads. Review any changed command against its tests and the workflow.
+
+| Module | Responsibility |
+| --- | --- |
+| [`tools/benchmark_profiles.py`](../../../../../tools/benchmark_profiles.py) | Measure declared workloads and process memory on POSIX hosts. |
+| [`tools/calibrate.py`](../../../../../tools/calibrate.py) | Calibrate difficulty on a frozen prefix of the training namespace. |
+| [`tools/calibrate_corruptions.py`](../../../../../tools/calibrate_corruptions.py) | Measure corruption severity against a fixed training prefix. |
+| [`tools/commit_rules.py`](../../../../../tools/commit_rules.py) | Check staged changes and commit history with one set of repository rules. |
+| [`tools/evaluation_reference.py`](../../../../../tools/evaluation_reference.py) | Build the fixed training feature prefix for evaluation distances. |
+| [`tools/related_review.py`](../../../../../tools/related_review.py) | Generate module pointers and check review records against Git snapshots. |
+| [`tools/normalize_notebooks.py`](../../../../../tools/normalize_notebooks.py) | Normalize saved teaching notebook outputs. |
+| [`tools/release_build.py`](../../../../../tools/release_build.py) | Build a tagged release with a reproducible source timestamp. |
+| [`tools/check_shard_publication.py`](../../../../../tools/check_shard_publication.py) | Check the bounded shard publication model. |
+| [`tools/verify_installed_replay.py`](../../../../../tools/verify_installed_replay.py) | Compare CLI output with API replay in an installed environment. |
+| [`tools/verify.py`](../../../../../tools/verify.py) | Run the same verification checks on local and hosted environments. |
+
+Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py).
+
+```related-files
+[tooling]
+prefixes = ["tools/"]
+files = [
+    ".agents/skills/benchmark-checklist/SKILL.md",
+    ".agents/skills/create-formal-verification-skill/SKILL.md",
+    ".agents/skills/create-verification-skill/SKILL.md",
+    ".agents/skills/create-verification-skill/references/generate-and-replay.md",
+    ".agents/skills/maintain-formal-verification-skill/SKILL.md",
+    ".agents/skills/maintain-verification-skill/SKILL.md",
+    ".agents/skills/synth-plot-engineering/SKILL.md",
+    ".agents/skills/synth-plot-engineering/references/related-review.md",
+    ".agents/skills/synth-plot-review/SKILL.md",
+    ".agents/skills/synth-plot-implement-review/SKILL.md",
+    ".agents/skills/verify-generate-and-replay/SKILL.md",
+    ".agents/skills/verify-shard-publication/SKILL.md",
+    ".githooks/commit-msg",
+    ".githooks/pre-commit",
+    ".githooks/pre-push",
+    ".github/workflows/verify.yml",
+    "configs/development/benchmarks.toml",
+    "tests/golden_reference.py",
+    "tests/test_commit_rules.py",
+    "tests/test_related_review.py",
+]
+```
+
+```related-files
+[teaching-notebooks]
+files = [
+    "notebooks/01-quickstart.ipynb",
+    "notebooks/02-configuration-and-targets.ipynb",
+    "notebooks/03-replay-and-archives.ipynb",
+    "notebooks/04-evaluation-and-robustness.ipynb",
+    "notebooks/05-pytorch-training.ipynb",
+    "notebooks/README.md",
+    "tests/test_normalize_notebooks.py",
+    "tools/normalize_notebooks.py",
+]
+```

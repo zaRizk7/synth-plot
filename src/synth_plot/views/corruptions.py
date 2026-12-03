@@ -15,8 +15,6 @@ from ..fields.masks import VISIBLE_FIELDS
 from ..render.effects import photometric
 from ..sample.records import Profile, Sample
 from ..spec.records import (
-    BASE_SCHEMA_VERSION,
-    SPEC_SCHEMA_VERSION,
     SampleSpec,
 )
 from ..spec.replay import make_sample
@@ -279,14 +277,7 @@ def counterfactual(
         legend_order=legend_order,
     )
     changed = make_sample(
-        replace(
-            spec,
-            schema_version=SPEC_SCHEMA_VERSION
-            if spec.font_asset
-            else BASE_SCHEMA_VERSION,
-            semantics_version=max("0.3", spec.semantics_version),
-            appearance=appearance,
-        ),
+        replace(spec, appearance=appearance),
         profile=profile,
         font_assets=font_assets,
     )

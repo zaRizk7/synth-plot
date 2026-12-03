@@ -12,7 +12,7 @@ from commitizen.providers import get_provider
 
 
 class SynthPlotCommitizen(ConventionalCommitsCz):
-    """Use a minor bump for breaking changes while the package is below one."""
+    """Limit prerelease package increments to a feature or a breaking change."""
 
     def __init__(self, config: BaseConfig) -> None:
         """Load the project's commit rules and version bump mapping.
@@ -23,12 +23,13 @@ class SynthPlotCommitizen(ConventionalCommitsCz):
         """
         super().__init__(config)
         current = get_provider(config).get_version()
-        breaking = "MINOR" if current.split(".", 1)[0] == "0" else "MAJOR"
+        development = current.split(".", 1)[0] == "0"
+        breaking = "MINOR" if development else "MAJOR"
         self.bump_map = {
             r"^.+!$": breaking,
             r"^BREAKING[\-\ ]CHANGE": breaking,
             r"^feat": "MINOR",
-            r"^fix": "PATCH",
-            r"^perf": "PATCH",
         }
+        if not development:
+            self.bump_map.update({r"^fix": "PATCH", r"^perf": "PATCH"})
         self.bump_map_major_version_zero = self.bump_map

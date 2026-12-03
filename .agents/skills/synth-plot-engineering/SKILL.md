@@ -9,22 +9,14 @@ Use Extreme Programming (XP) to make small, verified changes. Trace each change 
 
 ## Orient in the codebase
 
-Start with [the public API and sample format](../../../README.md). Read the relevant slice of [the local implementation plan](../../../plan/implementation.md) if it exists. Use the current files and tests to verify the implemented behavior.
+Start with [the public API and sample format](../../../README.md). Read the relevant slice of `plan/implementation.md` if it exists. Use the current files and tests to verify the implemented behavior.
 
-| Work | Start here |
-| --- | --- |
-| Configuration, defaults, and validation | `config/loader.py`, `config/settings.py`, `configs/default/generation.toml`, `tests/test_splits.py` |
-| Resolved specs, canonical encoding, and replay | `spec/resolution.py`, `spec/records.py`, `spec/replay.py`, `tests/test_splits.py` |
-| Evaluation quotas, policy checks, and manifests | `split/`, `configs/default/evaluation.toml`, `tests/test_evaluation_splits.py` |
-| Seeds, expression trees, observations, and holdouts | `sampling/`, `tests/test_splits.py` |
-| Difficulty measures and training calibration | `sampling/complexity.py`, `tools/calibrate.py` |
-| Native drawing, transforms, clipping, and artist layers | `render/`, `tests/test_geometry.py` |
-| Path resampling, landmarks, crossings, and masks | `fields/`, `tests/test_geometry.py` |
-| Sample generation, loading, archive integrity, and resume | `dataset.py`, `storage/bundles.py`, `storage/shards/`, `tests/test_acceptance.py`, `tests/test_shards.py` |
-| Warps, corruptions, metrics, and inspections | `views/`, `render/effects.py`, `eval/`, `cli/inspection.py`, `tests/test_views.py` |
-| Shared assignment, codecs, digests, resources, and workers | `utils/`, `tests/test_shards.py` |
-| Release preparation and verification | `release/`, `sample/fingerprints.py`, `tools/verify.py`, `tools/commit_rules.py`, `tests/test_release.py` |
-| Command-line interface and optional PyTorch adapter | `cli/`, `torch/__init__.py`, `tests/test_torch.py` |
+Use the [module references](references/modules/README.md) to find the
+implementation owner, public entry points, and focused tests. Read the
+[related-file workflow](references/related-review.md) before changing a
+mapped group. Recheck the owning modules and linked contracts against the
+staged diff. Update module guidance and pointers when files or behavior
+change.
 
 Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. Import directly from the module that defines the symbol within the package. Keep documented package imports available. Update this map when ownership or entry points change.
 
@@ -34,7 +26,7 @@ Keep runtime settings in `configs/default/` and benchmarks in
 Read bundled resources through `utils.resources.resource` in a checkout or installed
 wheel. Write generated calibration reports under ignored `reports/calibration/`.
 
-Load user settings with `config.load_config`. It checks annotation target names against the same registry used during rendering. Use `config/settings.py` for generation settings. Use `sample/` for profiles, sample records, and coordinate transforms. Edit generation, drawing, and profile settings in `generation.toml`. Edit the style presets in `themes.toml`. Run `config init OUTPUT.toml` to create an editable workspace config from the packaged generation defaults. Use `config show`, `config export`, and `config validate` to check effective settings. Set expression bounds and curve and grid distributions under `space.distributions`. Keep the ordered expression parameter names in `config.settings.EXPRESSION_PARAMETERS` for stable random streams and replay. Define primitive formulas in `sampling/expression_functions.py`. Keep expression traversal in `sampling/expressions.py`. Use expression coordinates for analysis and retain the legacy detection rules for stored specs. The CLI uses the same loader for file overlays and `--set`. Resolve custom font references in `config/fonts.py`. Load the registered font for rendering in `render/agg.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render/` to draw axes and artists, then capture native paths and raster layers in `RenderResult`. Use `fields/` to resolve target prerequisites and assemble maps. Read per-instance paths, dense maps, masks, and landmarks in their owning submodules. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
+Load user settings with `config.load_config`. It checks annotation target names against the same registry used during rendering. Use `config/settings.py` for generation settings. Use `sample/` for profiles, sample records, and coordinate transforms. Edit generation, drawing, and profile settings in `generation.toml`. Edit the style presets in `themes.toml`. Run `config init OUTPUT.toml` to create an editable workspace config from the packaged generation defaults. Use `config show`, `config export`, and `config validate` to check effective settings. Set expression bounds and curve and grid distributions under `space.distributions`. Keep the ordered expression parameter names in `config.settings.EXPRESSION_PARAMETERS` for stable random streams and replay. Define primitive formulas in `sampling/expression_functions.py`. Keep expression traversal in `sampling/expressions.py`. Use expression coordinates for analysis. Use the sample schema and render semantics declared in `spec/records.py`. Keep font identity optional. Reject retired wire layouts. The CLI uses the same loader for file overlays and `--set`. Resolve custom font references in `config/fonts.py`. Load the registered font for rendering in `render/agg.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render/` to draw axes and artists, then capture native paths and raster layers in `RenderResult`. Use `fields/` to resolve target prerequisites and assemble maps. Read per-instance paths, dense maps, masks, and landmarks in their owning submodules. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
 
 For a sample defect, reproduce with the seed, split, index, config, and profile. Compare the sampled observations, native display geometry, and extracted targets in that order. Use the smallest fixture that exposes the difference. For example, check plotted geometry and the artist alpha separately when a dashed or translucent stroke has an unexpected mask.
 
@@ -61,8 +53,7 @@ Keep helpers with callers across unrelated packages in `utils/`, grouped by purp
 Use `Sample.paths_for_targets` in operations that also work with retained
 paths. Keep the instance array list in `sample/records.py`. Use
 `sample/fingerprints.py` for decoded annotation digests. Bind the digest
-version to the manifest root and carry it in the rebuild key. Verify earlier
-manifests with their original digest rules. Include the evaluation policy
+version to the manifest root and carry it in the rebuild key. Verify the policy, annotation digest version, and configuration binding. Include the evaluation policy
 version in the archive identity when a generator uses a named subset.
 Use `Config.fingerprint()` to bind the effective configuration to new
 manifest roots and compare it with the configuration in a release. Retain
@@ -85,3 +76,22 @@ Run the core gate in an environment without optional dependencies.
   easier to call, understand, or test. Keep short, single-use steps inline
   when extraction would make the workflow harder to follow. Verify the
   extracted operation directly and check its existing caller.
+
+## Protect architectural boundaries
+
+Before changing a public API or moving a package boundary, compare two
+designs. Show which module owns each piece of state, what callers have to
+know, and which compatibility checks distinguish the designs.
+
+For a repeated review finding, identify the earlier instances and fix the
+shared cause. Prefer a single owner or a type constraint. Use a lint or
+behavior test when it can reproduce the concrete failure. Keep judgment
+calls in the relevant module guidance. For performance claims, use the
+[benchmark checklist](../benchmark-checklist/SKILL.md).
+
+## Run focused verification
+
+Use [installed generation and replay](../verify-generate-and-replay/SKILL.md)
+for consumer checks. Use [the bounded shard publication model](../verify-shard-publication/SKILL.md)
+when inspecting publication order. Use [implement and review](../synth-plot-implement-review/SKILL.md)
+for an authorized sequence of independent reviews.

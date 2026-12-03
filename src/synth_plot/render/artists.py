@@ -120,7 +120,6 @@ def draw_series(
             )
             distractors.append(("band_edge", i + 1, band))
         if curve.errorbar:
-            # Error bars appear only on observed points.
             lower, upper = _uncertainty(data[:, 1], curve, scene.y_scale, paint)
             errors = np.vstack((lower, upper))[:, curve.observed]
             observed_x, observed_y = data[curve.observed].T

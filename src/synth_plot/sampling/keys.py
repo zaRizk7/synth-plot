@@ -12,7 +12,7 @@ from numpy.random import Generator as Random
 
 from ..sample.types import RootSeed, SampleIndex, SplitName, SubsetName
 from ..utils.digest import identity_digest
-from ..utils.serialization import legacy_json
+from ..utils.serialization import encode_standard_json
 from .types import _Attempt
 
 digest = identity_digest
@@ -51,7 +51,9 @@ class SampleKey(Struct, frozen=True):
         """
         if self.attempt:
             path = ("reservation", self.attempt, *path)
-        payload = legacy_json((self.seed, self.split, self.subset, self.index, path))
+        payload = encode_standard_json(
+            (self.seed, self.split, self.subset, self.index, path)
+        )
         return hashlib.blake2b(
             payload, digest_size=16, person=b"synth-plot-node"
         ).hexdigest()

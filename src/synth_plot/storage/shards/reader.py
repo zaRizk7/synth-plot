@@ -10,7 +10,7 @@ from pathlib import Path
 from msgspec.json import decode as decode_json
 
 from ...config.types import FontRegistry
-from ...sample.fingerprints import ANNOTATION_DIGEST_VERSION, annotation_digest
+from ...sample.fingerprints import annotation_digest
 from ...sample.records import Sample
 from ...spec.replay import make_sample
 from ...utils.digest import byte_sha256
@@ -93,15 +93,10 @@ class ShardArchive:
                     spec, profile=record.profile, font_assets=self.font_assets
                 )
             image = decode_rgb(read_member(archive, entry.image))
-        return unpack_sample(record, image, exact=spec.semantics_version > "0.1")
+        return unpack_sample(record, image)
 
-    def materialized_fingerprints(
-        self, *, annotation_version: int = ANNOTATION_DIGEST_VERSION
-    ) -> Iterator[tuple[str, str, str, str]]:
+    def materialized_fingerprints(self) -> Iterator[tuple[str, str, str, str]]:
         """Verify and fingerprint materialized entries in shard order.
-
-        Args:
-            annotation_version: Digest contract for the sample annotations.
 
         Yields:
             The sample ID and digests of its spec, RGB pixels, and annotations.
@@ -123,7 +118,7 @@ class ShardArchive:
                 raise ValueError(f"Invalid shard index at sample {first}")
             with tar.open("rb") as archive:
                 for index, entry in enumerate(table.entries, start=first):
-                    record, spec = read_entry(archive, entry, self.manifest, index)
+                    record, _ = read_entry(archive, entry, self.manifest, index)
                     if entry.image is None:
                         raise ValueError(f"Missing shard image at {index}")
                     image = decode_rgb(read_member(archive, entry.image))
@@ -131,10 +126,5 @@ class ShardArchive:
                         entry.sample_id,
                         byte_sha256(record.spec),
                         byte_sha256(image.tobytes()),
-                        annotation_digest(
-                            unpack_sample(
-                                record, image, exact=spec.semantics_version > "0.1"
-                            ),
-                            version=annotation_version,
-                        ),
+                        annotation_digest(unpack_sample(record, image)),
                     )

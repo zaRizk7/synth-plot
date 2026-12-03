@@ -58,7 +58,6 @@ def segmentation(
         maps["visible_multilabel"] = visible > 0
     if requested.intersection(("binary", "semantic", "instance", "panoptic")):
         instance = np.zeros(coverage.shape[1:], dtype=np.uint16)
-        # Higher IDs are painted later and win ties.
         for index in range(len(visible)) if order is None else order:
             instance[visible[index] > 0] = index + 1
         binary = instance > 0

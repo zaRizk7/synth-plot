@@ -65,14 +65,11 @@ FIELD_DEPENDENCIES = {
 }
 
 
-def select_fields(
-    profile: Profile, *, legacy: bool = False
-) -> tuple[set[str], set[str]]:
+def select_fields(profile: Profile) -> tuple[set[str], set[str]]:
     """Select output fields and resolve their prerequisites.
 
     Args:
         profile: Controls which targets to compute and return.
-        legacy: Use the legacy target set for an older specification when true.
 
     Returns:
         A tuple of requested fields and their full dependency set.
@@ -99,8 +96,6 @@ def select_fields(
     )
     if unknown := requested - FIELD_TIERS.keys():
         raise ValueError(f"Unknown target fields: {', '.join(sorted(unknown))}")
-    if legacy:
-        requested.difference_update(("geometric_coverage", "soft", "landmark_heatmap"))
     if profile.tiers is not None:
         requested = {name for name in requested if FIELD_TIERS[name] in profile.tiers}
     resolved: set[str] = set()
@@ -255,10 +250,7 @@ def derive_targets(
         A tuple of instances, target maps keyed by name, and chart metadata.
     """
     metadata = render.metadata
-    if spec.semantics_version > "0.1":
-        metadata["field_tiers"] = {
-            name: FIELD_TIERS[name] for name in sorted(requested)
-        }
+    metadata["field_tiers"] = {name: FIELD_TIERS[name] for name in sorted(requested)}
     ink, front = render.ink, render.front
     if ink is None or front is None:
         return [], {}, metadata
@@ -282,7 +274,6 @@ def derive_targets(
                 (height, width),
                 profile.field_radius,
                 profile.affinity_steps,
-                exact=spec.semantics_version > "0.1",
             )
         )
     update_landmarks(

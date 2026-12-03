@@ -57,9 +57,6 @@ class Config(Struct, frozen=True):
         splits = {}
         for name, space in self.splits.items():
             settings = space_settings(space, include_font_paths=include_font_paths)
-            if "distributions" in common and "distributions" not in settings:
-                # The split resets the common settings to the packaged bounds.
-                settings["distributions"] = to_builtins(space.distributions)
             _mark_replacements(common, settings)
             splits[name] = settings
         values["space"] = common

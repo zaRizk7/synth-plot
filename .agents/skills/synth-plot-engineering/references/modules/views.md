@@ -1,0 +1,22 @@
+# Views and corruptions
+
+Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Check image and annotation alignment, retained paths, and view identity. Follow metrics into `eval/`.
+
+| Module | Responsibility |
+| --- | --- |
+| [`views/__init__.py`](../../../../../src/synth_plot/views/__init__.py) | Public imports for views operations and records. |
+| [`views/corruptions.py`](../../../../../src/synth_plot/views/corruptions.py) | Build paired views with configured corruptions and counterfactuals. |
+| [`views/transforms.py`](../../../../../src/synth_plot/views/transforms.py) | Warp sample images and their geometry together. |
+| [`views/types.py`](../../../../../src/synth_plot/views/types.py) | Field types for chart warps and corruptions. |
+
+Focused checks: [`tests/test_views.py`](../../../../../tests/test_views.py).
+
+```related-files
+[views]
+prefixes = ["src/synth_plot/views/"]
+files = [
+    "configs/default/corruptions.toml",
+    "notebooks/04-evaluation-and-robustness.ipynb",
+    "tests/test_views.py",
+]
+```

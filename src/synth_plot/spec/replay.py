@@ -7,11 +7,9 @@ from ..sample.records import Profile, Sample
 from ..sample.types import JSON
 from ..sampling import Scene, build_scene
 from .records import (
-    _SUPPORTED_VERSIONS,
     ARCHIVE_SCHEMA,
-    BASE_SCHEMA_VERSION,
-    SPEC_SCHEMA_VERSION,
     SampleSpec,
+    validate_versions,
 )
 
 
@@ -42,10 +40,7 @@ def make_sample(
     from ..fields import RETAINED_PATH_FIELDS, derive_targets, select_fields
     from ..render import render
 
-    if spec.semantics_version not in _SUPPORTED_VERSIONS.get(spec.schema_version, ()):
-        raise ValueError(
-            f"Unsupported sample specification versions {spec.schema_version}/{spec.semantics_version}"
-        )
+    validate_versions(spec.schema_version, spec.semantics_version)
     identifier = spec.sample_id
     content = spec.content
     scene = build_scene(
@@ -56,7 +51,7 @@ def make_sample(
         [curve.build() for curve in content.curves],
     )
     profile = profile or Profile()
-    requested, dependencies = select_fields(profile, legacy=spec.semantics_version == "0.1")
+    requested, dependencies = select_fields(profile)
     extra_paths = retain_paths and "paths" not in dependencies
     if extra_paths:
         dependencies.update(("paths", "ink"))
@@ -111,10 +106,10 @@ def _describe_sample(
     from ..sampling.complexity import difficulty
 
     content = spec.content
-    current_layout = spec.schema_version in (BASE_SCHEMA_VERSION, SPEC_SCHEMA_VERSION)
     metadata.update(
         {
             "schema": ARCHIVE_SCHEMA,
+            "spec_format": spec.spec_format,
             "spec_schema_version": spec.schema_version,
             "semantics_version": spec.semantics_version,
             "index": spec.index,
@@ -146,25 +141,21 @@ def _describe_sample(
             },
         }
     )
-    if spec.semantics_version >= "0.3":
-        metadata["difficulty"] = difficulty(spec)
-        metadata["quality"] = content.quality
-        if current_layout:
-            metadata["presentation"] = content.presentation
-        metadata["scene_case"] = content.scene_case
-        metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
-        metadata["rejections"] = dict(content.rejections)
-        if content.draw_trace:
-            metadata["draw_trace"] = dict(content.draw_trace)
-        _describe_reservation(spec, requested, metadata, current_layout=current_layout)
+    metadata["difficulty"] = difficulty(spec)
+    metadata["quality"] = content.quality
+    metadata["presentation"] = content.presentation
+    metadata["scene_case"] = content.scene_case
+    metadata["intentional_aliasing"] = content.scene_case == "aliased_peak"
+    metadata["rejections"] = dict(content.rejections)
+    if content.draw_trace:
+        metadata["draw_trace"] = dict(content.draw_trace)
+    _describe_reservation(spec, requested, metadata)
 
 
 def _describe_reservation(
     spec: SampleSpec,
     requested: set[str],
     metadata: dict[str, JSON],
-    *,
-    current_layout: bool,
 ) -> None:
     """Attach the frozen evaluation tags and reference distance when required.
 
@@ -172,8 +163,6 @@ def _describe_reservation(
         spec: Resolved specification for one chart.
         requested: Names of the requested output fields.
         metadata: Metadata dictionary to update in place.
-        current_layout: Whether the stored spec uses the current presentation
-            fields.
     """
     content = spec.content
     if spec.subset is None or "/" not in spec.subset:
@@ -181,16 +170,9 @@ def _describe_reservation(
     from ..split.quotas import get_subset
     from ..split.reference import training_distance
 
-    reservation = get_subset(spec.split, spec.subset)
-    if current_layout:
-        reservation = reservation.for_index(spec.index)
+    reservation = get_subset(spec.split, spec.subset).for_index(spec.index)
     metadata.update(reservation.metadata())
-    if current_layout:
-        metadata["ood_distance"] = training_distance(spec)
-    else:
-        metadata["ood_distance"] = float(len(reservation.axes)) * (
-            2 if reservation.severity == "far" else 1
-        )
+    metadata["ood_distance"] = training_distance(spec)
     annotations: list[JSON] = list(sorted(requested))
     trace: dict[str, JSON] = {
         "content": [curve.expression.name for curve in content.curves],

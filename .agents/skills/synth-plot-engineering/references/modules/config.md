@@ -1,0 +1,27 @@
+# Configuration
+
+Start with `load_config` in `loader.py` for file and command-line overlays. Follow validation into `settings.py` and effective values into `Config` in `records.py`. Check defaults, replacement, export and reload, and relative font paths.
+
+| Module | Responsibility |
+| --- | --- |
+| [`config/__init__.py`](../../../../../src/synth_plot/config/__init__.py) | Public imports for config operations and records. |
+| [`config/defaults.py`](../../../../../src/synth_plot/config/defaults.py) | Load the default generation settings shipped with the package. |
+| [`config/fonts.py`](../../../../../src/synth_plot/config/fonts.py) | Identify and verify user-supplied fonts. |
+| [`config/loader.py`](../../../../../src/synth_plot/config/loader.py) | Load and validate generation settings from TOML and JSON overlays. |
+| [`config/records.py`](../../../../../src/synth_plot/config/records.py) | Effective generation settings and split selection. |
+| [`config/settings.py`](../../../../../src/synth_plot/config/settings.py) | Generation settings, packaged defaults, and validation rules. |
+| [`config/types.py`](../../../../../src/synth_plot/config/types.py) | Field types for generator settings and effective configuration. |
+
+Focused checks: [`tests/test_splits.py`](../../../../../tests/test_splits.py), [`tests/test_custom_fonts.py`](../../../../../tests/test_custom_fonts.py).
+
+```related-files
+[config]
+prefixes = ["src/synth_plot/config/"]
+files = [
+    "configs/default/generation.toml",
+    "configs/default/themes.toml",
+    "notebooks/02-configuration-and-targets.ipynb",
+    "tests/test_custom_fonts.py",
+    "tests/test_splits.py",
+]
+```

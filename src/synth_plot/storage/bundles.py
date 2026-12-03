@@ -17,11 +17,11 @@ from PIL import Image
 from ..dataset import SCHEMA, Generator
 from ..sample.coordinates import AxisScale, Coordinates
 from ..sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
-from ..spec.records import SEMANTICS_VERSION, SampleSpec
+from ..spec.records import SEMANTICS_VERSION, SPEC_FORMAT, SampleSpec, validate_versions
 from ..utils.digest import byte_sha256, identity_digest
 from ..utils.files import temporary_path
 from ..utils.images import decode_rgb, encode_png
-from ..utils.serialization import legacy_json, write_json
+from ..utils.serialization import encode_standard_json, write_json
 from ..utils.workers import ordered_spawn
 from .files import atomic_json, lock_writer
 from .metadata import RENDERER
@@ -41,7 +41,7 @@ def _file(root: Path, index: int) -> Path:
 
 
 def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
-    """Write a sample and its configuration identity to a legacy ZIP bundle.
+    """Write a sample and its configuration identity to a ZIP bundle.
 
     Args:
         path: Destination ZIP bundle path.
@@ -79,12 +79,13 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
         if sample.target_profile is not None:
             metadata["target_profile"] = to_builtins(sample.target_profile)
         with ZipFile(temp, "w") as bundle, BytesIO() as packed:
-            np.savez_compressed(packed, allow_pickle=False, **arrays)  # pyright: ignore[reportCallIssue]
+            archive_fields_and_options = dict[str, Any](arrays, allow_pickle=False)
+            np.savez_compressed(packed, **archive_fields_and_options)
             bundle.writestr(
                 ZipInfo("rgb.png"), encode_png(Image.fromarray(sample.image))
             )
             bundle.writestr(ZipInfo("arrays.npz"), packed.getvalue())
-            bundle.writestr(ZipInfo("sample.json"), legacy_json(metadata))
+            bundle.writestr(ZipInfo("sample.json"), encode_standard_json(metadata))
         os.replace(temp, path)
 
 
@@ -116,11 +117,17 @@ def _header(bundle: ZipFile) -> Any:
     info = decode_json(bundle.read("sample.json"))
     if info["sample"]["schema"] != SCHEMA:
         raise ValueError(f"Unsupported sample schema {info['sample']['schema']}")
+    if info["sample"].get("spec_format") != SPEC_FORMAT:
+        raise ValueError("Unsupported sample specification format")
+    validate_versions(
+        info["sample"].get("spec_schema_version"),
+        info["sample"].get("semantics_version"),
+    )
     return info
 
 
 def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Sample:
-    """Read a legacy ZIP bundle and check its index and configuration identity.
+    """Read a ZIP bundle and check its index and configuration identity.
 
     Args:
         path: Path to the stored ZIP sample bundle.
@@ -169,7 +176,6 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
         tuple(params["scale"]),
         tuple(params["offset"]),
         tuple(params["plot_bounds"]) if params.get("plot_bounds") else None,
-        params.get("precise_logit", False),
     )
     hidden = info.get("target_paths_only", False)
     return Sample(
@@ -216,7 +222,7 @@ def _valid_sample(path: Path, configuration: str, split: str, index: int) -> boo
 
 
 def _generate(index: int, generator: Generator, root: Path, configuration: str) -> None:
-    """Generate and write one legacy archive bundle.
+    """Generate and write one archive bundle.
 
     Args:
         index: Zero-based sample index.
@@ -231,7 +237,7 @@ def _generate(index: int, generator: Generator, root: Path, configuration: str) 
 
 
 def _generate_with_arguments(args: tuple[int, Generator, Path, str]) -> None:
-    """Unpack a legacy archive write job for a worker process.
+    """Unpack a archive write job for a worker process.
 
     Args:
         args: Positional arguments or a tuple for one job.
@@ -270,7 +276,6 @@ def write_dataset(
         [SCHEMA, SEMANTICS_VERSION, RENDERER, generator.settings()]
     )
     identity = root / "configuration.json"
-    # A directory lock covers manifest updates and rejects simultaneous writers.
     lock = root / ".writer.lock"
     with lock.open("a+b") as handle:
         lock_writer(handle)
@@ -301,7 +306,7 @@ def write_dataset(
 
 
 class Archive:
-    """Read-only index over legacy ZIP sample bundles.
+    """Read-only index over ZIP sample bundles.
 
     Attributes:
         root: Resolved archive directory.
@@ -311,7 +316,7 @@ class Archive:
     """
 
     def __init__(self, root: Path):
-        """Read the legacy manifest and retain its archive directory.
+        """Read the manifest and retain its archive directory.
 
         Args:
             root: Root directory of the source tree, archive, or release.
@@ -328,10 +333,10 @@ class Archive:
         self.configuration: str = manifest["configuration"]
 
     def __len__(self) -> int:
-        """Return the number of samples declared in the legacy manifest.
+        """Return the number of samples declared in the manifest.
 
         Returns:
-            The number of samples declared in the legacy manifest.
+            The number of samples declared in the manifest.
         """
         return self.count
 

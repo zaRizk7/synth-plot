@@ -38,6 +38,8 @@ class Expression(Struct, frozen=True):
     def __post_init__(self) -> None:
         """Validate node names and arity before evaluation or replay.
 
+        A stochastic expression can store any number of phases.
+
         Raises:
             ValueError: The node name or its operand or parameter count is invalid.
         """
@@ -47,7 +49,6 @@ class Expression(Struct, frozen=True):
                     f"{self.name!r} expression requires two children and no parameters"
                 )
         elif self.name in EXPRESSION_PARAMETERS:
-            # Stored stochastic expressions can contain any number of phases.
             if self.children or (
                 self.name != "stochastic"
                 and len(self.parameters) != len(EXPRESSION_PARAMETERS[self.name])
@@ -123,7 +124,6 @@ class Expression(Struct, frozen=True):
         *,
         domain: tuple[float, float] = (0.0, 1.0),
         resolution: int = 1025,
-        legacy: bool = False,
     ) -> dict[str, JSON]:
         """Estimate features over an interval in normalized expression coordinates.
 
@@ -131,7 +131,6 @@ class Expression(Struct, frozen=True):
             domain: Increasing x bounds in expression coordinates.
             resolution: Requested number of search points, including both endpoints.
                 The analysis uses each representable position once.
-            legacy: Apply the original feature detection used by stored specs.
 
         Returns:
             The search interval, symbolic forms, and estimated feature positions
@@ -147,13 +146,12 @@ class Expression(Struct, frozen=True):
         if type(resolution) is not int or resolution < 2:
             raise ValueError("Analysis resolution must be an integer of at least two")
         grid = np.linspace(low, high, resolution)
-        if not legacy:
-            grid = np.unique(grid)
+        grid = np.unique(grid)
         branches: list[Points] = []
         pole = self.parameters[0] if self.name == "reciprocal" else None
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-            values = self.evaluate(grid, branches, track_poles=not legacy)
-            if legacy or self.name in DERIVATIVES:
+            values = self.evaluate(grid, branches, track_poles=True)
+            if self.name in DERIVATIVES:
                 derivative = self.derivative(grid)
             else:
                 step = EXPRESSION_DERIVATIVE_STEP
@@ -177,36 +175,28 @@ class Expression(Struct, frozen=True):
             "discontinuities": grid[1:][~continuous].tolist(),
             "asymptotes": [pole] if pole is not None else [],
             "domain": [low, high],
-            "infix": self.notation(legacy=legacy),
-            "latex": self.notation(latex=True, legacy=legacy),
-            "roots": _feature_positions(
-                grid, values, continuous, legacy=legacy, roots=True
-            ),
-            "extrema": _feature_positions(
-                grid, derivative, continuous, legacy=legacy, roots=False
-            ),
+            "infix": self.notation(),
+            "latex": self.notation(latex=True),
+            "roots": _feature_positions(grid, values, continuous, roots=True),
+            "extrema": _feature_positions(grid, derivative, continuous, roots=False),
         }
 
-    def notation(self, *, latex: bool = False, legacy: bool = False) -> str:
+    def notation(self, *, latex: bool = False) -> str:
         """Return an expression with explicit family names and parameters.
 
         Args:
             latex: Use LaTeX notation when true.
-            legacy: Use the notation stored by earlier render semantics.
 
         Returns:
             An expression with explicit family names and parameters.
         """
         if self.children:
-            first, second = (
-                child.notation(latex=latex, legacy=legacy) for child in self.children
-            )
+            first, second = (child.notation(latex=latex) for child in self.children)
             if self.name == "compose":
                 symbol = r"\circ" if latex else "∘"
-                if not legacy:
-                    tanh = r"\tanh" if latex else "tanh"
-                    times = r"\cdot" if latex else "*"
-                    return f"({second} {symbol} (0.5 + 0.48 {times} {tanh}({first})))"
+                tanh = r"\tanh" if latex else "tanh"
+                times = r"\cdot" if latex else "*"
+                return f"({second} {symbol} (0.5 + 0.48 {times} {tanh}({first})))"
             elif self.name == "product":
                 symbol = r"\cdot" if latex else "*"
             else:
@@ -252,7 +242,7 @@ class Expression(Struct, frozen=True):
 
 
 def _feature_positions(
-    grid: Points, values: Points, continuous: np.ndarray, *, legacy: bool, roots: bool
+    grid: Points, values: Points, continuous: np.ndarray, *, roots: bool
 ) -> list[JSON]:
     """Locate sampled or bracketed zeros on continuous intervals.
 
@@ -260,7 +250,6 @@ def _feature_positions(
         grid: Ordered expression x coordinates.
         values: Expression or derivative values at those coordinates.
         continuous: One connectivity flag per adjacent pair.
-        legacy: Preserve the original sample-spec interpolation.
         roots: Include isolated sampled zeros without a sign change when true.
 
     Returns:
@@ -268,19 +257,6 @@ def _feature_positions(
     """
     left, right = values[:-1], values[1:]
     previous, middle, following = values[:-2], values[1:-1], values[2:]
-    if legacy:
-        changes = continuous & (left * right < 0)
-        brackets = grid[:-1][changes] - left[changes] * np.diff(grid)[changes] / (
-            right[changes] - left[changes]
-        )
-        exact = grid[1:-1][
-            (middle == 0)
-            & (previous * following < 0)
-            & continuous[:-1]
-            & continuous[1:]
-        ]
-        return cast(list[JSON], np.sort(np.concatenate((brackets, exact))).tolist())
-
     valid = continuous & np.isfinite(left) & np.isfinite(right)
     changes = valid & (((left < 0) & (right > 0)) | ((left > 0) & (right < 0)))
     first, second = np.abs(left[changes]), np.abs(right[changes])

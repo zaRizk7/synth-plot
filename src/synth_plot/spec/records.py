@@ -24,21 +24,18 @@ from ..utils.resources import bundled_toml
 from ..utils.serialization import deterministic_msgpack
 from . import types as field_types
 
-BASE_SCHEMA_VERSION: Literal["0.6"] = "0.6"
-SPEC_SCHEMA_VERSION: Literal["0.7"] = "0.7"
-SEMANTICS_VERSION = "0.5"
-BASE_SEMANTICS_VERSION = "0.4"
-PRECISE_LOGIT_SEMANTICS = "0.5"
+SPEC_FORMAT: Literal["synth-plot/sample"] = "synth-plot/sample"
+SPEC_SCHEMA_VERSION: Literal["0.8"] = "0.8"
+SEMANTICS_VERSION: Literal["0.6"] = "0.6"
 ARCHIVE_SCHEMA = 1
-_SUPPORTED_VERSIONS = {
-    "0.1": ("0.1",),
-    "0.2": ("0.2",),
-    "0.3": ("0.3",),
-    "0.4": ("0.3",),
-    "0.5": ("0.3",),
-    BASE_SCHEMA_VERSION: ("0.3", BASE_SEMANTICS_VERSION, SEMANTICS_VERSION),
-    SPEC_SCHEMA_VERSION: ("0.3", BASE_SEMANTICS_VERSION, SEMANTICS_VERSION),
-}
+
+
+def validate_versions(schema: object, semantics: object) -> None:
+    """Reject retired sample layouts and render semantics."""
+    if schema != SPEC_SCHEMA_VERSION or semantics != SEMANTICS_VERSION:
+        raise ValueError(
+            f"Unsupported sample specification versions {schema}/{semantics}"
+        )
 
 
 class Theme(Struct, frozen=True):
@@ -212,9 +209,10 @@ class SampleSpec(Struct, frozen=True, forbid_unknown_fields=True):
     appearance: field_types._Appearance[Appearance]
     effects: field_types._Effects[Effects]
     sample_step: SampleStep
+    spec_format: field_types._SpecFormat
     chart_type: field_types._ChartType = "line"
-    schema_version: field_types._SchemaVersion = BASE_SCHEMA_VERSION
-    semantics_version: field_types._SemanticsVersion = BASE_SEMANTICS_VERSION
+    schema_version: field_types._SchemaVersion = SPEC_SCHEMA_VERSION
+    semantics_version: field_types._SemanticsVersion = SEMANTICS_VERSION
     font_asset: field_types._FontAsset[FontAsset] = None
 
     def document(self) -> dict[str, object]:
@@ -237,33 +235,10 @@ class SampleSpec(Struct, frozen=True, forbid_unknown_fields=True):
         Raises:
             ValueError: The schema or semantics version cannot be encoded.
         """
-        if self.schema_version == SPEC_SCHEMA_VERSION:
-            return canonical_bytes(self)
-        if self.font_asset is not None:
-            raise ValueError("Custom font references require specification 1.6")
-        legacy = to_builtins(self)
-        del legacy["font_asset"]
-        if self.schema_version == BASE_SCHEMA_VERSION:
-            return canonical_bytes(legacy)
-        content = legacy["content"]
-        del content["presentation"]
-        if self.schema_version != "0.5":
-            del legacy["appearance"]["draw_order"]
-            del legacy["appearance"]["legend_order"]
-        if self.schema_version not in ("0.4", "0.5"):
-            del content["draw_trace"]
-        if self.schema_version in ("0.1", "0.2"):
-            for field in ("quality", "scene_case", "rejections"):
-                del content[field]
-            content["x_scale"].pop("power", None)
-            content["y_scale"].pop("power", None)
-            for curve in content["curves"]:
-                del curve["noise"]
-                del curve["uncertainty_upper"]
-            if self.schema_version == "0.1":
-                del content["reverse_x"]
-                del content["reverse_y"]
-        return canonical_bytes(legacy)
+        validate_versions(self.schema_version, self.semantics_version)
+        if self.spec_format != SPEC_FORMAT:
+            raise ValueError("Unsupported sample specification format")
+        return canonical_bytes(self)
 
     @property
     def sample_id(self) -> str:

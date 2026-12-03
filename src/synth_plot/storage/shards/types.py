@@ -108,7 +108,7 @@ type _RecordDense = Annotated[
     describe_field("Configuration for reconstructing dense geometric targets."),
 ]
 type _Version = Annotated[
-    Literal[1, 2],
+    Literal[2],
     describe_field("Version of this record or reference format."),
 ]
 type _RecordDeferredMasks = Annotated[
@@ -126,10 +126,6 @@ type _LazyMapsInstances[T] = Annotated[
 type _LazyMapsShape = Annotated[
     tuple[int, int],
     describe_field("Array dimensions in storage order."),
-]
-type _Exact = Annotated[
-    bool,
-    describe_field("Use exact geometry during reconstruction."),
 ]
 type _Cache = Annotated[
     dict[str, Array] | None,

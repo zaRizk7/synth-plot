@@ -229,7 +229,6 @@ class LazyMaps(Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
     instances: field_types._LazyMapsInstances[Instance]
     shape: field_types._LazyMapsShape
     profile: field_types._RecordProfile[Profile]
-    exact: field_types._Exact
     cache: field_types._Cache = None
     deferred_masks: field_types._RecordDeferredMasks = ()
     draw_order: field_types._DrawOrder = None
@@ -288,7 +287,6 @@ class LazyMaps(Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
                 self.shape,
                 self.profile.field_radius,
                 self.profile.affinity_steps,
-                exact=self.exact,
             )
             self.cache = {name: computed[name] for name in self.dense}
         return self.cache[key]
@@ -333,13 +331,12 @@ def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record
     )
 
 
-def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
+def unpack_sample(record: Record, image: Array) -> Sample:
     """Decode stored ground truth and defer the requested derived maps.
 
     Args:
         record: Typed record or record class used by this operation.
         image: RGB pixel array with the origin at the top left.
-        exact: Use the exact geometry path when true.
 
     Returns:
         The sample with lazy target arrays.
@@ -369,7 +366,6 @@ def unpack_sample(record: Record, image: Array, *, exact: bool) -> Sample:
         instances,
         (image.shape[0], image.shape[1]),
         record.profile,
-        exact,
         deferred_masks=record.deferred_masks,
         draw_order=indices,
     )

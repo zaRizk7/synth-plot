@@ -3,7 +3,7 @@
 import hashlib
 from pathlib import Path
 
-from .serialization import legacy_json
+from .serialization import encode_standard_json
 
 
 def file_sha256(path: Path) -> str:
@@ -40,5 +40,5 @@ def identity_digest(value: object) -> str:
     Returns:
         The stable digest of a JSON-compatible key.
     """
-    payload = legacy_json(value, sort_keys=True, compact=True)
+    payload = encode_standard_json(value, sort_keys=True, compact=True)
     return hashlib.blake2b(payload, digest_size=20, person=b"synth-plot-v1").hexdigest()

@@ -58,8 +58,6 @@ def coordinates_from_axes(
     y_scale: AxisScale,
     ax: Axes,
     height: int,
-    *,
-    precise_logit: bool,
 ) -> Coordinates:
     """Compute the coordinate mapping from the drawn axes.
 
@@ -68,7 +66,6 @@ def coordinates_from_axes(
         y_scale: Transform for the data y axis.
         ax: Matplotlib axes for the chart panel.
         height: Image height in pixels.
-        precise_logit: Use the stable inverse for logit coordinates.
 
     Returns:
         The scale and offset mapping into top-left image coordinates.
@@ -85,7 +82,6 @@ def coordinates_from_axes(
             float(ax.bbox.x1),
             float(height - ax.bbox.y1),
         ),
-        precise_logit,
     )
 
 
@@ -186,8 +182,6 @@ def capture_anatomy(
     height: int,
     legend_indices: tuple[int, ...],
     distractors: list[tuple[str, int, Collection]],
-    *,
-    include_distractors: bool,
 ) -> dict[str, JSON]:
     """Capture native label, legend, and distractor geometry.
 
@@ -200,7 +194,6 @@ def capture_anatomy(
         height: Image height in pixels.
         legend_indices: Zero-based curve indices in legend display order.
         distractors: Foreground artists that can hide the chart.
-        include_distractors: Include the foreground artist bounds when true.
 
     Returns:
         JSON descriptions of the axes, text, and requested foreground artists.
@@ -208,20 +201,19 @@ def capture_anatomy(
     chart = _anatomy(
         ax, legend, annotation, coordinates, renderer, height, legend_indices
     )
-    if include_distractors:
-        chart["distractors"] = [
-            {
-                "kind": kind,
-                "instance": instance,
-                "paths_image": [
-                    native_points(
-                        np.asarray(path.vertices, dtype=float),
-                        artist.get_transform(),
-                        height,
-                    ).tolist()
-                    for path in artist.get_paths()
-                ],
-            }
-            for kind, instance, artist in distractors
-        ]
+    chart["distractors"] = [
+        {
+            "kind": kind,
+            "instance": instance,
+            "paths_image": [
+                native_points(
+                    np.asarray(path.vertices, dtype=float),
+                    artist.get_transform(),
+                    height,
+                ).tolist()
+                for path in artist.get_paths()
+            ],
+        }
+        for kind, instance, artist in distractors
+    ]
     return chart

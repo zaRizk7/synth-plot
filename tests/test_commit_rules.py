@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def test_commit_check_rejects_missing_dependency_reason(tmp_path: Path) -> None:
 
@@ -113,13 +115,29 @@ def test_commitizen_maps_release_and_performance_versions(tmp_path: Path) -> Non
         assert f"v{expected}" in output
 
     update("0.9.7")
-    bump("perf(project): simplify sample reads", "0.9.8")
+    run(
+        "git",
+        "commit",
+        "--no-verify",
+        "--allow-empty",
+        "-qm",
+        "perf(project): simplify sample reads",
+    )
+    unchanged = subprocess.run(
+        [sys.executable, "-m", "commitizen", "bump", "--dry-run", "--yes"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert unchanged.returncode != 0
+    assert "NO_COMMITS_TO_BUMP" in unchanged.stderr
     bump("feat(project)!: change field layout", "0.10.0")
     release = run(
         sys.executable, "-m", "commitizen", "bump", "--dry-run", "--yes", "1.0.0"
     )
     assert "v1.0.0" in release
     update("1.0.0")
+    bump("perf(project): simplify sample reads", "1.0.1")
     bump("feat(project)!: change field layout", "2.0.0")
 
 
@@ -171,7 +189,12 @@ def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
         layering(tmp_path)
 
 
-def test_semantics_trailer_tracks_spec_versions_across_moves(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "previous,current_version", [(4, "0.1"), ("0.1", "0.2"), ("0.9", "0.10")]
+)
+def test_semantics_trailer_tracks_annotated_version_changes(
+    tmp_path: Path, previous: str | int, current_version: str
+) -> None:
     tool = Path(__file__).resolve().parents[1] / "tools" / "commit_rules.py"
     args = [
         sys.executable,
@@ -185,9 +208,9 @@ def test_semantics_trailer_tracks_spec_versions_across_moves(tmp_path: Path) -> 
         ("user.email", "human@example.org"),
     ):
         subprocess.run(["git", "config", key, value], cwd=tmp_path, check=True)
-    legacy = tmp_path / "src/synth_plot/spec.py"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("SEMANTICS_VERSION = 1\n", encoding="utf-8")
+    current = tmp_path / "src/synth_plot/spec/records.py"
+    current.parent.mkdir(parents=True)
+    current.write_text(f"SEMANTICS_VERSION = {previous!r}\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     message = tmp_path / "message"
     byline = "Co-authored-by: GPT-6.2 Sol (Orchestrator, Tester) <noreply@openai.com>"
@@ -197,15 +220,9 @@ def test_semantics_trailer_tracks_spec_versions_across_moves(tmp_path: Path) -> 
     subprocess.run(
         ["git", "commit", "--no-verify", "-qF", str(message)], cwd=tmp_path, check=True
     )
-    current = legacy.with_name("spec") / "records.py"
-    current.parent.mkdir()
-    legacy.rename(current)
-    subprocess.run(["git", "add", "-A", "src"], cwd=tmp_path, check=True)
-    subprocess.run([*args, "message", str(message)], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "commit", "--no-verify", "-qF", str(message)], cwd=tmp_path, check=True
+    current.write_text(
+        f"SEMANTICS_VERSION: str = {current_version!r}\n", encoding="utf-8"
     )
-    current.write_text("SEMANTICS_VERSION: int = 10\n", encoding="utf-8")
     subprocess.run(["git", "add", "src"], cwd=tmp_path, check=True)
     result = subprocess.run(
         [*args, "message", str(message)], cwd=tmp_path, capture_output=True, text=True

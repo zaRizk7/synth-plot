@@ -440,7 +440,7 @@ def test_field_selection_checks_tiers_and_preserves_values() -> None:
 
 def test_nearest_segment_projects_between_samples() -> None:
     from synth_plot.fields.paths import nearest_segments
-    from synth_plot.model import Instance
+    from synth_plot.sample.records import Instance
 
     points = np.array([[0.5, 0.5], [4.5, 0.5]])
     item = Instance(
@@ -678,7 +678,6 @@ def test_expression_analysis_window_and_endpoints() -> None:
     assert quadratic.analysis()["roots"] == [0.0, 1.0]
     assert quadratic.analysis(domain=(0.1, 0.9), resolution=9)["roots"] == []
     assert quadratic.analysis(domain=(0.1, 0.9), resolution=9)["domain"] == [0.1, 0.9]
-    assert quadratic.analysis(legacy=True)["roots"] == []
     assert Expression("linear", (0.0,)).analysis()["roots"] == []
     linear = Expression("linear", (1.0,))
     assert Expression("product", children=(linear, linear)).analysis()["roots"] == [0.5]
@@ -746,10 +745,10 @@ def test_expression_analysis_preserves_endpoint_on_rounded_grid() -> None:
     assert result["roots"] == [0.5]
 
 
-def test_legacy_stochastic_spec_accepts_two_phases() -> None:
+def test_user_built_stochastic_spec_accepts_two_phases() -> None:
     from synth_plot import SampleSpec, make_sample
 
-    spec = Generator("legacy-stochastic").spec(0)
+    spec = Generator("custom-stochastic").spec(0)
     document = to_builtins(spec)
     document["content"]["curves"][0]["expression"] = {
         "name": "stochastic",
@@ -780,13 +779,7 @@ def test_composition_latex_uses_the_correct_operation() -> None:
     assert r"\tanh" in latex
     assert "\t" not in latex
 
-    legacy = make_sample(replace(spec, semantics_version="0.3"), profile=profile)
-    analysis = legacy.instances[0].attributes["expression_analysis"]
-    assert isinstance(analysis, dict)
-    latex = analysis["latex"]
-    assert isinstance(latex, str)
     assert r"\circ" in latex
-    assert r"\tanh" not in latex
 
 
 @pytest.mark.parametrize("domain", ("[1e-20,0.001]", "[0.5,0.9999999999999999]"))
@@ -837,7 +830,7 @@ def test_logit_axis_preserves_observations_in_narrow_domains(
 ) -> None:
     from synth_plot import Dataset, write_dataset
     from synth_plot.config import load_config
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
 
     source = load_config(
         settings=(
@@ -852,7 +845,6 @@ def test_logit_axis_preserves_observations_in_narrow_domains(
         )
     ).generator(seed="review")
     sample = source[0]
-    assert sample.coordinates.precise_logit
     for series in sample.instances:
         assert np.isfinite(series.path_data).all()
         assert np.isfinite(series.path_image).all()
@@ -867,3 +859,29 @@ def test_logit_axis_preserves_observations_in_narrow_domains(
         assert restored.coordinates == sample.coordinates
         for expected, actual in zip(sample.instances, restored.instances, strict=True):
             np.testing.assert_array_equal(actual.path_data, expected.path_data)
+
+
+def test_replay_preserves_positive_zero_in_damped_observations() -> None:
+    from synth_plot import make_sample
+    from synth_plot.sampling.expressions import Expression
+
+    space = SplitSpace(sizes=((192, 128),), instances=(1, 1), quality=())
+    spec = Generator("review-signed-zero", space=space).spec(0)
+    curve = replace(
+        spec.content.curves[0],
+        expression=Expression("damped", (1.0, 1.0)),
+        x=(-0.0, 0.25, 0.5, 1.0),
+        domain=(0.0, 1.0),
+        observed=(True,) * 4,
+        breaks=(False,) * 3,
+        amplitude=1.0,
+        offset=-0.0,
+        gap=None,
+        noise=None,
+    )
+    spec = replace(spec, content=replace(spec.content, curves=(curve,)))
+    profile = Profile(targets=("points", "mathematics", "binary"))
+    sample = make_sample(spec, profile=profile)
+    assert (
+        sample.instances[0].observations_data[0, 1].tobytes() == np.float64(0).tobytes()
+    )

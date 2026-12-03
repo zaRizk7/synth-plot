@@ -1,0 +1,24 @@
+# Sample records and coordinates
+
+Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordinates.py`. Check both directions of coordinate conversion. Keep public targets distinct from retained geometry and check the digest of each format.
+
+| Module | Responsibility |
+| --- | --- |
+| [`sample/__init__.py`](../../../../../src/synth_plot/sample/__init__.py) | Sample records and coordinate types. |
+| [`sample/coordinates.py`](../../../../../src/synth_plot/sample/coordinates.py) | Axis scales and conversions between chart coordinate systems. |
+| [`sample/fingerprints.py`](../../../../../src/synth_plot/sample/fingerprints.py) | Fingerprint the ground truth shared by samples and archives. |
+| [`sample/records.py`](../../../../../src/synth_plot/sample/records.py) | Rendered samples and profiles that select their targets. |
+| [`sample/types.py`](../../../../../src/synth_plot/sample/types.py) | Array and annotation value types shared by the sample pipeline. |
+
+Focused checks: [`tests/test_geometry.py`](../../../../../tests/test_geometry.py), [`tests/test_shards.py`](../../../../../tests/test_shards.py), [`tests/test_release.py`](../../../../../tests/test_release.py).
+
+```related-files
+[sample]
+prefixes = ["src/synth_plot/sample/"]
+files = [
+    "notebooks/02-configuration-and-targets.ipynb",
+    "tests/test_geometry.py",
+    "tests/test_release.py",
+    "tests/test_shards.py",
+]
+```

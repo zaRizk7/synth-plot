@@ -19,8 +19,6 @@ def nearest_segments(
     shape: tuple[int, int],
     radius: float,
     steps: tuple[tuple[int, int], ...] = ((1, 0), (0, 1)),
-    *,
-    exact: bool = True,
 ) -> dict[str, Array]:
     """Project pixel centers onto eligible segments within a finite radius.
 
@@ -32,7 +30,6 @@ def nearest_segments(
         shape: Raster height and width, in array order.
         radius: Maximum distance from a path in pixels.
         steps: Affinity displacements as (dx, dy) pixel offsets.
-        exact: Use the exact geometry path when true.
 
     Returns:
         Requested geometric fields on the image grid.
@@ -60,28 +57,16 @@ def nearest_segments(
             raise ValueError("Expected path edges with two integer indices per row")
         if edges.size and (edges.min() < 0 or edges.max() >= len(points)):
             raise ValueError("A path edge index is outside the path")
-        if exact:
-            edges = edges[item.visible[edges].all(axis=1)]
-            isolated = item.visible.copy()
-            isolated[edges.ravel()] = False
-            ids = np.flatnonzero(isolated)
-            starts = points[np.concatenate((edges[:, 0], ids))]
-            ends = points[np.concatenate((edges[:, 1], ids))]
-            delta = ends - starts
-            direction = delta / np.maximum(
-                np.linalg.norm(delta, axis=1, keepdims=True), 1e-10
-            )
-        else:
-            delta = points[edges[:, 1]] - points[edges[:, 0]]
-            direction = np.zeros_like(points)
-            np.add.at(direction, edges[:, 0], delta)
-            np.add.at(direction, edges[:, 1], delta)
-            direction /= np.maximum(
-                np.linalg.norm(direction, axis=1, keepdims=True), 1e-10
-            )
-            starts = points[item.visible]
-            direction = direction[item.visible]
-            delta = np.zeros_like(starts)
+        edges = edges[item.visible[edges].all(axis=1)]
+        isolated = item.visible.copy()
+        isolated[edges.ravel()] = False
+        ids = np.flatnonzero(isolated)
+        starts = points[np.concatenate((edges[:, 0], ids))]
+        ends = points[np.concatenate((edges[:, 1], ids))]
+        delta = ends - starts
+        direction = delta / np.maximum(
+            np.linalg.norm(delta, axis=1, keepdims=True), 1e-10
+        )
         if not len(starts):
             continue
         extent = min(int(np.ceil(radius + np.max(np.abs(delta)))), max(shape))
@@ -90,7 +75,6 @@ def nearest_segments(
             -min(extent, width) : min(extent, width) + 1,
         ]
         dx, dy = dx.ravel(), dy.ravel()
-        # Bound temporary arrays for large images and radii.
         chunk_size = max(1, 100_000 // len(dx))
         for start in range(0, len(starts), chunk_size):
             chunk = slice(start, start + chunk_size)
@@ -100,16 +84,15 @@ def nearest_segments(
             row = base[:, 1, None] + dy
             off_x = points[:, 0, None] - (col + 0.5)
             off_y = points[:, 1, None] - (row + 0.5)
-            if exact:
-                vx, vy = delta[chunk].T[:, :, None]
-                length2 = vx**2 + vy**2
-                fraction = np.clip(
-                    -(off_x * vx + off_y * vy) / np.where(length2 == 0, 1, length2),
-                    0,
-                    1,
-                )
-                off_x += fraction * vx
-                off_y += fraction * vy
+            vx, vy = delta[chunk].T[:, :, None]
+            length2 = vx**2 + vy**2
+            fraction = np.clip(
+                -(off_x * vx + off_y * vy) / np.where(length2 == 0, 1, length2),
+                0,
+                1,
+            )
+            off_x += fraction * vx
+            off_y += fraction * vy
             squared = off_x**2 + off_y**2
             pi, di = np.nonzero(
                 (row >= 0)
@@ -148,17 +131,37 @@ def nearest_segments(
     }
 
 
-def densify_path(vertices: Points, step: float) -> tuple[Points, np.ndarray]:
+def densify_path(
+    vertices: Points, step: float, *, max_points: int | None = None
+) -> tuple[Points, np.ndarray]:
     """Resample a display-space path without linking its separate runs.
 
     Args:
         vertices: Path coordinates, including separators between disconnected
             runs.
         step: Spacing in pixels between resampled path points.
+        max_points: Optional limit on the total resampled points per path.
 
     Returns:
         A tuple of resampled points and index pairs for connected segments.
+
+    Raises:
+        ValueError: Resampling would exceed the supplied point limit.
     """
+    if max_points is not None:
+        starts, stops = path_segments(vertices)
+        count = int(np.isfinite(vertices).all(axis=1).sum()) - len(starts)
+        for start, stop in zip(starts, stops, strict=True):
+            distance = float(np.linalg.norm(stop - start))
+            if (
+                step <= 0
+                or not np.isfinite(step)
+                or distance > step * (max_points - count)
+            ):
+                raise ValueError("Densification exceeds the path point limit")
+            count += max(1, int(np.ceil(distance / step)))
+        if count > max_points:
+            raise ValueError("Densification exceeds the path point limit")
     runs = []
     edges = []
     previous = None
@@ -231,7 +234,6 @@ def path_relationships(
 
         p0, p1 = segments[a]
         q0, q1 = segments[b]
-        # Sweep the straight native segments in increasing x order.
         i = j = 0
         last_x = -np.inf
         incoming = 0.0

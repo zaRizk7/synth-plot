@@ -10,7 +10,7 @@ description: Use when reviewing the synth-plot codebase as a whole, checking a r
 Record the reviewed commit, comparison base, and worktree status. Read
 [AGENTS.md](../../../AGENTS.md), the [engineering skill](../synth-plot-engineering/SKILL.md),
 and the [commit and version rules](../synth-plot-engineering/references/commits-and-versions.md).
-Use the original requirements when available. Read the [implementation plan](../../../plan/implementation.md)
+Use the original requirements when available. Read the implementation plan at `plan/implementation.md`
 and any later plans or prior reviews named in the brief when those records are
 available. Use the [README](../../../README.md), tests, and schemas to confirm
 the current contract. Record missing evidence and accepted deferrals.
@@ -18,6 +18,20 @@ the current contract. Record missing evidence and accepted deferrals.
 Review the latest diff and trace the surrounding pipeline from configuration
 through sampling, rendering, targets, archives, and evaluation. Keep the review
 read-only unless the user authorizes fixes. Use temporary data for local probes.
+
+## Follow affected modules
+
+Use the [module references](../synth-plot-engineering/references/modules/README.md)
+to find implementation owners, linked contracts, and focused checks. Use the
+[related-file workflow](../synth-plot-engineering/references/related-review.md)
+for staged changes. For commits, read their review records and follow the
+same module links. Inspect both the old and new owners for moved or deleted
+code.
+
+For a change that crosses a boundary, identify the compatibility claim the
+change depends on. Follow it through persisted data, configured entry
+points, or downstream readers. Test it through the real entry point with a
+relevant fixture. Report each covered group and the evidence or gap.
 
 ## Check the contracts
 

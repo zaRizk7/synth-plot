@@ -10,7 +10,7 @@ import synth_plot
 
 
 def test_core_does_not_import_torch() -> None:
-    # Check in a separate process because test collection may load other modules.
+    """Use a fresh process to isolate imports from test collection."""
     import subprocess
 
     subprocess.run(
@@ -76,7 +76,7 @@ def test_pytorch_loads_indexed_targets_in_spawned_worker(tmp_path: Path) -> None
     pytest.importorskip("torch")
     from torch.utils.data import DataLoader
 
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
     from synth_plot.torch import TorchDataset, collate
 
     source = synth_plot.Generator(

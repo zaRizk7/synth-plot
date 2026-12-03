@@ -13,10 +13,7 @@ from ..sampling import Scene, sample_scene
 from ..sampling.keys import SampleKey
 from ..utils.digest import identity_digest
 from .records import (
-    BASE_SCHEMA_VERSION,
-    BASE_SEMANTICS_VERSION,
-    PRECISE_LOGIT_SEMANTICS,
-    SPEC_SCHEMA_VERSION,
+    SPEC_FORMAT,
     THEMES,
     Appearance,
     ContentSpec,
@@ -258,10 +255,6 @@ def resolve(
         else None
     )
     settings = space_settings(space, include_font_paths=False)
-    if not space.provenance_salt:
-        settings.pop("provenance_salt")
-    if not space.draws:
-        settings.pop("draws")
     return SampleSpec(
         key.split,
         key.index,
@@ -276,10 +269,7 @@ def resolve(
         appearance,
         effects,
         space.sample_step,
-        schema_version=SPEC_SCHEMA_VERSION if font_asset else BASE_SCHEMA_VERSION,
-        semantics_version=PRECISE_LOGIT_SEMANTICS
-        if "logit" in (content.x_scale.kind, content.y_scale.kind)
-        else BASE_SEMANTICS_VERSION,
+        spec_format=SPEC_FORMAT,
         font_asset=font_asset,
     )
 

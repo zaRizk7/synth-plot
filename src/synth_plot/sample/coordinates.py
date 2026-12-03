@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
-from msgspec import UNSET, Struct, StructMeta, to_builtins
+from msgspec import Struct, to_builtins
 
 from .types import (
-    _AXIS_DEFAULTS,
     _X,
     _Y,
     AxisKind,
@@ -18,82 +17,17 @@ from .types import (
     SymLogThreshold,
     _Offset,
     _PlotBounds,
-    _PreciseLogit,
     _Scale,
 )
 
 
-class _AxisScaleMeta(StructMeta):
-    """Fill legacy fields during direct construction and keep decoder behavior."""
-
-    def __call__(cls, *args: Any, **kwargs: Any) -> AxisScale:
-        # Direct construction wrote all fields in the original spec encoder.
-        """Construct a scale and supply omitted legacy defaults.
-
-        Args:
-            *args: Positional arguments passed to the underlying command or
-                constructor.
-            **kwargs: Keyword arguments for the underlying constructor.
-
-        Returns:
-            The constructed scale with the legacy direct-call default values.
-        """
-        for name in tuple(_AXIS_DEFAULTS)[len(args) :]:
-            kwargs.setdefault(name, _AXIS_DEFAULTS[name])
-        return cast(AxisScale, super().__call__(*args, **kwargs))
-
-
-class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
+class AxisScale(Struct, frozen=True):
     """An invertible axis transform for sampling, rendering, and replay."""
 
-    # Decoders leave absent fields unset to retain the archived encoding.
-
-    kind: AxisKind = cast(Any, UNSET)
-    knots: ScaleKnots = cast(Any, UNSET)
-    linthresh: SymLogThreshold = cast(Any, UNSET)
-    power: ScalePower = cast(Any, UNSET)
-
-    def __getattribute__(self, name: str) -> Any:
-        """Return the effective value of an archived scale field.
-
-        Args:
-            name: Attribute name. Absent legacy wire fields use their effective
-                defaults.
-
-        Returns:
-            The effective value of an archived scale field.
-        """
-        value = super().__getattribute__(name)
-        return _AXIS_DEFAULTS[name] if value is UNSET else value
-
-    def settings(self) -> dict[str, Any]:
-        """Return every effective value for config and annotation records.
-
-        Returns:
-            Every effective value for config and annotation records.
-        """
-        return {name: getattr(self, name) for name in _AXIS_DEFAULTS}
-
-    def __eq__(self, other: object) -> bool:
-        """Compare scales by their effective transform settings.
-
-        Args:
-            other: Another instance for the comparison or accumulation.
-
-        Returns:
-            Whether the transforms agree, or NotImplemented for another type.
-        """
-        if not isinstance(other, AxisScale):
-            return NotImplemented
-        return self.settings() == other.settings()
-
-    def __hash__(self) -> int:
-        """Hash the effective transform settings.
-
-        Returns:
-            The hash of the effective scale settings.
-        """
-        return hash(tuple(self.settings().values()))
+    kind: AxisKind = "linear"
+    knots: ScaleKnots = ()
+    linthresh: SymLogThreshold = 0.2
+    power: ScalePower = 1.5
 
     def __post_init__(self) -> None:
         """Validate the transform parameters and monotonic custom knots.
@@ -185,12 +119,11 @@ class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
             return self._custom(values, False)
         return values
 
-    def inverse(self, values: Points, *, precise_logit: bool = True) -> Points:
+    def inverse(self, values: Points) -> Points:
         """Return data values for the supplied axis coordinates.
 
         Args:
             values: Values to process in their input order.
-            precise_logit: Use the stable inverse for logit coordinates.
 
         Returns:
             Data values for the supplied axis coordinates.
@@ -198,21 +131,9 @@ class AxisScale(Struct, frozen=True, metaclass=_AxisScaleMeta):
         if self.kind == "power":
             return np.sign(values) * np.abs(values) ** (1 / self.power)
         if self.kind == "logit":
-            # Earlier specs used tanh except where it rounded to an endpoint.
-            restored = (1 + np.tanh(values / 2)) / 2
-            finite = np.isfinite(values)
-            stable_mask = (
-                finite
-                if precise_logit
-                else finite & ((restored == 0) | (restored == 1))
-            )
-            if np.any(stable_mask):
-                stable = np.exp(-np.logaddexp(0, -values))
-                interior = np.clip(
-                    stable, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)
-                )
-                return np.where(stable_mask, interior, restored)
-            return restored
+            stable = np.exp(-np.logaddexp(0, -values))
+            interior = np.clip(stable, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0))
+            return np.where(np.isfinite(values), interior, stable)
         if self.kind == "log":
             return 10.0**values
         if self.kind == "exponential":
@@ -243,7 +164,6 @@ class Coordinates(Struct, frozen=True):
     scale: _Scale
     offset: _Offset
     plot_bounds: _PlotBounds = None
-    precise_logit: _PreciseLogit = False
 
     def settings(self) -> dict[str, Any]:
         """Return the full coordinate record used in stored annotations.
@@ -252,10 +172,6 @@ class Coordinates(Struct, frozen=True):
             The full coordinate record used in stored annotations.
         """
         fields: dict[str, Any] = to_builtins(self)
-        fields["x"] = self.x.settings()
-        fields["y"] = self.y.settings()
-        if not self.precise_logit:
-            del fields["precise_logit"]
         return fields
 
     def to_plot_area(self, data: Points) -> Points:
@@ -329,7 +245,7 @@ class Coordinates(Struct, frozen=True):
         scaled = (image - self.offset) / self.scale
         return np.column_stack(
             (
-                self.x.inverse(scaled[:, 0], precise_logit=self.precise_logit),
-                self.y.inverse(scaled[:, 1], precise_logit=self.precise_logit),
+                self.x.inverse(scaled[:, 0]),
+                self.y.inverse(scaled[:, 1]),
             )
         )

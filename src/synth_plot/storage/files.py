@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from ..utils.files import temporary_path
-from ..utils.serialization import legacy_json
+from ..utils.serialization import encode_standard_json
 
 
 def atomic_json(path: Path, value: object) -> None:
@@ -16,7 +16,7 @@ def atomic_json(path: Path, value: object) -> None:
         path: Destination path to replace atomically.
         value: JSON-compatible archive metadata.
     """
-    payload = legacy_json(value, sort_keys=True)
+    payload = encode_standard_json(value, sort_keys=True)
     with temporary_path(path.parent) as temporary:
         temporary.write_bytes(payload)
         os.replace(temporary, path)

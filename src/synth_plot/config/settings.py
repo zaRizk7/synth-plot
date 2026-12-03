@@ -321,10 +321,9 @@ class SamplingDistributions(Struct, frozen=True, forbid_unknown_fields=True):
         rate = self.parameters["exponential"]["rate"]
         if rate[0] <= 0 <= rate[1] or any(bound / 2 == 0 for bound in rate):
             raise ValueError("exponential.rate bounds must keep rate / 2 nonzero")
-        # Leave room for the outer evaluation and the division in the derivative.
         step = EXPRESSION_DERIVATIVE_STEP
-        limit = log(float_info.max * step) / (0.5 + step)
-        if any(abs(bound) >= limit for bound in rate):
+        derivative_safe_rate = log(float_info.max * step) / (0.5 + step)
+        if any(abs(bound) >= derivative_safe_rate for bound in rate):
             raise ValueError(
                 "exponential.rate bounds exceed the finite evaluation range"
             )
@@ -424,7 +423,6 @@ class SplitSpace(Struct, frozen=True):
     exclude: field_types._Exclude[Holdout] = ()
     require: field_types._Require[Holdout] = ()
     attempts: field_types._Attempts = generation_default("space", "attempts", int)
-    # Assign each expression to a disjoint bucket range.
     provenance: field_types._Provenance = None
     provenance_salt: field_types._ProvenanceSalt = ""
     missing_rate: field_types._MissingRate = generation_default(
@@ -606,7 +604,9 @@ class SplitSpace(Struct, frozen=True):
 def space_settings(
     space: SplitSpace, *, include_font_paths: bool = True
 ) -> dict[str, Any]:
-    """Return settings without an empty registry or machine paths, as requested.
+    """Return settings for config and archive identities.
+
+    Omit an empty font registry.
 
     Args:
         space: Sampling and drawing settings for the split.
@@ -617,11 +617,6 @@ def space_settings(
         Settings without an empty registry or machine paths, as requested.
     """
     values: dict[str, Any] = to_builtins(space)
-    values["x_scales"] = tuple(scale.settings() for scale in space.x_scales)
-    values["y_scales"] = tuple(scale.settings() for scale in space.y_scales)
-    # Retain sample identity and archive settings for pre-distribution configs.
-    if space.distributions == _DEFAULT_DISTRIBUTIONS:
-        values.pop("distributions")
     files = values["drawing"].pop("font_files")
     if files and include_font_paths:
         values["drawing"]["font_files"] = files
@@ -630,5 +625,4 @@ def space_settings(
     return values
 
 
-_DEFAULT_DISTRIBUTIONS = _sampling_defaults()
 DEFAULT_SPACE = SplitSpace()

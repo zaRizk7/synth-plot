@@ -26,8 +26,6 @@ def _attributes(
     observations: Points,
     mathematics: bool,
     stroke: dict[str, JSON],
-    *,
-    legacy: bool,
 ) -> dict[str, JSON]:
     """Collect curve metadata from observations, expressions, and stroke settings.
 
@@ -36,7 +34,6 @@ def _attributes(
         observations: Observed data points or observation count bounds.
         mathematics: Include expression and analytic metadata when true.
         stroke: Resolved style for one plotted series.
-        legacy: Keep the historical data-space derivative stencil.
 
     Returns:
         The JSON-compatible attributes for one series.
@@ -62,7 +59,7 @@ def _attributes(
                 "offset": curve.offset,
                 "gap": list(curve.gap) if curve.gap else None,
                 "nodes": len(curve.expression.nodes()),
-                "derivative": list[JSON](curve.derivatives(legacy=legacy)),
+                "derivative": list[JSON](curve.derivatives()),
                 "uncertainty": curve.uncertainty
                 if curve.errorbar or curve.band
                 else None,
@@ -118,36 +115,32 @@ def derive_instance(
         render.observations[index][:, ::-1] if vertical else render.observations[index],
         "mathematics" in requested,
         render.strokes[index],
-        legacy=spec.semantics_version < "0.4",
     )
-    if spec.semantics_version >= "0.3" and "mathematics" in requested:
-        attributes["expression_analysis"] = curve.expression.analysis(
-            legacy=spec.semantics_version < "0.4"
-        )
+    if "mathematics" in requested:
+        attributes["expression_analysis"] = curve.expression.analysis()
         if curve.noise is not None:
             attributes["latent_values"] = curve.evaluate(curve.x).tolist()
         if curve.uncertainty_upper is not None and (curve.band or curve.errorbar):
             attributes["uncertainty_upper"] = curve.uncertainty_upper
-    if spec.semantics_version > "0.1":
-        gap = np.zeros(curve.breaks.shape, dtype=bool)
-        if curve.gap is not None:
-            u = curve.normalize(curve.x)
-            gap = (u[:-1] < curve.gap[1]) & (u[1:] > curve.gap[0])
-        attributes["break_reasons"] = [
-            "gap"
-            if interval
-            else "discontinuity"
-            if jump
-            else "missing"
-            if missing
-            else None
-            for interval, jump, missing in zip(
-                gap,
-                curve.breaks,
-                ~curve.observed[:-1] | ~curve.observed[1:],
-                strict=True,
-            )
-        ]
+    gap = np.zeros(curve.breaks.shape, dtype=bool)
+    if curve.gap is not None:
+        u = curve.normalize(curve.x)
+        gap = (u[:-1] < curve.gap[1]) & (u[1:] > curve.gap[0])
+    attributes["break_reasons"] = [
+        "gap"
+        if interval
+        else "discontinuity"
+        if jump
+        else "missing"
+        if missing
+        else None
+        for interval, jump, missing in zip(
+            gap,
+            curve.breaks,
+            ~curve.observed[:-1] | ~curve.observed[1:],
+            strict=True,
+        )
+    ]
     return Instance(
         id=index + 1,
         observations_data=render.observations[index],

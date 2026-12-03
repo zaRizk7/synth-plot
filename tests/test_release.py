@@ -125,12 +125,13 @@ def test_tagged_release_build_uses_git_timestamp(tmp_path: Path) -> None:
         assert all(entry.mtime == expected for entry in archive.getmembers())
 
 
-def test_unsupported_version_fails_before_render() -> None:
+@pytest.mark.parametrize("semantics", (0, 1, "0.2", "1.0"))
+def test_unsupported_version_fails_before_render(semantics: int | str) -> None:
 
     from synth_plot import Generator, make_sample
 
     spec = Generator("unsupported").spec(0)
-    modified = replace(spec, semantics_version="0.999")
+    modified = replace(spec, semantics_version=semantics)
     with pytest.raises(ValueError, match="Unsupported sample specification versions"):
         make_sample(modified)
 
@@ -144,7 +145,7 @@ def test_release_rejects_shards_with_mismatched_targets(
     from synth_plot import Profile
     from synth_plot.config import load_config
     from synth_plot.release import prepare_release, verify_release
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
     from synth_plot.utils.digest import file_sha256
 
     config = load_config(
@@ -223,7 +224,7 @@ def test_manifest_labels_the_effective_point_targets(
     )
 
 
-def test_versioned_annotation_digest_is_bound_to_the_manifest_root(
+def test_effective_config_is_bound_to_the_manifest_root(
     tmp_path: Path,
 ) -> None:
     from msgspec.json import encode as encode_json
@@ -238,57 +239,26 @@ def test_versioned_annotation_digest_is_bound_to_the_manifest_root(
     child = select_manifest(path, selected, ("test/id",))
     assert verify_manifest(selected, config=config) == child
     data = decode_json(path.read_bytes())
-    data["annotation_version"] = 1
+    data["release_config_hash"] = "0" * 64
     path.write_bytes(encode_json(data))
     with pytest.raises(ValueError, match="Manifest digest"):
         verify_manifest(path)
 
 
-@pytest.mark.parametrize("with_reference", (False, True))
-def test_rebuild_accepts_an_earlier_annotation_digest(
-    tmp_path: Path, with_reference: bool
-) -> None:
-    from importlib.metadata import version
-
+def test_verify_manifest_rejects_the_prototype_digest(tmp_path: Path) -> None:
     from msgspec.json import encode as encode_json
 
     from synth_plot.config import load_config
-    from synth_plot.release import rebuild
-    from synth_plot.release.records import DATASET_VERSION, ReleaseKey
-    from synth_plot.split import build_manifest
+    from synth_plot.split import build_manifest, verify_manifest
 
-    config = load_config(
-        settings=("space.sizes=[[192,128]]", 'profile.targets=["points"]')
-    )
-    selectors = ("test/id",)
-    reference = tmp_path / "reference.json"
-    manifest = build_manifest(
-        config,
-        reference,
-        selectors=selectors,
-        limit=1,
-        annotation_version=1,
-        bind_config=False,
-    )
-    key = ReleaseKey(
-        DATASET_VERSION,
-        version("synth-plot"),
-        config.fingerprint(),
-        config.seed,
-        manifest.merkle_root,
-    )
-    document = decode_json(encode_json(key))
-    del document["annotation_version"]
-    key_file = tmp_path / "rebuild-key.json"
-    key_file.write_bytes(encode_json(document))
-    assert rebuild(
-        config,
-        key_file,
-        tmp_path / "rebuilt.json",
-        reference=reference if with_reference else None,
-        selectors=selectors,
-        limit=1,
-    )
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    path = tmp_path / "manifest.json"
+    build_manifest(config, path, selectors=("test/id",), limit=1)
+    document = decode_json(path.read_bytes())
+    document["annotation_version"] = 1
+    path.write_bytes(encode_json(document))
+    with pytest.raises(ValueError, match="Unsupported annotation digest version"):
+        verify_manifest(path)
 
 
 @pytest.mark.parametrize(

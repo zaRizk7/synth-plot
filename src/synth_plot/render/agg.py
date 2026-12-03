@@ -1,7 +1,9 @@
 """Initialize Agg and resolve explicit font files.
 
 Initialize the renderer before drawing any chart. Resolve a custom font by its
-digest before handing its local path to Matplotlib.
+digest before handing its local path to Matplotlib. Matplotlib reads its
+configuration directory during import. Supply a private cache for a fresh
+import and restore the caller's environment afterward.
 """
 
 import atexit
@@ -32,8 +34,6 @@ __all__ = [
     "renderer_versions",
 ]
 
-# Matplotlib reads its configuration at import. Preserve the caller's
-# environment and use a private cache when this adapter imports it first.
 _mpl_directory = None
 _prior_mpl_directory = None
 if "matplotlib" not in sys.modules:
@@ -103,6 +103,8 @@ def _custom_font_directory() -> Path:
 def _custom_font(asset: FontAsset, registry: FontRegistry | None) -> Path:
     """Verify the registry entry and return its digest-named cached path.
 
+    FreeType caches font faces by filename. Each digest gets its own path.
+
     Args:
         asset: Stored custom font name and digest.
         registry: Mapping of registered font names to local font paths.
@@ -118,7 +120,6 @@ def _custom_font(asset: FontAsset, registry: FontRegistry | None) -> Path:
     digest = byte_sha256(data)
     if digest != asset.sha256:
         raise ValueError(f"File digest does not match custom font {asset.name!r}")
-    # FreeType caches faces by filename. Use an immutable copy per digest.
     path = _custom_font_directory() / digest
     if not path.exists():
         path.write_bytes(data)
@@ -149,7 +150,7 @@ def font_path(spec: SampleSpec, registry: FontRegistry | None) -> Path | None:
         if spec.font_asset.name != name:
             raise ValueError("Custom font name does not match its reference")
         return _custom_font(spec.font_asset, registry)
-    return _packaged_font(name) if spec.semantics_version >= "0.3" else None
+    return _packaged_font(name)
 
 
 def font_properties(name: str, path: Path | None) -> dict[str, Any]:

@@ -9,7 +9,7 @@ from threading import RLock
 from ..config.types import FontRegistry
 from ..sample.types import JSON
 from ..sampling import Scene
-from ..spec.records import PRECISE_LOGIT_SEMANTICS, SampleSpec
+from ..spec.records import SampleSpec
 from .agg import Figure, FigureCanvasAgg, chart_image, font_path, font_properties, mpl
 from .agg import renderer_versions as renderer_versions
 from .artists import draw_annotation, draw_legend, draw_occluder, draw_series
@@ -86,10 +86,6 @@ def _render(
     x_scale, y_scale = (
         (scene.y_scale, scene.x_scale) if vertical else (scene.x_scale, scene.y_scale)
     )
-    precise_logit = spec.semantics_version >= PRECISE_LOGIT_SEMANTICS and "logit" in (
-        x_scale.kind,
-        y_scale.kind,
-    )
     draw_indices, legend_indices = _series_order(
         len(scene.curves), paint.draw_order, paint.legend_order
     )
@@ -104,7 +100,7 @@ def _render(
     canvas = FigureCanvasAgg(figure)
     try:
         ax = figure.add_axes(paint.axes, facecolor=paint.panel)
-        set_scales(ax, x_scale, y_scale, precise_logit=precise_logit)
+        set_scales(ax, x_scale, y_scale)
         font_file = font_path(spec, font_assets)
         font_settings = font_properties(paint.font, font_file)
         style_axes(
@@ -124,7 +120,6 @@ def _render(
             vertical=vertical,
             reverse_x=spec.content.reverse_x,
             reverse_y=spec.content.reverse_y,
-            precise_logit=precise_logit,
         )
         legend = draw_legend(
             ax, artists.lines, legend_indices, paint, font_file, sparkline=sparkline
@@ -133,9 +128,7 @@ def _render(
         annotation = draw_annotation(ax, paint, font_settings, sparkline=sparkline)
         draw_fitted(canvas, ax, width, height)
         image = chart_image(canvas, spec.effects)
-        coordinates = coordinates_from_axes(
-            x_scale, y_scale, ax, height, precise_logit=precise_logit
-        )
+        coordinates = coordinates_from_axes(x_scale, y_scale, ax, height)
         metadata: dict[str, JSON] = {
             "style": scene.style,
             "dpi": dpi,
@@ -165,7 +158,6 @@ def _render(
                 height,
                 legend_indices,
                 artists.distractors,
-                include_distractors=spec.semantics_version > "0.1",
             )
         result = RenderResult(
             image, coordinates, metadata, [], [], [], [], draw_indices

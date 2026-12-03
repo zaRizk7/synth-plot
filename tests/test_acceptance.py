@@ -87,7 +87,7 @@ def test_resume_repairs_bundle_with_corrupt_deflate_data(tmp_path: Path) -> None
         member = bundle.infolist()[0]
     name_size, extra_size = unpack_from("<HH", arrays, member.header_offset + 26)
     payload_offset = member.header_offset + 30 + name_size + extra_size
-    arrays[payload_offset] = 0b111  # Reserved deflate block type.
+    arrays[payload_offset] = 0b111
     members["arrays.npz"] = bytes(arrays)
     with ZipFile(path, "w") as bundle:
         for name, payload in members.items():
@@ -120,3 +120,28 @@ def test_narrow_domain_derivatives_write_to_zip(tmp_path: Path) -> None:
         synth_plot.Dataset.offline(tmp_path)[0].instances[0].attributes["derivative"]
         == derivatives
     )
+
+
+def test_zip_rejects_prototype_header_with_reused_versions(tmp_path: Path) -> None:
+    """Require the current format identifier even when version numbers match."""
+    from zipfile import ZipFile
+
+    import pytest
+    from msgspec.json import decode, encode
+
+    profile = synth_plot.Profile(targets=("binary",))
+    synth_plot.write_dataset(
+        synth_plot.Generator("format-check", profile=profile), tmp_path, 1
+    )
+    path = tmp_path / "000000000.zip"
+    with ZipFile(path) as bundle:
+        members = {name: bundle.read(name) for name in bundle.namelist()}
+    header = decode(members["sample.json"])
+    del header["sample"]["spec_format"]
+    members["sample.json"] = encode(header)
+    with ZipFile(path, "w") as bundle:
+        for name, payload in members.items():
+            bundle.writestr(name, payload)
+    dataset = synth_plot.Dataset.offline(tmp_path)
+    with pytest.raises(ValueError, match="Unsupported sample specification format"):
+        dataset[0]

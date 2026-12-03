@@ -234,12 +234,16 @@ type _ChartType = Annotated[
     Literal["line"],
     describe_field("Discriminator for the resolved chart type."),
 ]
+type _SpecFormat = Annotated[
+    Literal["synth-plot/sample"],
+    describe_field("Identifies the current sample specification layout."),
+]
 type _SchemaVersion = Annotated[
-    Literal["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"],
+    Literal["0.8"],
     describe_field("Version of the sample specification fields."),
 ]
 type _SemanticsVersion = Annotated[
-    str,
+    Literal["0.6"],
     describe_field("Version of rendering and target generation behavior."),
 ]
 type _FontAsset[T] = Annotated[

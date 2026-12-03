@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -15,7 +16,10 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-_SPEC_PATHS = ("src/synth_plot/spec/records.py", "src/synth_plot/spec.py")
+from related_review import INDEX, show_staged, validate_reviews
+
+_SPEC_PATH = "src/synth_plot/spec/records.py"
+_PROTOTYPE_SPEC_PATH = "src/synth_plot/spec.py"
 
 
 def git(*args: str, check: bool = True) -> str:
@@ -88,40 +92,56 @@ def _scopes(paths: list[str], rules: dict[str, Any]) -> set[str]:
     return owners or {"project"}
 
 
-def _semantics_version(revision: str) -> int | None:
+def _semantics_version(revision: str) -> int | tuple[int, int] | None:
     """Read the render semantics version from a commit or the index.
 
     Args:
         revision: Git revision, or an empty string for the index.
 
     Returns:
-        The version if defined in either spec layout.
+        The major and minor numbers, or the integer in a prototype commit.
+
+    Raises:
+        ValueError: The version declaration does not use MAJOR.MINOR.
     """
-    for path in _SPEC_PATHS:
-        source = git("show", f"{revision}:{path}", check=False)
-        for statement in ast.parse(source).body:
-            if isinstance(statement, ast.Assign):
-                targets = statement.targets
-            elif isinstance(statement, ast.AnnAssign):
-                targets = [statement.target]
-            else:
-                continue
-            if any(
-                isinstance(target, ast.Name) and target.id == "SEMANTICS_VERSION"
-                for target in targets
+    prototype = bool(revision) and not git("show", f"{revision}:{INDEX}", check=False)
+    source = git("show", f"{revision}:{_SPEC_PATH}", check=False)
+    if prototype and not source:
+        source = git("show", f"{revision}:{_PROTOTYPE_SPEC_PATH}", check=False)
+    for statement in ast.parse(source).body:
+        if isinstance(statement, ast.Assign):
+            targets = statement.targets
+        elif isinstance(statement, ast.AnnAssign):
+            targets = [statement.target]
+        else:
+            continue
+        if any(
+            isinstance(target, ast.Name) and target.id == "SEMANTICS_VERSION"
+            for target in targets
+        ):
+            value = statement.value
+            if (
+                prototype
+                and isinstance(value, ast.Constant)
+                and type(value.value) is int
             ):
-                value = statement.value
-                if isinstance(value, ast.Constant) and type(value.value) is int:
-                    return value.value
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    match = re.fullmatch(r"0\.([1-9][0-9]*)", value.value)
-                    if match:
-                        return int(match[1])
+                return value.value
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value.value)
+                if match:
+                    return int(match[1]), int(match[2])
+            raise ValueError("Render semantics version must use MAJOR.MINOR")
     return None
 
 
 def _require_trailers(
-    paths: list[str], before: str, after: str, changes: str, revision: str | None = None
+    paths: list[str],
+    before: str,
+    after: str,
+    changes: str,
+    revision: str | None = None,
+    *,
+    amend: bool = False,
 ) -> set[str]:
     """Find additional trailers required by the changes.
 
@@ -131,6 +151,7 @@ def _require_trailers(
         after: Contents of the new project configuration.
         changes: Unified diff to inspect for relevant edits.
         revision: Commit under audit. None checks the index.
+        amend: Validate the staged tree against the first parent of HEAD.
 
     Returns:
         Names of required change trailers other than contributor credit.
@@ -147,10 +168,22 @@ def _require_trailers(
         re.M,
     ):
         trailers.add("Threshold-Change")
-    if not set(_SPEC_PATHS).isdisjoint(paths):
-        previous = _semantics_version(f"{revision}^" if revision else "HEAD")
+    if _SPEC_PATH in paths or _PROTOTYPE_SPEC_PATH in paths:
+        previous = _semantics_version(
+            f"{revision}^1" if revision else ("HEAD^1" if amend else "HEAD")
+        )
         current = _semantics_version(revision or "")
-        if current is not None and current > (previous if previous is not None else 1):
+        if isinstance(current, int) and current > (
+            previous if isinstance(previous, int) else 1
+        ):
+            trailers.add("Semantics-Change")
+        elif (
+            isinstance(current, tuple)
+            and isinstance(previous, tuple)
+            and current > previous
+        ):
+            trailers.add("Semantics-Change")
+        elif isinstance(current, tuple) and isinstance(previous, int):
             trailers.add("Semantics-Change")
     return trailers
 
@@ -206,6 +239,8 @@ def validate(
     credited: set[tuple[str, str]] = set()
     orchestrator = False
     for line in rest:
+        if line.startswith("Related-Review: "):
+            continue
         name, colon, value = line.partition(": ")
         if (
             not colon
@@ -243,24 +278,38 @@ def validate(
         raise ValueError(f"Missing trailer: {', '.join(sorted(missing))}")
 
 
-def _diff_context(revision: str | None) -> tuple[list[str], str, str, str]:
+def _diff_context(
+    revision: str | None, *, amend: bool = False
+) -> tuple[list[str], str, str, str]:
     """Read the changed paths, settings, and diff needed to validate a commit.
 
     Args:
         revision: Commit to examine. Omit to use the staged changes.
+        amend: Compare staged files with the first parent of HEAD.
 
     Returns:
         Changed file paths, old and new TOML, and the relevant diff text.
     """
     if revision is None:
+        base = "HEAD^1" if amend else "HEAD"
+        resolved = git("rev-parse", "--verify", "--quiet", base, check=False).strip()
+        if not resolved:
+            resolved = (
+                subprocess.check_output(
+                    ["git", "hash-object", "-t", "tree", "--stdin"], input=b""
+                )
+                .decode("ascii")
+                .strip()
+            )
         return (
-            git("diff", "--cached", "--name-only", "-z").split("\0")[:-1],
-            git("show", "HEAD:pyproject.toml", check=False),
+            git("diff", "--cached", "--name-only", "-z", resolved).split("\0")[:-1],
+            git("show", f"{base}:pyproject.toml", check=False),
             git("show", ":pyproject.toml", check=False),
             git(
                 "diff",
                 "--cached",
                 "--unified=0",
+                resolved,
                 "--",
                 "pyproject.toml",
                 ".github",
@@ -299,22 +348,27 @@ def check_history(rules: dict[str, Any]) -> None:
     Raises:
         ValueError: A reachable commit fails the message or trailer rules.
     """
-    for revision in git("rev-list", "--branches", "--tags", "HEAD").splitlines():
+    head = ("HEAD",) if git("rev-parse", "--verify", "HEAD", check=False) else ()
+    for revision in git("rev-list", "--branches", "--tags", *head).splitlines():
         paths, before, after, changes = _diff_context(revision)
         try:
+            message = git("show", "-s", "--format=%B", revision)
             validate(
-                git("show", "-s", "--format=%B", revision),
+                message,
                 paths,
                 _require_trailers(paths, before, after, changes, revision),
                 rules,
             )
-        except ValueError as exc:
+            validate_reviews(message, revision)
+        except (ValueError, SyntaxError) as exc:
             raise ValueError(f"{revision[:8]}: {exc}") from exc
 
 
-def staged() -> None:
+def staged(*, amend: bool = False) -> None:
     """Check staged Python files and whitespace before committing."""
     subprocess.run(["git", "diff", "--cached", "--check"], check=True)
+    show_staged(amend=amend)
+    sys.stdout.flush()
     paths = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").split(
         "\0"
     )[:-1]
@@ -349,24 +403,29 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     message = sub.add_parser("message")
     message.add_argument("path", type=Path)
+    message.add_argument("--amend", action="store_true")
     history = sub.add_parser("history")
     history.add_argument("--advance", action="store_true")
-    sub.add_parser("staged")
+    staged_command = sub.add_parser("staged")
+    staged_command.add_argument("--amend", action="store_true")
     args = parser.parse_args()
     rules = tomllib.loads(args.config.read_text(encoding="utf-8"))["tool"][
         "synth_plot"
     ]["commits"]
     try:
         if args.command == "staged":
-            staged()
+            staged(amend=args.amend or os.getenv("SYNTH_PLOT_AMEND") == "1")
         elif args.command == "message":
-            paths, before, after, changes = _diff_context(None)
+            amend = args.amend or os.getenv("SYNTH_PLOT_AMEND") == "1"
+            paths, before, after, changes = _diff_context(None, amend=amend)
+            text = args.path.read_text(encoding="utf-8")
             validate(
-                args.path.read_text(encoding="utf-8"),
+                text,
                 paths,
-                _require_trailers(paths, before, after, changes),
+                _require_trailers(paths, before, after, changes, amend=amend),
                 rules,
             )
+            validate_reviews(text, amend=amend)
         else:
             check_history(rules)
             if args.advance:
@@ -380,7 +439,7 @@ def main() -> int:
                 marker.write_text(
                     git("rev-parse", "HEAD").strip() + "\n", encoding="utf-8"
                 )
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+    except (ValueError, OSError, SyntaxError, subprocess.CalledProcessError) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0

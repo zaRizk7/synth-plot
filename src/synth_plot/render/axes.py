@@ -4,7 +4,6 @@ Set scales and limits before drawing. Use draw_fitted to account for text
 outside the image.
 """
 
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -36,16 +35,13 @@ class _OpenUnitLocator(AutoLocator):
         return super().nonsingular(v0, v1)
 
 
-def set_scales(
-    ax: Axes, x_scale: AxisScale, y_scale: AxisScale, *, precise_logit: bool
-) -> None:
+def set_scales(ax: Axes, x_scale: AxisScale, y_scale: AxisScale) -> None:
     """Use the selected Matplotlib or native axis scale.
 
     Args:
         ax: Matplotlib axes for the chart panel.
         x_scale: Transform for the data x axis.
         y_scale: Transform for the data y axis.
-        precise_logit: Use stable logit transforms and open-domain limits.
     """
     for name, scale in (("x", x_scale), ("y", y_scale)):
         setter = getattr(ax, f"set_{name}scale")
@@ -56,12 +52,9 @@ def set_scales(
         elif scale.kind == "symlog":
             setter("symlog", linthresh=scale.linthresh)
         else:
-            inverse = partial(scale.inverse, precise_logit=precise_logit)
-            setter("function", functions=(scale.forward, inverse))
+            setter("function", functions=(scale.forward, scale.inverse))
             if scale.kind == "logit":
-                if precise_logit:
-                    getattr(ax, f"{name}axis").set_major_locator(_OpenUnitLocator())
-                # Error bars query the affine transform before final limits.
+                getattr(ax, f"{name}axis").set_major_locator(_OpenUnitLocator())
                 getattr(ax, f"set_{name}lim")(
                     np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)
                 )
@@ -124,9 +117,11 @@ def set_limits(
     vertical: bool,
     reverse_x: bool,
     reverse_y: bool,
-    precise_logit: bool,
 ) -> None:
     """Set domain-aware bounds and apply clipping and axis reversal.
+
+    Function scales need explicit bounds. Keep the exponential inverse
+    within its positive input domain when adding a margin.
 
     Args:
         ax: Matplotlib axes for the chart panel.
@@ -136,10 +131,7 @@ def set_limits(
         vertical: Use the vertical-time axis orientation when true.
         reverse_x: Reverse the x data axis when true.
         reverse_y: Reverse the y data axis when true.
-        precise_logit: Use the stable inverse for logit coordinates.
     """
-    # A function scale has no domain-aware autoscaling. The inverse of exp
-    # requires positive input even when Matplotlib adds a margin.
     for name, scale, limits in (
         ("x", x_scale, ax.dataLim.intervalx),
         ("y", y_scale, ax.dataLim.intervaly),
@@ -147,19 +139,12 @@ def set_limits(
         if scale.kind == "logit":
             low, high = scale.forward(np.asarray(limits))
             margin = 0.05 * (high - low) if high != low else 0.1
-            bounds = scale.inverse(
-                np.array([low - margin, high + margin]), precise_logit=precise_logit
-            )
-            if precise_logit:
-                bounds[0] = min(bounds[0], limits[0])
-                bounds[1] = max(bounds[1], limits[1])
-                if bounds[0] == bounds[1]:
-                    bounds[0] = max(
-                        np.nextafter(bounds[0], 0.0), np.nextafter(0.0, 1.0)
-                    )
-                    bounds[1] = min(
-                        np.nextafter(bounds[1], 1.0), np.nextafter(1.0, 0.0)
-                    )
+            bounds = scale.inverse(np.array([low - margin, high + margin]))
+            bounds[0] = min(bounds[0], limits[0])
+            bounds[1] = max(bounds[1], limits[1])
+            if bounds[0] == bounds[1]:
+                bounds[0] = max(np.nextafter(bounds[0], 0.0), np.nextafter(0.0, 1.0))
+                bounds[1] = min(np.nextafter(bounds[1], 1.0), np.nextafter(1.0, 0.0))
             getattr(ax, f"set_{name}lim")(*bounds)
         elif scale.kind == "exponential":
             low, high = scale.forward(np.asarray(limits))

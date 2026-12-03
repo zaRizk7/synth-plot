@@ -37,3 +37,17 @@ for other ways to use the project environment.
 
 See the [project README](../README.md) for the command-line interface and the
 complete list of targets.
+
+## Saved results
+
+The lessons include example results from an executed run. When updating a
+lesson, run all its cells and save the results. From the repository root,
+normalize the five public notebooks and check the result.
+
+```sh
+uv run --locked python tools/normalize_notebooks.py notebooks/0*.ipynb
+uv run --locked python tools/normalize_notebooks.py --check notebooks/0*.ipynb
+```
+
+Keep figures and lesson output. Display short descriptions of identity
+checks and assert the full identifiers in code.

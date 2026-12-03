@@ -1,6 +1,6 @@
-"""Encode project JSON and preserve the original identity and archive bytes.
+"""Encode project JSON and preserve sample key and archive bytes.
 
-Use legacy_json for existing identity and archive encodings. Use write_json for
+Use encode_standard_json for sample keys and archive records. Use write_json for
 new readable JSON files that must not replace earlier results.
 """
 
@@ -14,18 +14,18 @@ from msgspec.json import format as format_json
 from msgspec.msgpack import encode as encode_msgpack
 
 
-def legacy_json(
+def encode_standard_json(
     value: object, *, sort_keys: bool = False, compact: bool = False
 ) -> bytes:
-    """Retain the original JSON bytes for sample keys and archive records.
+    """Encode standard JSON for sample keys and archive records.
 
     Args:
-        value: JSON-compatible data to encode in the original byte format.
+        value: JSON-compatible data to encode.
         sort_keys: Sort dictionary keys in the encoded output when true.
         compact: Omit whitespace after JSON delimiters when true.
 
     Returns:
-        UTF-8 JSON bytes in the requested legacy format.
+        UTF-8 JSON bytes with the requested delimiters and key order.
     """
     return json.dumps(
         value,

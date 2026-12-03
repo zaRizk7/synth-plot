@@ -10,9 +10,20 @@ Apply these rules to implementation commits in this checkout. Use a Git message 
 - Use `Dependency-Change: <reason>` for `uv.lock` changes and changes to dependency declarations, extras, dependency groups, or build requirements. Use `Threshold-Change: <reason>` for changes to verification limits and commit-rule settings. Use `Semantics-Change: <reason>` for changes to released image or target semantics. Use `BREAKING CHANGE: <description>` when applicable. Record the reason and affected commit under **Applied in** in the local implementation plan when present for each dependency or threshold change.
 - When implementing commit enforcement, keep rules in one codebase configuration. Use a local `pre-commit` hook for staged checks, `commit-msg` for message rules, and `pre-push` for the full gate. Audit the complete history with the same rules. Maintain an audit marker and advance it only after verification. Include controlled failure cases for bypasses and allow legitimate fixes to a failed audit.
 
+The retained development history starts at package 0.1.0 and advances
+the minor for each feature commit. The first wire and render contracts
+start at 0.1. The current milestone uses package 0.17.0, sample
+schema 0.8, and render semantics 0.6. The three sequences advance
+independently. Increment only the minor during
+pre-release development. Tie a schema bump to a wire-contract change.
+Tie a render semantics bump to a change in pixels or targets.
+Record the contract and evidence in the commit.
+
 | Version | Rule |
 | --- | --- |
-| Package | Use Commitizen from the last `vX.Y.Z` tag with `uv run cz bump --yes` at release. `feat` bumps minor. `fix` and `perf` bump patch. A breaking change bumps major, or minor before 1.0. Verify this mapping with representative commit histories, including `perf` and the release to 1.0.0. Package version lives only in `pyproject.toml`. Read `__version__` from package metadata. Generate the changelog from commits. |
-| Schema | Use `MAJOR.MINOR`. Adding an optional field bumps minor with `feat(spec)`. Removing or retyping a field bumps major with `feat(spec)!`. Check the version against the generated JSON Schema diff. Keep field encoding versions independent. |
-| Render and target semantics | Increase the integer by one when a supported spec changes pixels or targets. Update its reference fixtures through a verified `poe golden-update` task. Make the change a `feat` or `fix` with `Semantics-Change:`. |
+| Package | Use Commitizen from the last `vX.Y.Z` tag with `uv run cz bump --yes` at release. Before 1.0, features and breaking changes bump minor. Include fixes and performance changes in the next minor. From 1.0, fixes and performance changes bump patch, features bump minor, and breaking changes bump major. Verify this mapping with representative commit histories, including `perf` and the release to 1.0.0. Package version lives only in `pyproject.toml`. Read `__version__` from package metadata. Generate the changelog from commits. |
+| Schema | Use `MAJOR.MINOR`. Adding an optional field bumps minor with `feat(spec)`. Removing or retyping a field uses `feat(spec)!`. Bump minor before 1.0 and major from 1.0. Check the version against the generated JSON Schema diff. Keep field encoding versions independent. |
+| Render and target semantics | Use an independent `MAJOR.MINOR` version. Increase its minor number by one when a supported spec changes pixels or targets. Update its reference fixtures through a verified `poe golden-update` task. Make the change a `feat` or `fix` with `Semantics-Change:`. |
 | Dataset release | Take the package version, effective config hash, and manifest Merkle root on clean `main`. Publish 1.0.0 for the v1 dataset release. Use the tag commit time as `SOURCE_DATE_EPOCH` for release builds. |
+
+The history audit checks the version in both historical module layouts.

@@ -11,7 +11,7 @@ from msgspec.json import decode as decode_json
 from synth_plot import Dataset, SampleSpec, make_sample
 from synth_plot.cli import main
 from synth_plot.config import load_config
-from synth_plot.shards import write_shards
+from synth_plot.storage.shards.writer import write_shards
 
 BUILTIN_FONTS = Path(mpl.get_data_path()) / "fonts" / "ttf"
 
@@ -34,7 +34,7 @@ def test_custom_font_replays_after_relocation(
     monkeypatch.chdir(tmp_path)
     source = load_config(settings).generator(seed="custom-font")
     spec = source.spec(0)
-    assert spec.schema_version == "0.7"
+    assert spec.schema_version == "0.8"
     assert spec.font_asset is not None
     assert spec.font_asset.sha256 == sha256(original.read_bytes()).hexdigest()
     assert b"original.ttf" not in spec.encode()

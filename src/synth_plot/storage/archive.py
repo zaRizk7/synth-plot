@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 def open_archive(
     root: Path, *, font_assets: FontRegistry | None = None
 ) -> Archive | ShardArchive:
-    """Open an indexed shard directory or a legacy ZIP archive.
+    """Open an indexed shard directory or a ZIP archive.
 
     Args:
         root: Root directory of the source tree, archive, or release.

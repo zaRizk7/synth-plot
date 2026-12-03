@@ -93,9 +93,7 @@ def verify_release(root: Path) -> ReleaseKey:
     if config.seed != key.root_seed or config.fingerprint() != key.config_hash:
         raise ValueError("Release configuration does not match its rebuild key")
     config_hash = manifest.release_config_hash
-    if (config_hash is not None) != key.config_bound or (
-        config_hash is not None and config_hash != key.config_hash
-    ):
+    if config_hash != key.config_hash:
         raise ValueError("Release configuration does not match its frozen manifest")
     evaluation: dict[str, list[ManifestSample]] = defaultdict(list)
     for row in manifest.samples:
@@ -122,9 +120,7 @@ def verify_release(root: Path) -> ReleaseKey:
         for index, (row, fingerprints) in enumerate(
             zip(
                 sorted(rows, key=lambda row: row.index),
-                archive.materialized_fingerprints(
-                    annotation_version=manifest.annotation_version
-                ),
+                archive.materialized_fingerprints(),
                 strict=True,
             )
         ):

@@ -1,0 +1,25 @@
+# Specifications and replay
+
+Start with `resolve` in `resolution.py` for generation or `make_sample` in `replay.py` for saved specs. Check canonical encoding, rendering semantics, and the current schema against the replay fixture.
+
+| Module | Responsibility |
+| --- | --- |
+| [`spec/__init__.py`](../../../../../src/synth_plot/spec/__init__.py) | Public imports for spec operations and records. |
+| [`spec/records.py`](../../../../../src/synth_plot/spec/records.py) | Versioned sample specifications and canonical encoding. |
+| [`spec/replay.py`](../../../../../src/synth_plot/spec/replay.py) | Render resolved sample specifications and assemble their targets. |
+| [`spec/resolution.py`](../../../../../src/synth_plot/spec/resolution.py) | Resolve generation settings into reproducible sample specifications. |
+| [`spec/types.py`](../../../../../src/synth_plot/spec/types.py) | Field types for resolved sample specifications. |
+
+Focused checks: [`tests/test_splits.py`](../../../../../tests/test_splits.py), [`tests/test_geometry.py`](../../../../../tests/test_geometry.py).
+
+```related-files
+[spec]
+prefixes = ["src/synth_plot/spec/"]
+files = [
+    "tests/fixtures/axis-encoding-schema-0.8.msgpack",
+    "notebooks/03-replay-and-archives.ipynb",
+    "schemas/sample-0.8.json",
+    "tests/test_geometry.py",
+    "tests/test_splits.py",
+]
+```

@@ -217,7 +217,8 @@ def test_sparse_transforms_match_full_targets_after_archive_round_trip(
     tmp_path: Path,
 ) -> None:
     from synth_plot import Dataset, Profile, write_dataset
-    from synth_plot.shards import LazyMaps, write_shards
+    from synth_plot.storage.shards.records import LazyMaps
+    from synth_plot.storage.shards.writer import write_shards
     from synth_plot.views import Step, Warp, view_pair, warp_sample
 
     targets = (
@@ -311,7 +312,7 @@ def test_occlusion_retains_the_applied_profile_and_updates_sparse_landmarks(
     tmp_path: Path,
 ) -> None:
     from synth_plot import Dataset, Profile, write_dataset
-    from synth_plot.shards import write_shards
+    from synth_plot.storage.shards.writer import write_shards
     from synth_plot.views import Warp, warp_sample
     from synth_plot.views.corruptions import _occlude
 
@@ -345,16 +346,27 @@ def test_occlusion_retains_the_applied_profile_and_updates_sparse_landmarks(
         np.testing.assert_array_equal(warped.maps["distance"], result.maps["distance"])
 
 
-def test_sparse_robustness_uses_retained_paths_for_visibility() -> None:
+def test_sparse_robustness_uses_retained_paths_for_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Detect full occlusion even when the profile omits point targets."""
+    from msgspec.structs import replace
+
     from synth_plot import Profile
     from synth_plot.eval import robustness_report
+    from synth_plot.views.corruptions import catalogue
 
+    families = catalogue().family
+    family = families["occlusion"]
+    monkeypatch.setitem(
+        families, "occlusion", replace(family, levels=(*family.levels[:-1], 1.0))
+    )
     space = SplitSpace(sizes=((192, 128),), quality=())
     for targets in (("points", "binary"), ("binary",), ("distance",)):
         source = Generator("review3", space=space, profile=Profile(targets=targets))
         report = robustness_report(
             source,
-            count=12,
+            count=1,
             score=lambda _: 1,
             measure_similarity=lambda *_: 1,
         )
@@ -364,7 +376,7 @@ def test_sparse_robustness_uses_retained_paths_for_visibility() -> None:
         assert isinstance(occlusion, dict)
         pairs = occlusion["pairs"]
         assert isinstance(pairs, list)
-        pair = pairs[11]
+        (pair,) = pairs
         assert isinstance(pair, dict)
         assert pair["evidence_floor"] is True
 

@@ -148,11 +148,7 @@ def rebuild(
     if expected is not None and (
         expected.merkle_root != key.manifest_root
         or expected.annotation_version != key.annotation_version
-        or (expected.release_config_hash is not None) != key.config_bound
-        or (
-            expected.release_config_hash is not None
-            and expected.release_config_hash != key.config_hash
-        )
+        or expected.release_config_hash != key.config_hash
     ):
         raise ValueError("Reference manifest does not match the rebuild key")
     result = build_manifest(
@@ -161,8 +157,6 @@ def rebuild(
         selectors=selectors,
         limit=limit,
         workers=workers,
-        annotation_version=key.annotation_version,
-        bind_config=key.config_bound,
     )
     canonical = (
         key.package_version == version("synth-plot")

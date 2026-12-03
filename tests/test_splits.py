@@ -1,4 +1,4 @@
-"""Check configuration, deterministic sampling, and legacy replay."""
+"""Check configuration, deterministic sampling, and specification replay."""
 
 from pathlib import Path
 
@@ -345,7 +345,7 @@ def test_packaged_defaults_load_from_wheel(tmp_path: Path) -> None:
             "import sys; sys.path.insert(0, sys.argv[1]); "
             "from pathlib import Path; import synth_plot; "
             "assert Path(synth_plot.__file__).is_relative_to(sys.argv[1]); "
-            "from synth_plot.complexity import calibration; "
+            "from synth_plot.sampling.complexity import calibration; "
             "from synth_plot.split.reference import training_reference; "
             "from synth_plot.config import load_config; "
             "assert calibration()[1]; assert training_reference().rows; "
@@ -590,7 +590,7 @@ uncertainty_asymmetry = 2.0
 
 
 def test_curriculum_adds_indices_in_sample_order() -> None:
-    from synth_plot.complexity import curriculum_indices
+    from synth_plot.sampling.complexity import curriculum_indices
 
     source = Generator("curriculum")
     first = curriculum_indices(source, 40, max_level=1)
@@ -616,14 +616,15 @@ def test_generation_records_support_struct_updates_and_fresh_registries() -> Non
 
 
 def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
-    from msgspec.structs import replace
-
     from synth_plot import SampleSpec
 
-    original = replace(Generator("refactor-parity").spec(0), semantics_version="0.3")
-    assert original.sample_id == "39489f528c184e9a27eb72d95a8dad2b7b9ef4d9"
-    packed = original.encode()
-    assert decode_msgpack(packed, type=SampleSpec).encode() == packed
+    packed = (
+        Path(__file__).parent / "fixtures/axis-encoding-schema-0.8.msgpack"
+    ).read_bytes()
+    original = decode_msgpack(packed, type=SampleSpec)
+    assert (original.schema_version, original.semantics_version) == ("0.8", "0.6")
+    assert original.sample_id == "e5a13140c94229256091c76647a4e1372e67c955"
+    assert original.encode() == packed
 
 
 def test_starter_config_changes_expression_parameters(tmp_path: Path) -> None:
@@ -739,3 +740,28 @@ def test_split_can_clear_inherited_font_table(tmp_path: Path) -> None:
     exported = tmp_path / "effective.json"
     write_json(exported, config.document())
     assert load_config(exported).space_for("test") == config.space_for("test")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("schema_version", "1.0"),
+        ("semantics_version", 0),
+        ("semantics_version", "0.2"),
+    ],
+)
+def test_spec_decoder_rejects_retired_versions(field: str, value: str | int) -> None:
+    """Reject earlier sample versions while replaying the current format."""
+    from msgspec import ValidationError
+    from msgspec.msgpack import encode as encode_msgpack
+
+    from synth_plot import SampleSpec
+
+    document = Generator("version-check").spec(0).document()
+    assert (document["schema_version"], document["semantics_version"]) == ("0.8", "0.6")
+    unmarked = {name: data for name, data in document.items() if name != "spec_format"}
+    with pytest.raises(ValidationError, match="spec_format"):
+        decode_msgpack(encode_msgpack(unmarked), type=SampleSpec)
+    document[field] = value
+    with pytest.raises(ValidationError, match=field):
+        decode_msgpack(encode_msgpack(document), type=SampleSpec)

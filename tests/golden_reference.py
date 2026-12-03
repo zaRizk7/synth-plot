@@ -49,7 +49,7 @@ class RenderReference(TypedDict):
 
     platform: list[str]
     renderer: list[str]
-    versions: tuple[int, str]
+    versions: tuple[str, str]
     sample_id: str
     image: str
     maps: dict[str, str]

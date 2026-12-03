@@ -1,7 +1,6 @@
 """Public imports for spec operations and records."""
 
 from .records import ARCHIVE_SCHEMA as ARCHIVE_SCHEMA
-from .records import BASE_SCHEMA_VERSION as BASE_SCHEMA_VERSION
 from .records import SEMANTICS_VERSION as SEMANTICS_VERSION
 from .records import SPEC_SCHEMA_VERSION as SPEC_SCHEMA_VERSION
 from .records import THEMES as THEMES

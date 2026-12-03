@@ -10,6 +10,26 @@ Use Python 3.12 or later. In the repository checkout, run `uv sync --locked`
 to install the base environment for the Python examples and notebooks. Run
 the examples with `uv run --locked python` from that checkout.
 
+To install from Git, set `REPO` to the repository URL and `REF` to
+the full commit ID. Use one command for your environment.
+
+For an existing environment, activate it and run the following command.
+
+```sh
+uv pip install "git+${REPO}@${REF}"
+```
+
+In a consuming uv project, add the dependency from the project directory.
+
+```sh
+uv add "synth-plot @ git+${REPO}@${REF}"
+uv run synth-plot --help
+```
+
+For a local Git repository, use an absolute `file://` URL for `REPO`.
+See [uv package installation](https://docs.astral.sh/uv/pip/packages/) and
+[uv Git dependencies](https://docs.astral.sh/uv/concepts/projects/dependencies/#git).
+
 To build and try the command-line tool from a wheel, run `uv build --wheel --no-sources`
 in the checkout. Create a separate virtual environment and install the
 built `.whl` file with `uv pip install <wheel-file>`. Use the path of the
@@ -33,7 +53,7 @@ instance_mask = sample.maps["instance"]
 Run these commands to write and check an offline archive.
 
 ```sh
-uv run --locked synth-plot generate data/train --seed experiment-1 --count 100 --workers 4
+uv run --locked synth-plot generate data/train --seed experiment-1 --count 100
 uv run --locked synth-plot audit data/train
 ```
 
@@ -46,8 +66,8 @@ workers under an `if __name__ == "__main__":` guard in Python scripts.
 
 Use the same configuration and an equal or larger count to resume a write.
 For a named evaluation subset, resume also requires the same reservation
-policy. Write a new archive when that policy changes. You can still read
-the earlier archive.
+policy. Write a new archive when that policy changes. Generate a new archive
+if its sample specification uses a different layout or render version.
 The writer checks completed bundles and repairs corrupt bundles. Each bundle
 has a lossless Portable Network Graphics (PNG) image, compressed NumPy arrays,
 and JSON metadata. The writer publishes the manifest after it completes the
@@ -211,8 +231,7 @@ Existing JSON split definitions still work:
 The root seed, split, subset, index, and node path select an independent
 random stream. Appearance draws have separate streams from content draws.
 A change to the style list preserves the sampled curves unless a configured
-rule connects style and content. The node streams change the results for
-seeds used with the prototype. Schema-1 archives remain readable.
+rule connects style and content.
 
 Use `Generator.spec(index)` to resolve a specification. Use
 `make_sample(spec, profile=profile)` to replay it. The sample ID is the hash of
@@ -223,6 +242,9 @@ the same lock file, package version, renderer libraries, and platform.
 Run `synth-plot sample --split train --index 7 --out output` to write
 `spec.json` and a `sample.zip` bundle with the image and selected targets.
 Run `synth-plot schema` to print the current specification schema.
+Replay uses sample schema 0.8 and render semantics 0.6 for every chart.
+The specification requires the `synth-plot/sample` format identifier.
+The font reference is optional. Logit axes use the stable inverse transform.
 
 Build a frozen evaluation manifest with `synth-plot manifest build OUTPUT.json`.
 Use `--subset validation/id` or `--subset test/ood` to select namespaces.
@@ -233,8 +255,7 @@ Add `--regenerate` and the original configuration to compare each sample.
 Use `manifest select SOURCE OUTPUT --subset test/id` to write a child manifest.
 New manifests bind the annotation digest version and effective configuration
 to the Merkle root. Release verification checks the stored configuration and
-decoded targets, including geometry retained to build later views. Earlier
-manifests retain their original digest rules.
+decoded targets, including geometry retained to build later views.
 
 ### Observation and quality settings
 
@@ -307,8 +328,7 @@ Use `Profile(targets=("distance", "coverage"))` to request named fields.
 Set `tiers` to filter these fields by evidence tier. The output gives the
 selected tiers in `field_tiers`. Request `landmark_heatmap` for four
 channels per series. Its channels use the same landmark order as the raster.
-Semantics version 1 uses distance to a sampled point. Version 2 uses projection
-onto eligible segments.
+Distance targets use projection onto eligible segments.
 
 Treat the image and visible chart elements as observable. Treat path geometry
 and maps as targets derived from the render. Treat overlap and occlusion as
@@ -387,9 +407,12 @@ does not contain the font files.
 
 ## Prepare and reproduce a release
 
-Use `--workers` to process manifest rows and shards in parallel. The same
-option is available for `manifest build`, `rebuild`, and `evaluate`. The
-result order is the same as in a one-worker run.
+The default is one worker. Use `--workers` to process manifest rows and
+shards in parallel. The option is also available for `manifest build`,
+`rebuild`, and `evaluate`. Workers start in separate processes and results
+retain input order. Each batch submits at most four jobs per worker. Peak
+memory depends on the profile, image size, and platform. Measure a short
+run on the target machine before raising the worker count.
 
 Run `synth-plot release-prep --out candidate --subset test/id --limit 1`
 to build a local release candidate. Remove the limit for the full

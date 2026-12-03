@@ -1,6 +1,6 @@
 [project]
 name = "synth-plot"
-version = "0.16.0"
+version = "0.17.0"
 description = "Deterministic scientific line plots with aligned training annotations"
 readme = "README.md"
 license = "MIT"
@@ -31,7 +31,20 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/configs", "/assets", "/py.typed", "/README.md", "/LICENSE"]
+include = [
+    "/src",
+    "/configs",
+    "/assets",
+    "/py.typed",
+    "/README.md",
+    "/LICENSE",
+    "/notebooks/README.md",
+    "/notebooks/01-quickstart.ipynb",
+    "/notebooks/02-configuration-and-targets.ipynb",
+    "/notebooks/03-replay-and-archives.ipynb",
+    "/notebooks/04-evaluation-and-robustness.ipynb",
+    "/notebooks/05-pytorch-training.ipynb",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/synth_plot"]

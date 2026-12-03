@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from msgspec import Struct
 
+from ..sample.fingerprints import ANNOTATION_DIGEST_VERSION
 from ..sample.types import AnnotationDigestVersion, ConfigHash
 from .types import (
     _ConfigBound,
@@ -24,5 +25,12 @@ class ReleaseKey(Struct, frozen=True, forbid_unknown_fields=True):
     config_hash: ConfigHash
     root_seed: _RootSeed
     manifest_root: _ManifestRoot
-    annotation_version: AnnotationDigestVersion = 1
-    config_bound: _ConfigBound = False
+    annotation_version: AnnotationDigestVersion
+    config_bound: _ConfigBound
+
+    def __post_init__(self) -> None:
+        """Require the current configuration and annotation identity fields."""
+        if not self.config_bound:
+            raise ValueError("Release key requires a configuration-bound manifest")
+        if self.annotation_version != ANNOTATION_DIGEST_VERSION:
+            raise ValueError("Unsupported annotation digest version")

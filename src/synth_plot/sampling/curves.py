@@ -59,18 +59,19 @@ class Curve(Struct):
         values = self.evaluate(self.x)
         return values if self.noise is None else values + self.noise
 
-    def normalize(self, x: Points, delta: float = 0.0) -> Points:
+    def normalize(self, x: Points) -> Points:
         """Map data x positions to the normalized expression domain.
+
+        Add positive zero to preserve the observation bytes of stored specs.
 
         Args:
             x: Array of x positions.
-            delta: Offset in x data units to apply before normalization.
 
         Returns:
             Normalized positions, with the domain endpoints at zero and one.
         """
         low, high = self.domain
-        return (x - low + delta) / (high - low)
+        return (x - low + 0.0) / (high - low)
 
     def evaluate(self, x: Points) -> Points:
         """Return latent y values without measurement noise.
@@ -85,11 +86,8 @@ class Curve(Struct):
             self.normalize(x)
         )
 
-    def derivatives(self, *, legacy: bool) -> list[float | None]:
+    def derivatives(self) -> list[float | None]:
         """Measure slope in data units at each observed x position.
-
-        Args:
-            legacy: Use the data-space stencil of earlier render semantics.
 
         Returns:
             Slopes, with None at discontinuities or non-finite values.
@@ -99,21 +97,10 @@ class Curve(Struct):
         lower: list[Points] = []
         upper: list[Points] = []
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            if legacy:
-                values = (
-                    self.evaluate(self.x + step) - self.evaluate(self.x - step)
-                ) / (2 * step)
-                self.expression.evaluate(self.normalize(self.x, step), upper)
-                self.expression.evaluate(self.normalize(self.x, -step), lower)
-            else:
-                normalized = self.normalize(self.x)
-                right = self.expression.evaluate(
-                    normalized + step, upper, track_poles=True
-                )
-                left = self.expression.evaluate(
-                    normalized - step, lower, track_poles=True
-                )
-                values = (right - left) * self.amplitude / (2 * step) / width
+            normalized = self.normalize(self.x)
+            right = self.expression.evaluate(normalized + step, upper, track_poles=True)
+            left = self.expression.evaluate(normalized - step, lower, track_poles=True)
+            values = (right - left) * self.amplitude / (2 * step) / width
         valid = np.isfinite(values)
         for left_branch, right_branch in zip(lower, upper, strict=True):
             valid &= left_branch == right_branch
@@ -226,7 +213,6 @@ def sample_curve(
         )
         offset = 0.5
     elif y_scale.kind == "exponential":
-        # Keep exp(y) finite and keep enough precision for its pixel-to-data inverse.
         amplitude = min(amplitude, 6 / response_scale)
         offset = float(np.clip(offset, -2, 2))
     elif y_scale.kind == "log":
