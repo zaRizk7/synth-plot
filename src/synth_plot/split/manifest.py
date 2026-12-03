@@ -34,7 +34,7 @@ from ..utils.serialization import deterministic_msgpack, pretty_json
 from ..utils.workers import ordered_spawn
 from . import types as field_types
 from .audit import shortcuts
-from .quotas import definition, get_subset, planned_sources, subset_selection
+from .quotas import definition, planned_sources, subset_selection
 from .reference import group_keys
 
 if TYPE_CHECKING:
@@ -261,10 +261,12 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
     ids: set[str] = set()
     for sample in result.samples:
         validate_versions(sample.schema_version, sample.semantics_version)
-        subset = get_subset(sample.split, sample.subset)
-        if subset.name not in selected:
-            raise ValueError(f"Manifest selectors do not include {subset.name!r}")
-        key = (subset.name, sample.index)
+        subset = selected.get(sample.subset)
+        if subset is None or subset.split != sample.split:
+            raise ValueError(
+                f"Manifest selectors do not include {sample.subset!r} in {sample.split!r}"
+            )
+        key = (sample.subset, sample.index)
         if key in keys or sample.sample_id in ids or sample.index < 0:
             raise ValueError(f"Invalid or repeated manifest key {key}")
         keys.add(key)

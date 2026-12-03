@@ -373,3 +373,8 @@ def test_manifest_binds_selectors_and_ancestry(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="selectors do not include"):
         verify_manifest(child)
+
+    relative = replace(selected, samples=(replace(selected.samples[0], subset="id"),))
+    child.write_bytes(encode_json(replace(relative, merkle_root=_merkle(relative))))
+    with pytest.raises(ValueError, match="selectors do not include"):
+        verify_manifest(child, config=config)
