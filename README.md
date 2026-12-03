@@ -14,14 +14,14 @@ To install from Git, activate a Python 3.12 or later virtual environment.
 Install this revision of the public repository.
 
 ```sh
-uv pip install "git+https://github.com/zaRizk7/synth-plot.git@6b2e1fb4c1db8d7c6fbdb2f43993f30ad13e3396"
+uv pip install "git+https://github.com/zaRizk7/synth-plot.git@98b906cc737327a5811faf64d976a9b03adec44e"
 synth-plot --help
 ```
 
 To add synth-plot to another uv project, run these commands from that project.
 
 ```sh
-uv add "synth-plot @ git+https://github.com/zaRizk7/synth-plot.git@6b2e1fb4c1db8d7c6fbdb2f43993f30ad13e3396"
+uv add "synth-plot @ git+https://github.com/zaRizk7/synth-plot.git@98b906cc737327a5811faf64d976a9b03adec44e"
 uv run --locked synth-plot --help
 ```
 
@@ -260,9 +260,11 @@ Use `manifest plan` to resolve the quota keys and check group capacity before
 drawing the charts. Use `manifest verify PATH` to check the Merkle root.
 Add `--regenerate` and the original configuration to compare each sample.
 Use `manifest select SOURCE OUTPUT --subset test/id` to write a child manifest.
-New manifests bind the annotation digest version and effective configuration
-to the Merkle root. Release verification checks the stored configuration and
-decoded targets, including geometry retained to build later views.
+The Merkle root covers the selectors, the parent root for a selected
+manifest, the annotation digest version, the effective configuration, and
+the sample rows. Rebuild manifests and releases created with the previous
+root format to verify them with this version. Release verification also
+checks the decoded targets, including geometry retained for later views.
 
 ### Observation and quality settings
 
@@ -329,7 +331,10 @@ centerline point can be in a gap between dashes.
 These masks describe line strokes and markers. Error bars, uncertainty bands,
 axes, grid lines, and text contribute to the chart image. Foreground legend,
 annotation, and occlusion patches reduce line visibility. Image degradation
-operates after annotation geometry is set. Set `space.sample_step` to 0.25 for a high-precision visibility grid.
+operates after annotation geometry is set. Set `space.sample_step` to 0.25
+for a finer visibility grid. Target generation and spec replay reject paths
+that would require more than two million resampled points per curve.
+Increase `space.sample_step` if generation exceeds this limit.
 `Profile` can omit points, anatomy, mathematics, masks, fields, or landmarks.
 Use `Profile(targets=("distance", "coverage"))` to request named fields.
 Set `tiers` to filter these fields by evidence tier. The output gives the
@@ -406,7 +411,10 @@ The resolved specification stores the name and a SHA-256 digest of the
 font file. For replay, pass the corresponding file to
 `make_sample(spec, font_assets={"workspace-serif": font_path})` or
 `Dataset.offline(archive, font_assets={"workspace-serif": font_path})`.
-The file can move. Keep the original font bytes.
+The file can move. Keep the original font bytes. To audit a spec-only archive
+with local fonts, run `synth-plot audit ARCHIVE --config fonts.toml`.
+Put the font paths in the common drawing settings or the drawing settings
+for the archive's split.
 
 For a release rebuild, supply those same font files. Apply a local overlay
 after the candidate config to set their current paths. The release candidate

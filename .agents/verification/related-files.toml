@@ -204,6 +204,7 @@ files = [
 [split]
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/split.md",
+    "README.md",
     "assets/references/evaluation-reference.json",
     "configs/default/evaluation.toml",
     "src/synth_plot/release/build.py",
@@ -246,7 +247,7 @@ files = [
     "tools/check_shard_publication.py",
     "tools/verify_installed_replay.py",
 ]
-symbols = ["src/synth_plot/cli/diagnostics.py:audit", "src/synth_plot/config/fonts.py:font_bytes", "src/synth_plot/config/records.py:Config.space_for"]
+symbols = ["src/synth_plot/cli/diagnostics.py:audit", "src/synth_plot/config/fonts.py:font_bytes", "src/synth_plot/config/records.py:Config"]
 
 [teaching-notebooks]
 files = [

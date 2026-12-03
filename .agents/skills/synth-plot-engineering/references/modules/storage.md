@@ -35,7 +35,7 @@ files = [
 ]
 symbols = [
     "src/synth_plot/cli/diagnostics.py:audit",
-    "src/synth_plot/config/records.py:Config.space_for",
+    "src/synth_plot/config/records.py:Config",
     "src/synth_plot/config/fonts.py:font_bytes",
 ]
 ```

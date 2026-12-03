@@ -21,6 +21,7 @@ prefixes = ["src/synth_plot/split/"]
 files = [
     "assets/references/evaluation-reference.json",
     "configs/default/evaluation.toml",
+    "README.md",
     "src/synth_plot/release/build.py",
     "src/synth_plot/release/verify.py",
     "tests/test_evaluation_splits.py",
