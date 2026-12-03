@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,15 +16,18 @@ if TYPE_CHECKING:
     from .shards.reader import ShardArchive
 
 
+type ArchiveFonts = FontRegistry | Callable[[str], FontRegistry]
+
+
 def open_archive(
-    root: Path, *, font_assets: FontRegistry | None = None
+    root: Path, *, font_assets: ArchiveFonts | None = None
 ) -> Archive | ShardArchive:
     """Open an indexed shard directory or a ZIP archive.
 
     Args:
         root: Root directory of the source tree, archive, or release.
         font_assets: Registry that maps custom font names to local TTF or OTF
-            files.
+            files, or a function that returns that mapping for a split.
 
     Returns:
         The reader appropriate to the archive's stored format.
@@ -33,15 +36,21 @@ def open_archive(
     if header.get("format") in ("shard", "spec"):
         from .shards.reader import ShardArchive
 
-        return ShardArchive(root, font_assets=font_assets)
+        registry = (
+            font_assets(header["split"]) if callable(font_assets) else font_assets
+        )
+        return ShardArchive(root, font_assets=registry)
     return Archive(root)
 
 
-def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
+def audit_splits(
+    roots: Iterable[str | Path], *, font_assets: ArchiveFonts | None = None
+) -> list[dict[str, Any]]:
     """Report duplicate geometry or images and provenance shared across splits.
 
     Args:
         roots: Paths to the archives to compare.
+        font_assets: Custom font registry or a function that resolves it by split.
 
     Returns:
         Details of shared provenance, geometry, or pixels across splits.
@@ -52,7 +61,7 @@ def audit_splits(roots: Iterable[str | Path]) -> list[dict[str, Any]]:
     seen: dict[tuple[str, str], tuple[str, int, str]] = {}
     findings = []
     for root in roots:
-        archive = open_archive(Path(root))
+        archive = open_archive(Path(root), font_assets=font_assets)
         for index in range(len(archive)):
             sample = archive[index]
             metadata = sample.metadata

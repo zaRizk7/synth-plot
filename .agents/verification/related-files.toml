@@ -13,6 +13,7 @@ files = [
     "src/synth_plot/cli/manifests.py",
     "src/synth_plot/cli/releases.py",
     "src/synth_plot/cli/types.py",
+    "tests/test_custom_fonts.py",
     "tests/test_release.py",
     "tests/test_splits.py",
     "tests/test_views.py",
@@ -40,6 +41,7 @@ files = [
     "src/synth_plot/config/records.py",
     "src/synth_plot/config/settings.py",
     "src/synth_plot/config/types.py",
+    "src/synth_plot/storage/archive.py",
     "tests/test_custom_fonts.py",
     "tests/test_splits.py",
 ]
@@ -221,6 +223,9 @@ files = [
     ".agents/skills/verify-shard-publication/SKILL.md",
     "README.md",
     "notebooks/03-replay-and-archives.ipynb",
+    "src/synth_plot/cli/diagnostics.py",
+    "src/synth_plot/config/fonts.py",
+    "src/synth_plot/config/records.py",
     "src/synth_plot/storage/__init__.py",
     "src/synth_plot/storage/archive.py",
     "src/synth_plot/storage/bundles.py",
@@ -234,10 +239,12 @@ files = [
     "src/synth_plot/storage/shards/validation.py",
     "src/synth_plot/storage/shards/writer.py",
     "tests/test_acceptance.py",
+    "tests/test_custom_fonts.py",
     "tests/test_shards.py",
     "tools/check_shard_publication.py",
     "tools/verify_installed_replay.py",
 ]
+symbols = ["src/synth_plot/cli/diagnostics.py:audit", "src/synth_plot/config/fonts.py:font_bytes", "src/synth_plot/config/records.py:Config.space_for"]
 
 [teaching-notebooks]
 files = [

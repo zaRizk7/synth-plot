@@ -30,6 +30,12 @@ files = [
     "README.md",
     "notebooks/03-replay-and-archives.ipynb",
     "tests/test_acceptance.py",
+    "tests/test_custom_fonts.py",
     "tests/test_shards.py",
+]
+symbols = [
+    "src/synth_plot/cli/diagnostics.py:audit",
+    "src/synth_plot/config/records.py:Config.space_for",
+    "src/synth_plot/config/fonts.py:font_bytes",
 ]
 ```

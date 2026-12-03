@@ -21,6 +21,7 @@ files = [
     "configs/default/generation.toml",
     "configs/default/themes.toml",
     "notebooks/02-configuration-and-targets.ipynb",
+    "src/synth_plot/storage/archive.py",
     "tests/test_custom_fonts.py",
     "tests/test_splits.py",
 ]

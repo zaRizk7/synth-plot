@@ -69,16 +69,26 @@ def schema() -> None:
     typer.echo(pretty_json(json_schema(SampleSpec), sort_keys=True).decode())
 
 
-def audit(archives: list[Path]) -> None:
+def audit(
+    archives: list[Path], config: ConfigPaths = None, settings: Settings = None
+) -> None:
     """Find duplicate samples across archives.
 
     Args:
         archives: Archive directories to compare.
+        config: Ordered overlays with custom font files in the drawing settings.
+        settings: Ordered dotted key=value overrides applied after the files.
 
     Raises:
         Exit: The audit found repeated content or provenance across archives.
     """
-    findings = audit_splits(archives)
+    resolved = load_config(*(config or ()), settings=settings or ())
+    findings = audit_splits(
+        archives,
+        font_assets=lambda split: (
+            resolved.splits.get(split, resolved.space).drawing.font_files
+        ),
+    )
     typer.echo(pretty_json(findings).decode())
     if findings:
         raise typer.Exit(1)

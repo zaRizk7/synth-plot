@@ -11,6 +11,7 @@ from msgspec.json import decode as decode_json
 from synth_plot import Dataset, SampleSpec, make_sample
 from synth_plot.cli import main
 from synth_plot.config import load_config
+from synth_plot.storage import audit_splits
 from synth_plot.storage.shards.writer import write_shards
 
 BUILTIN_FONTS = Path(mpl.get_data_path()) / "fonts" / "ttf"
@@ -64,6 +65,20 @@ def test_custom_font_replays_after_relocation(
     np.testing.assert_array_equal(replayed.image, expected.image)
     offline = Dataset.offline(archive, font_assets=registry)
     np.testing.assert_array_equal(offline[0].image, expected.image)
+
+    assert audit_splits([archive], font_assets=registry) == []
+    assert main(["audit", str(archive)]) == 2
+    settings.write_text(
+        settings.read_text(encoding="utf-8").replace("original.ttf", "moved.ttf"),
+        encoding="utf-8",
+    )
+    assert main(["audit", str(archive), "--config", str(settings)]) == 0
+    split_config = workspace / "split.toml"
+    split_config.write_text(
+        '[splits.train.drawing.font_files]\nworkspace-serif = "moved.ttf"\n',
+        encoding="utf-8",
+    )
+    assert main(["audit", str(archive), "--config", str(split_config)]) == 0
 
     with pytest.raises(ValueError, match="workspace-serif"):
         make_sample(spec)
