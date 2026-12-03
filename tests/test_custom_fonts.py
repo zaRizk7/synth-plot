@@ -7,6 +7,7 @@ import matplotlib as mpl
 import numpy as np
 import pytest
 from msgspec.json import decode as decode_json
+from msgspec.json import encode as encode_json
 
 from synth_plot import Dataset, SampleSpec, make_sample
 from synth_plot.cli import main
@@ -79,6 +80,13 @@ def test_custom_font_replays_after_relocation(
         encoding="utf-8",
     )
     assert main(["audit", str(archive), "--config", str(split_config)]) == 0
+    manifest = archive / "manifest.json"
+    saved = manifest.read_bytes()
+    invalid = decode_json(saved)
+    del invalid["split"]
+    manifest.write_bytes(encode_json(invalid))
+    assert main(["audit", str(archive), "--config", str(split_config)]) == 2
+    manifest.write_bytes(saved)
 
     with pytest.raises(ValueError, match="workspace-serif"):
         make_sample(spec)

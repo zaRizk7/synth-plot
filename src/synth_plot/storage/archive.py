@@ -36,10 +36,10 @@ def open_archive(
     if header.get("format") in ("shard", "spec"):
         from .shards.reader import ShardArchive
 
-        registry = (
-            font_assets(header["split"]) if callable(font_assets) else font_assets
-        )
-        return ShardArchive(root, font_assets=registry)
+        if callable(font_assets):
+            split = header.get("split")
+            font_assets = font_assets(split) if isinstance(split, str) else None
+        return ShardArchive(root, font_assets=font_assets)
     return Archive(root)
 
 
