@@ -9,6 +9,18 @@ from ..utils.files import temporary_path
 from ..utils.serialization import encode_standard_json
 
 
+def atomic_write(path: Path, payload: bytes) -> None:
+    """Publish complete archive metadata by replacing the destination file.
+
+    Args:
+        path: Destination path to replace atomically.
+        payload: Complete file contents.
+    """
+    with temporary_path(path.parent) as temporary:
+        temporary.write_bytes(payload)
+        os.replace(temporary, path)
+
+
 def atomic_json(path: Path, value: object) -> None:
     """Replace an archive JSON file only after the complete payload is written.
 
@@ -16,10 +28,7 @@ def atomic_json(path: Path, value: object) -> None:
         path: Destination path to replace atomically.
         value: JSON-compatible archive metadata.
     """
-    payload = encode_standard_json(value, sort_keys=True)
-    with temporary_path(path.parent) as temporary:
-        temporary.write_bytes(payload)
-        os.replace(temporary, path)
+    atomic_write(path, encode_standard_json(value, sort_keys=True))
 
 
 def lock_writer(handle: BinaryIO) -> None:

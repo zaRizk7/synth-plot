@@ -226,3 +226,37 @@ def test_named_archives_reject_resume_across_evaluation_policies(
     archive = Dataset.offline(tmp_path)
     assert len(archive) == 1
     assert archive[0].metadata["sample_id"] == source.spec(0).sample_id
+
+
+@pytest.mark.parametrize("spec_only", [False, True])
+def test_initial_marker_interruption_allows_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spec_only: bool
+) -> None:
+    from synth_plot.storage.shards.writer import write_shards
+
+    generator = Generator("initial-marker", space=SplitSpace(sizes=((192, 128),)))
+    marker = tmp_path / "shard-configuration.json"
+    write_bytes = Path.write_bytes
+    write_text = Path.write_text
+
+    def interrupted_bytes(path: Path, data: bytes) -> int:
+        write_bytes(path, data[:1])
+        raise OSError("interrupted marker write")
+
+    def interrupted_text(path: Path, data: str, **kwargs: str) -> int:
+        write_text(path, data[:1], **kwargs)
+        raise OSError("interrupted marker write")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_bytes", interrupted_bytes)
+        patch.setattr(Path, "write_text", interrupted_text)
+        with pytest.raises(OSError, match="interrupted marker write"):
+            write_shards(generator, tmp_path, 1, spec_only=spec_only)
+
+    assert not marker.exists()
+    assert not (tmp_path / "manifest.json").exists()
+    write_shards(generator, tmp_path, 1, spec_only=spec_only)
+    assert (
+        Dataset.offline(tmp_path)[0].metadata["sample_id"]
+        == generator.spec(0).sample_id
+    )

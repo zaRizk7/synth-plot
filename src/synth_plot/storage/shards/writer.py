@@ -23,7 +23,7 @@ from ...utils.digest import byte_sha256, file_sha256, identity_digest
 from ...utils.files import temporary_path
 from ...utils.images import encode_png
 from ...utils.workers import ordered_spawn
-from ..files import atomic_json, lock_writer
+from ..files import atomic_json, atomic_write, lock_writer
 from ..metadata import RENDERER
 from .index import (
     SHARD_SCHEMA,
@@ -246,7 +246,7 @@ def write_shards(
         if marker.exists() and marker.read_text(encoding="utf-8") != identity:
             raise ValueError("Archive configuration differs from generator")
         if not marker.exists():
-            marker.write_text(identity, encoding="utf-8")
+            atomic_write(marker, identity.encode("utf-8"))
         jobs = (
             (generator, root, number, manifest)
             for number in range((count + shard_size - 1) // shard_size)

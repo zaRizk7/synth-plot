@@ -1,6 +1,6 @@
 # Archive readers and writers
 
-Start with `open_archive` for format selection. Use `write_dataset` for ZIP and `write_shards` for tar or spec-only storage. Check publication, restart behavior, and parity through `Dataset.offline`.
+Start with `open_archive` for format selection. Use `write_dataset` for ZIP and `write_shards` for tar or spec-only storage. Check publication, interrupted first writes, and parity through `Dataset.offline`. The writer publishes the configuration marker atomically before creating shards.
 
 | Module | Responsibility |
 | --- | --- |
