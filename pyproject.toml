@@ -17,11 +17,11 @@ dependencies = [
 
 [project.optional-dependencies]
 torch = ["torch>=2.9"]
-science = [
+metrics = [
     "scikit-image>=0.25",
     "scipy>=1.15",
 ]
-all = ["synth-plot[science,torch]"]
+all = ["synth-plot[metrics,torch]"]
 
 [project.scripts]
 synth-plot = "synth_plot.cli:main"

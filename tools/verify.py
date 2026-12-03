@@ -1,6 +1,6 @@
 """Run the same verification checks on local and hosted environments.
 
-Use the Poe verify task with core, science, torch, or all to select the
+Use the Poe verify task with core, metrics, torch, or all to select the
 verification environment.
 """
 
@@ -27,7 +27,7 @@ BENCHMARKS = tomllib.loads(
     (ROOT / "configs/development/benchmarks.toml").read_text(encoding="utf-8")
 )
 STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
-_EXTRA_IMPORTS = {"science": ("scipy", "skimage"), "torch": ("torch",)}
+_EXTRA_IMPORTS = {"metrics": ("scipy", "skimage"), "torch": ("torch",)}
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
@@ -281,7 +281,7 @@ def verify(mode: str) -> None:
 
 
 def main(
-    mode: Literal["core", "science", "torch", "all"] = typer.Argument("all"),
+    mode: Literal["core", "metrics", "torch", "all"] = typer.Argument("all"),
 ) -> None:
     """Verify one dependency environment.
 

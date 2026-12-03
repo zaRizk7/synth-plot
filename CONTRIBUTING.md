@@ -47,11 +47,11 @@ uv run --locked --no-sync poe verify core
 ```
 
 For a change that needs an optional dependency, install the matching extra
-and run its gate. For example, run these commands for a science change.
+and run its gate. For example, run these commands for a metrics change.
 
 ```sh
-uv sync --locked --extra science
-uv run --locked --no-sync poe verify science
+uv sync --locked --extra metrics
+uv run --locked --no-sync poe verify metrics
 ```
 
 Use `torch` for PyTorch changes. Use `all` for changes that span extras.

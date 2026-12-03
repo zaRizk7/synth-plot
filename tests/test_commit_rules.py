@@ -258,8 +258,8 @@ def test_extra_gate_stops_when_the_active_environment_lacks_a_dependency() -> No
     with patch.dict(
         verify.__globals__, {"import_module": import_optional, "command": command}
     ):
-        with raises(ImportError, match="science requires skimage"):
-            verify("science")
+        with raises(ImportError, match="metrics requires skimage"):
+            verify("metrics")
     command.assert_not_called()
 
 

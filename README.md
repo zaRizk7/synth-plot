@@ -352,8 +352,8 @@ Run `synth-plot inspect ARCHIVE --out report.html` for a gallery with
 path and axis overlays. Add `--style`, `--split`, `--difficulty`, or
 `--reason` to filter the charts.
 
-Install `synth-plot[science]` for structural similarity (SSIM) and
-Hungarian instance matching. Run `synth-plot evaluate --out metrics.json`
+Run `uv sync --locked --extra metrics` in this checkout to enable structural
+similarity (SSIM) and Hungarian instance matching. Run `synth-plot evaluate --out metrics.json`
 to measure a 500-sample prefix of `test/id`. Use `--full` for a
 1,000-sample prefix and `--count 2` for a small check. Add
 `--interactions` to measure both orders of each severity-three pair.
@@ -383,7 +383,7 @@ images = batch.images.float() / 255
 Run `uv sync --locked` and `uv run --locked --no-sync poe verify core`.
 Install the `all` extra and run `poe verify all` for the complete local
 test suite, strict type checks and commit history checks. The workflow
-uses the same gate for the core, science and PyTorch environments.
+uses the same gate for the core, metrics, and PyTorch environments.
 
 Run `git config --local core.hooksPath .githooks` to enable the staged,
 commit-message and pre-push checks. The pre-push check writes the audit
@@ -442,5 +442,5 @@ Create the report directory and write the calibration report to an explicit path
 
 ```sh
 mkdir -p reports/calibration
-uv run --locked --extra science python tools/calibrate_corruptions.py reports/calibration/corruption-calibration.json
+uv run --locked --extra metrics python tools/calibrate_corruptions.py reports/calibration/corruption-calibration.json
 ```

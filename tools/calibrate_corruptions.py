@@ -1,6 +1,6 @@
 """Measure corruption severity against a fixed training prefix.
 
-Run with the science extra and write the generated report under
+Run with the metrics extra and write the generated report under
 reports/calibration.
 """
 

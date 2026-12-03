@@ -14,7 +14,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-24.04, mode: core, extra: ""}
-          - {os: ubuntu-24.04, mode: science, extra: "--extra science"}
+          - {os: ubuntu-24.04, mode: metrics, extra: "--extra metrics"}
           - {os: ubuntu-24.04, mode: torch, extra: "--extra torch"}
           - {os: ubuntu-24.04, mode: all, extra: "--extra all"}
           - {os: macos-15, mode: core, extra: ""}

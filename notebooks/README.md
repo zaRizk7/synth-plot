@@ -12,7 +12,7 @@ From the repository root, start JupyterLab with the locked project environment.
 uv run --locked --with jupyterlab jupyter lab
 ```
 
-To run every cell in lessons 04 and 05, start JupyterLab with the science and
+To run every cell in lessons 04 and 05, start JupyterLab with the `metrics` and
 PyTorch extras.
 
 ```sh
@@ -32,7 +32,7 @@ for other ways to use the project environment.
 | [01 · Quick start](01-quickstart.ipynb) | Generate a chart, view its instance mask, and index an online dataset. | Base |
 | [02 · Configuration and targets](02-configuration-and-targets.ipynb) | Load TOML, apply an override, overlay visible paths, and convert point coordinates. | Base |
 | [03 · Replay and archives](03-replay-and-archives.ipynb) | Replay a specification and compare ZIP, indexed, and spec-only archives. Resume an indexed write. | Base |
-| [04 · Evaluation and robustness](04-evaluation-and-robustness.ipynb) | Build and verify a manifest, compare a clean chart with a corrupted view, and measure similarity. | `science` for the final cell |
+| [04 · Evaluation and robustness](04-evaluation-and-robustness.ipynb) | Build and verify a manifest, compare a clean chart with a corrupted view, and measure similarity. | `metrics` for the final cell |
 | [05 · PyTorch training](05-pytorch-training.ipynb) | Load padded batches, exclude padding from the loss, and run one optimizer step. | `torch` |
 
 See the [project README](../README.md) for the command-line interface and the

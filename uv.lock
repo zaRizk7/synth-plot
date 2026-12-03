@@ -2240,7 +2240,7 @@ all = [
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-science = [
+metrics = [
     { name = "scikit-image" },
     { name = "scipy" },
 ]
@@ -2269,14 +2269,14 @@ requires-dist = [
     { name = "msgspec", specifier = ">=0.23.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "pillow", specifier = ">=11" },
-    { name = "scikit-image", marker = "extra == 'science'", specifier = ">=0.25" },
-    { name = "scipy", marker = "extra == 'science'", specifier = ">=1.15" },
-    { name = "synth-plot", extras = ["science", "torch"], marker = "extra == 'all'" },
+    { name = "scikit-image", marker = "extra == 'metrics'", specifier = ">=0.25" },
+    { name = "scipy", marker = "extra == 'metrics'", specifier = ">=1.15" },
+    { name = "synth-plot", extras = ["metrics", "torch"], marker = "extra == 'all'" },
     { name = "torch", marker = "(sys_platform == 'linux' and extra == 'torch') or (sys_platform == 'win32' and extra == 'torch')", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'torch'", specifier = ">=2.9" },
     { name = "typer", specifier = ">=0.16" },
 ]
-provides-extras = ["torch", "science", "all"]
+provides-extras = ["torch", "metrics", "all"]
 
 [package.metadata.requires-dev]
 dev = [

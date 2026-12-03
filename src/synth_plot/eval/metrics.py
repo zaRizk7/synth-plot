@@ -218,7 +218,7 @@ def darkest_score(sample: Sample) -> float:
 
 
 def similarity(base: Sample, candidate: Sample) -> float:
-    """Measure structural similarity using the science extra.
+    """Measure structural similarity using the metrics extra.
 
     Args:
         base: Sample whose image defines the comparison grid.
@@ -235,7 +235,7 @@ def similarity(base: Sample, candidate: Sample) -> float:
         from skimage.metrics import structural_similarity
     except ImportError as exc:
         raise ImportError(
-            "Install synth-plot[science] to measure corruption similarity"
+            "Install synth-plot[metrics] to measure corruption similarity"
         ) from exc
     image = Image.fromarray(candidate.image)
     if base.image.shape != candidate.image.shape:

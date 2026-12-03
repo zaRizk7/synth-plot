@@ -90,7 +90,7 @@ def assign_exact(
     try:
         from scipy.optimize import linear_sum_assignment
     except ImportError as exc:
-        raise ImportError("Install synth-plot[science] for exact matching") from exc
+        raise ImportError("Install synth-plot[metrics] for exact matching") from exc
 
     count_rows, count_cols = scores.shape
     row, col = linear_sum_assignment(allowed, maximize=True)
