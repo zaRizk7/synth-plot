@@ -30,5 +30,6 @@ The related-file tool reads the tagged declarations on these pages.
 files = [
     ".agents/skills/synth-plot-engineering/SKILL.md",
     ".agents/skills/synth-plot-review/SKILL.md",
+    "CONTRIBUTING.md",
 ]
 ```

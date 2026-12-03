@@ -85,6 +85,7 @@ files = [
     ".agents/skills/synth-plot-engineering/SKILL.md",
     ".agents/skills/synth-plot-engineering/references/modules/README.md",
     ".agents/skills/synth-plot-review/SKILL.md",
+    "CONTRIBUTING.md",
 ]
 
 [release]
@@ -200,6 +201,7 @@ files = [
     ".agents/skills/synth-plot-engineering/references/modules/storage.md",
     ".agents/skills/verify-generate-and-replay/SKILL.md",
     ".agents/skills/verify-shard-publication/SKILL.md",
+    "README.md",
     "notebooks/03-replay-and-archives.ipynb",
     "src/synth_plot/storage/__init__.py",
     "src/synth_plot/storage/archive.py",

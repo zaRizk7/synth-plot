@@ -10,23 +10,24 @@ Use Python 3.12 or later. In the repository checkout, run `uv sync --locked`
 to install the base environment for the Python examples and notebooks. Run
 the examples with `uv run --locked python` from that checkout.
 
-To install from Git, set `REPO` to the repository URL and `REF` to
-the full commit ID. Use one command for your environment.
-
-For an existing environment, activate it and run the following command.
+To install from Git, activate a Python 3.12 or later virtual environment.
+Install this revision of the public repository.
 
 ```sh
-uv pip install "git+${REPO}@${REF}"
+uv pip install "git+https://github.com/zaRizk7/synth-plot.git@6b2e1fb4c1db8d7c6fbdb2f43993f30ad13e3396"
+synth-plot --help
 ```
 
-In a consuming uv project, add the dependency from the project directory.
+To add synth-plot to another uv project, run these commands from that project.
 
 ```sh
-uv add "synth-plot @ git+${REPO}@${REF}"
-uv run synth-plot --help
+uv add "synth-plot @ git+https://github.com/zaRizk7/synth-plot.git@6b2e1fb4c1db8d7c6fbdb2f43993f30ad13e3396"
+uv run --locked synth-plot --help
 ```
 
-For a local Git repository, use an absolute `file://` URL for `REPO`.
+Both examples pin the same commit. To use a different revision, replace the
+commit ID after `@`.
+
 See [uv package installation](https://docs.astral.sh/uv/pip/packages/) and
 [uv Git dependencies](https://docs.astral.sh/uv/concepts/projects/dependencies/#git).
 
@@ -37,6 +38,8 @@ wheel printed by the build. Run `synth-plot --help` in that environment.
 
 Follow the [Jupyter notebook curriculum](notebooks/README.md) for runnable lessons
 from first samples through replay, evaluation, and PyTorch training.
+See the [contribution guide](CONTRIBUTING.md) to fork the project, extend it,
+or submit a change.
 
 ```python
 from synth_plot import Dataset, Generator, Profile
@@ -57,9 +60,13 @@ uv run --locked synth-plot generate data/train --seed experiment-1 --count 100
 uv run --locked synth-plot audit data/train
 ```
 
-Read the archive with `Dataset.offline("data/train")`. Pass a callable as the
-`transform` argument to either dataset constructor. The callable receives a
-`Sample`. Apply each geometric change to the image, points, masks, and
+Open the generated directory with `Dataset.offline("data/train")`. This path
+points to the directory that contains `manifest.json` and the sample files.
+`Dataset.offline()` uses that manifest to find images and targets. Use a
+separate loader for loose images or folders arranged by class.
+
+Pass a callable as the `transform` argument to either dataset constructor.
+The callable receives a `Sample`. Apply each geometric change to the image, points, masks, and
 coordinate transform together. Use a callable that worker processes can import
 if the data loader starts new processes. Put calls to `write_dataset` that start
 workers under an `if __name__ == "__main__":` guard in Python scripts.

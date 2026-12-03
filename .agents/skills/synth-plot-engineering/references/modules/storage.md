@@ -27,6 +27,7 @@ files = [
     ".agents/skills/verify-shard-publication/SKILL.md",
     "tools/check_shard_publication.py",
     "tools/verify_installed_replay.py",
+    "README.md",
     "notebooks/03-replay-and-archives.ipynb",
     "tests/test_acceptance.py",
     "tests/test_shards.py",
