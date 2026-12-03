@@ -40,13 +40,14 @@ complete list of targets.
 
 ## Saved results
 
-The lessons include example results from an executed run. When updating a
-lesson, run all its cells and save the results. From the repository root,
-normalize the five public notebooks and check the result.
+Run all five notebooks and save their results after a package, schema, or
+render version change. Lesson 03 prints the three versions. From the repository
+root, normalize the notebooks and check their saved results.
 
 ```sh
 uv run --locked python tools/normalize_notebooks.py notebooks/0*.ipynb
 uv run --locked python tools/normalize_notebooks.py --check notebooks/0*.ipynb
+uv run --locked pytest tests/test_normalize_notebooks.py
 ```
 
 Keep figures and lesson output. Display short descriptions of identity

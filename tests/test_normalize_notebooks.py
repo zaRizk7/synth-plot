@@ -3,9 +3,13 @@
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
-TOOL = Path(__file__).resolve().parents[1] / "tools" / "normalize_notebooks.py"
+from synth_plot.spec import SEMANTICS_VERSION, SPEC_SCHEMA_VERSION
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "tools" / "normalize_notebooks.py"
 
 
 def test_check_and_normalize_notebook(tmp_path: Path) -> None:
@@ -58,3 +62,22 @@ def test_check_and_normalize_notebook(tmp_path: Path) -> None:
     subprocess.run([*options, "--check"], check=True)
     subprocess.run(options, check=True)
     assert path.read_bytes() == normalized
+
+
+def test_replay_notebook_reports_current_versions() -> None:
+    """Check the saved replay lesson against the checkout package and spec."""
+    notebook = json.loads(
+        (ROOT / "notebooks/03-replay-and-archives.ipynb").read_bytes()
+    )
+    cell = next(cell for cell in notebook["cells"] if cell["cell_type"] == "code")
+    stdout = "".join(
+        "".join(output["text"])
+        for output in cell["outputs"]
+        if output["output_type"] == "stream" and output["name"] == "stdout"
+    )
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert stdout.splitlines() == [
+        f"Package: {project['project']['version']}",
+        f"Schema: {SPEC_SCHEMA_VERSION}",
+        f"Render semantics: {SEMANTICS_VERSION}",
+    ]

@@ -54,6 +54,7 @@ files = [
     "notebooks/04-evaluation-and-robustness.ipynb",
     "notebooks/05-pytorch-training.ipynb",
     "notebooks/README.md",
+    "pyproject.toml",
     "tests/test_normalize_notebooks.py",
     "tools/normalize_notebooks.py",
 ]
