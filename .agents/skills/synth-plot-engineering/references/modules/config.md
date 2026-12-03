@@ -22,6 +22,7 @@ Focused checks: [`tests/test_dataset_config.py`](../../../../../tests/test_datas
 prefixes = ["src/synth_plot/config/"]
 files = [
     "README.md",
+    "docs/usage.md",
     "configs/default/generation.toml",
     "configs/default/themes.toml",
     "notebooks/02-configuration-and-targets.ipynb",

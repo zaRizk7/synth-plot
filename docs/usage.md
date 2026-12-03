@@ -1,0 +1,220 @@
+# Usage guide
+
+[Quick start](../README.md#start) · [Python notebooks](../notebooks/README.md)
+
+## Configure generation
+
+Create `plots.toml` with the [quick start](../README.md#start). Use
+`config show` to see effective settings or `config export OUTPUT.json`
+to save them.
+
+Repeat `--config` to apply TOML or JSON overlays in order. Tables merge.
+Arrays replace earlier arrays. Use `replace = true` to clear inherited
+overrides in a table. Apply one-off overrides with `--set KEY=VALUE`.
+In Python, pass the same file paths to `synth_plot.config.load_config`.
+
+| Setting | Controls |
+| --- | --- |
+| `space.sizes` | Image sizes as `[width, height]` in pixels. |
+| `space.drawing` | Layout, fonts, and stroke settings. Stroke width uses points. |
+| `space.observation_domain` | Observation bounds in data units. |
+| `space.distributions.parameters.<family>.<parameter>` | Uniform bounds for a parameter. Equal bounds fix its value. |
+| `space.scene_case` | Structured scenes such as crossings and narrow peaks. |
+| `profile.targets` | Targets to return by name. |
+| `splits.<name>` | Overrides for a named split. |
+
+Use `require` and `exclude` to hold out combinations of styles, families,
+or expression properties. All criteria in one rule must match. Use
+disjoint `provenance = [start, stop, total]` ranges to isolate expression
+trees across splits. The upper bound is exclusive.
+
+## Configure a finite dataset
+
+Use a checkout that includes finite dataset support. In its repository root,
+run `uv sync --locked` and activate the environment with
+`source .venv/bin/activate`. The quick start's pinned revision predates this
+feature.
+
+Save this as `dataset.toml`. It assigns four charts one curve and three
+charts two curves.
+
+```toml
+seed = "example"
+
+[dataset]
+count = 7
+
+[[dataset.quotas]]
+name = "instances"
+weights = { "1" = 1, "2" = 1 }
+```
+
+Run `synth-plot generate data/finite --config dataset.toml`. In Python,
+call `load_config("dataset.toml").generator()` and pass it to
+`Dataset.online(generator)`. Read the labels with
+`generator.assignment(index)`.
+
+| Rule | Behavior |
+| --- | --- |
+| Count | An explicit `--count` must match `dataset.count`. To change the count, use `--set dataset.count=VALUE` and a new archive directory. |
+| Quotas | Use positive integer weights. The largest fractional remainders get the extra slots. Ties go to the first label in ascending order. |
+| Conditions | Put dependencies first. Use `when = { quota = ["label"] }` for eligible indices. An empty label matches an unassigned index. |
+| Partial quotas | Use `fraction` for a share, and `basis` to limit what counts toward that share. Ties round up. The requested share must fit the eligible pool. |
+| Curve count | Keep `instances` labels within `space.instances`. Give either the quota or a choice or draw control of this setting. |
+
+### Presets and appearance
+
+Append weighted presets and appearance rules to `dataset.toml`.
+
+```toml
+[dataset.presets.compact]
+weight = 3
+space = { sizes = [[320, 240]] }
+
+[dataset.presets.wide]
+weight = 1
+space = { sizes = [[640, 240]] }
+
+[[dataset.appearance]]
+width_pt = [1.0, 2.0]
+
+[[dataset.appearance]]
+when = { preset = ["wide"], instances = ["2"] }
+style_weights = { "-" = 2, "--" = 1 }
+markers = ["o", "x"]
+marker_styles = ["-"]
+marker_probability = 0.25
+blur_px = [0.4, 0.8]
+```
+
+One preset applies per chart. The selected name becomes the `preset` label.
+Use `path` to load a preset's `[space]` from a separate file. Resolve the path
+from the defining overlay's directory, or the current directory for `--set`.
+Inline settings override the preset file.
+
+Later matching appearance rules override earlier fields. Width, opacity,
+and marker suppression apply per chart. Line style and marker draws apply
+per curve. Use `distinct_colors` or `distinct_pairs` to select without
+replacement. The palette or pair pool must cover the curve count.
+With `distinct_pairs`, each available pair has the same chance of selection.
+The pair pool controls markers in this mode, independently of the marker
+probabilities and style filter. Use `"None"` as a marker to include pairs
+without a marker.
+
+### Measure overlap
+
+Run `uv sync --locked --extra metrics` from the repository root.
+The first matching rule applies to charts with at least two curves.
+
+```toml
+[dataset.overlap]
+attempts = 4
+on_miss = "keep"
+proximity_px = 2.0
+step_px = 0.25
+
+[[dataset.overlap.rules]]
+name = "separated"
+when = { instances = ["2"] }
+bands = [{ score = [0, 0.1], max_regions = 0 }]
+```
+
+The score is the mean fraction of each curve's pixel footprint near another
+curve. Regions count intersections for each pair. The measurement uses
+solid paths before styling effects and occlusion. A candidate must satisfy
+all bounds in at least one band.
+
+Optional response placement requires a linear response axis and a space
+without holdouts. A chart with one curve skips placement.
+
+Use `on_miss = "error"` to stop or `"keep"` to save the closest candidate.
+Check `generator.dataset_result(index)` for the score, selected attempt, and
+status. The archive stores the selected spec for replay.
+
+## Read and write archives
+
+| `generate --format` | Contents |
+| --- | --- |
+| `zip` (default) | Image, target arrays, and metadata per sample. |
+| `shard` | Indexed tar files with images and typed records. Set `--shard-size` to group samples. |
+| `spec` | Specs and profiles. The reader renders them on demand. |
+
+Pass the directory containing `manifest.json` to `Dataset.offline()`. This
+reader expects a synth-plot archive. Use an image loader for loose images
+or class folders.
+
+Resume a write with the same configuration and an equal or larger count.
+A finite dataset requires the same total. The writer checks existing
+samples and repairs corrupt entries. Use `synth-plot audit ARCHIVE` to
+check a completed archive.
+
+Pass a `transform` to either dataset constructor to modify each `Sample`.
+Keep pixels, coordinates, and targets aligned. Use an importable callable
+with multiprocessing. Guard parallel `write_dataset` calls with
+`if __name__ == "__main__":` in scripts.
+
+## Sample geometry and targets
+
+| Field | Contents |
+| --- | --- |
+| `image` | Eight-bit RGB array with shape `(height, width, 3)`. |
+| `instances` | Observations, rendered paths, and path edges. Paths can contain gaps. |
+| `coordinates` | Transforms between data, image, and plot coordinates. |
+| `metadata` | Identity, provenance, and chart elements. |
+| `maps` | Pixel-aligned masks and geometric targets. |
+
+Use `sample.to_image()` and `sample.to_data()` with `(N, 2)` arrays.
+The top-left pixel center is `(0.5, 0.5)`. Plot-area coordinates increase
+upwards. Use `sample.coordinates.to_centered()` for a plot-centered origin.
+
+Use `Profile(targets=("binary", "distance"))` to request specific maps.
+`binary` marks visible curve ink. `amodal` includes occluded curve pixels.
+`coverage` and `visible_coverage` store per-series opacity before and after
+foreground occlusion. Dense fields such as `distance` and `offset` use the
+nearest eligible path segment within `field_radius` pixels.
+
+## Replay and evaluate
+
+- Resolve a spec with `Generator.spec(index)`. Replay it with `make_sample(spec)`.
+  Match package version, locked dependencies, and platform for exact pixels.
+- Run `synth-plot sample --index 7 --out output` to save a spec and bundle.
+  Run `synth-plot schema` to see the current wire format.
+- Run `synth-plot evaluate --count 2 --out metrics.json` for a small
+  robustness check. Install the `metrics` extra for structural similarity
+  and exact assignment.
+- Use `manifest plan` to check subset capacity. Use `manifest build` to
+  freeze the selection and `manifest verify --regenerate` to compare it
+  with regenerated samples. Pass the original configuration.
+
+### Local fonts
+
+Register a font in the configuration that selects it.
+
+```toml
+[space.drawing]
+fonts = ["workspace-serif"]
+font_files = { workspace-serif = "ExampleSerif.otf" }
+```
+
+Resolve the path from the defining config file. Pass the matching file with
+`font_assets` to `make_sample` or `Dataset.offline`. For CLI audit, supply
+the registry with `synth-plot audit ARCHIVE --config fonts.toml`.
+
+### Release checks
+
+Run these commands from the synth-plot repository root. The preparation
+command uses the `uv.lock` file in that directory.
+
+```sh
+uv run --locked synth-plot release-prep --out candidate --subset test/id --limit 1
+uv run --locked synth-plot fetch candidate --out downloaded
+uv run --locked synth-plot rebuild --key downloaded/rebuild-key.json \
+  --config downloaded/config.json --reference downloaded/manifest.json \
+  --subset test/id --limit 1 --out rebuilt.json
+```
+
+Use the same subset and limit for preparation and rebuild.
+Use the original font files for custom-font rebuilds.
+
+For training examples, see the [PyTorch notebook](../notebooks/05-pytorch-training.ipynb).
+For project checks, see [Contributing](../CONTRIBUTING.md).

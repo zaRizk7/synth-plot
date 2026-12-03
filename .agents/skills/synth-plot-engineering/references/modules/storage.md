@@ -28,6 +28,7 @@ files = [
     "tools/check_shard_publication.py",
     "tools/verify_installed_replay.py",
     "README.md",
+    "docs/usage.md",
     "notebooks/03-replay-and-archives.ipynb",
     "tests/test_acceptance.py",
     "tests/test_custom_fonts.py",

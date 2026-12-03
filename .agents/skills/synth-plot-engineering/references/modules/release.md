@@ -18,6 +18,7 @@ Focused checks: [`tests/test_release.py`](../../../../../tests/test_release.py).
 prefixes = ["src/synth_plot/release/"]
 files = [
     "README.md",
+    "docs/usage.md",
     "tests/test_release.py",
 ]
 ```

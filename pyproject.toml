@@ -37,6 +37,7 @@ include = [
     "/assets",
     "/py.typed",
     "/README.md",
+    "/docs/usage.md",
     "/CONTRIBUTING.md",
     "/LICENSE",
     "/notebooks/README.md",

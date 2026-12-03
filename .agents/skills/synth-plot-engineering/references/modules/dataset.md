@@ -21,6 +21,7 @@ Focused checks: [`tests/test_dataset_config.py`](../../../../../tests/test_datas
 [dataset]
 files = [
     "README.md",
+    "docs/usage.md",
     "notebooks/01-quickstart.ipynb",
     "src/synth_plot/cli/generation.py",
     "src/synth_plot/config/dataset.py",

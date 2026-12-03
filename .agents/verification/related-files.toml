@@ -34,6 +34,7 @@ files = [
     "README.md",
     "configs/default/generation.toml",
     "configs/default/themes.toml",
+    "docs/usage.md",
     "notebooks/02-configuration-and-targets.ipynb",
     "src/synth_plot/config/__init__.py",
     "src/synth_plot/config/appearance.py",
@@ -55,6 +56,7 @@ files = [
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/dataset.md",
     "README.md",
+    "docs/usage.md",
     "notebooks/01-quickstart.ipynb",
     "src/synth_plot/__init__.py",
     "src/synth_plot/cli/generation.py",
@@ -119,6 +121,7 @@ files = [
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/release.md",
     "README.md",
+    "docs/usage.md",
     "src/synth_plot/release/__init__.py",
     "src/synth_plot/release/build.py",
     "src/synth_plot/release/fetch.py",
@@ -251,6 +254,7 @@ files = [
     ".agents/skills/verify-generate-and-replay/SKILL.md",
     ".agents/skills/verify-shard-publication/SKILL.md",
     "README.md",
+    "docs/usage.md",
     "notebooks/03-replay-and-archives.ipynb",
     "src/synth_plot/cli/diagnostics.py",
     "src/synth_plot/config/fonts.py",
