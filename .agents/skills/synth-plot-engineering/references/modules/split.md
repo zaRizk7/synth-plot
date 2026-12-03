@@ -1,6 +1,8 @@
 # Evaluation reservations and manifests
 
-Start with `get_subset` and `reservation_matches` in `quotas.py`. Use `build_manifest` and `verify_manifest` for frozen sample identities. Check both realized membership and consistency across prefixes.
+Start with `get_subset` and `reservation_matches` in `quotas.py`. Use `build_manifest` and `verify_manifest` for frozen sample identities. Check realized membership and consistency across prefixes. Test that the
+root binds the selectors, parent root, configuration, and sample rows.
+Regenerate a manifest made with the previous root format before verification.
 
 | Module | Responsibility |
 | --- | --- |
@@ -19,6 +21,8 @@ prefixes = ["src/synth_plot/split/"]
 files = [
     "assets/references/evaluation-reference.json",
     "configs/default/evaluation.toml",
+    "src/synth_plot/release/build.py",
+    "src/synth_plot/release/verify.py",
     "tests/test_evaluation_splits.py",
     "tests/test_release.py",
 ]

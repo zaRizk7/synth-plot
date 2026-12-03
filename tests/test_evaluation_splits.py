@@ -340,3 +340,36 @@ def test_reservation_retries_after_scene_exhaustion() -> None:
         "review", "test", SplitSpace(attempts=2, instances=(1, 1)), subset="id"
     )
     assert source.spec(8).subset == "test/id"
+
+
+def test_manifest_binds_selectors_and_ancestry(tmp_path: Path) -> None:
+    from msgspec.structs import replace
+
+    from synth_plot.split import build_manifest, select_manifest, verify_manifest
+    from synth_plot.split.manifest import _merkle
+
+    config = load_config(settings=("space.sizes=[[192,128]]",))
+    parent = tmp_path / "parent.json"
+    child = tmp_path / "child.json"
+    original = build_manifest(config, parent, selectors=("test/id",), limit=1)
+    selected = select_manifest(parent, child, ("test/id",))
+    assert selected.parent_hash == original.merkle_root
+    assert selected.merkle_root != original.merkle_root
+    assert verify_manifest(child, config=config) == selected
+    document = decode_json(child.read_bytes())
+    assert selected.samples == original.samples
+    for change in (
+        {"selectors": ["test"]},
+        {"selectors": ["validation/id"]},
+        {"parent_hash": "a" * 64},
+    ):
+        child.write_bytes(encode_json(document | change))
+        with pytest.raises(ValueError, match="Manifest digest|selectors"):
+            verify_manifest(child)
+
+    inconsistent = replace(selected, selectors=("validation/id",))
+    child.write_bytes(
+        encode_json(replace(inconsistent, merkle_root=_merkle(inconsistent)))
+    )
+    with pytest.raises(ValueError, match="selectors do not include"):
+        verify_manifest(child)

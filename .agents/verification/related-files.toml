@@ -206,6 +206,8 @@ files = [
     ".agents/skills/synth-plot-engineering/references/modules/split.md",
     "assets/references/evaluation-reference.json",
     "configs/default/evaluation.toml",
+    "src/synth_plot/release/build.py",
+    "src/synth_plot/release/verify.py",
     "src/synth_plot/split/__init__.py",
     "src/synth_plot/split/audit.py",
     "src/synth_plot/split/manifest.py",

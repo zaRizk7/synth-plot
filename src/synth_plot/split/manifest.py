@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from msgspec import Struct, field
 from msgspec.json import decode as decode_json
+from msgspec.structs import replace
 from PIL import Image
 
 from ..sample.fingerprints import ANNOTATION_DIGEST_VERSION, annotation_digest
@@ -75,25 +76,18 @@ class Manifest(Struct, frozen=True, forbid_unknown_fields=True):
     release_config_hash: field_types._ReleaseConfigHash = None
 
 
-def _merkle(
-    records: Sequence[ManifestSample],
-    evaluation_version: int,
-    annotation_version: int,
-    config_identity: tuple[str, str],
-) -> str:
-    """Return the Merkle root of the ordered sample rows.
+def _merkle(manifest: Manifest) -> str:
+    """Hash the ordered rows and the manifest header.
 
     Args:
-        records: Ordered records used to compute the manifest root.
-        evaluation_version: Reservation policy to bind to the sample rows.
-        annotation_version: Digest contract for the sample annotations.
-        config_identity: Root seed and effective configuration digest.
+        manifest: Manifest whose root is computed independently of its stored root.
 
     Returns:
-        The Merkle root of the ordered sample rows.
+        The Merkle root bound to the manifest header.
     """
     leaves = [
-        hashlib.sha256(deterministic_msgpack(record)).digest() for record in records
+        hashlib.sha256(deterministic_msgpack(record)).digest()
+        for record in manifest.samples
     ]
     while len(leaves) > 1:
         if len(leaves) % 2:
@@ -106,10 +100,12 @@ def _merkle(
     return byte_sha256(
         deterministic_msgpack(
             [
-                "synth-plot-configured-manifest",
-                evaluation_version,
-                annotation_version,
-                config_identity,
+                "synth-plot-configured-manifest-v2",
+                manifest.evaluation_version,
+                manifest.annotation_version,
+                _manifest_identity(manifest),
+                manifest.selectors,
+                manifest.parent_hash,
                 root,
             ]
         )
@@ -198,17 +194,16 @@ def build_manifest(
     )
     records = tuple(ordered_spawn(_record_sample, jobs, workers))
     config_hash = config.fingerprint()
-    identity = (config.seed, config_hash)
     result = Manifest(
         config.seed,
         tuple(selectors),
         records,
-        _merkle(records, definition().version, ANNOTATION_DIGEST_VERSION, identity),
+        "",
         evaluation_version=definition().version,
         annotation_version=ANNOTATION_DIGEST_VERSION,
         release_config_hash=config_hash,
     )
-    return _write_manifest(output, result)
+    return _write_manifest(output, replace(result, merkle_root=_merkle(result)))
 
 
 def _write_manifest(output: Path, manifest: Manifest) -> Manifest:
@@ -256,21 +251,19 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
     if result.annotation_version != ANNOTATION_DIGEST_VERSION:
         raise ValueError("Unsupported annotation digest version")
     identity = _manifest_identity(result)
-    if (
-        _merkle(
-            result.samples,
-            result.evaluation_version,
-            result.annotation_version,
-            identity,
+    if _merkle(result) != result.merkle_root:
+        raise ValueError(
+            "Manifest digest does not match its header and sample records. "
+            "Rebuild manifests made with the previous digest format."
         )
-        != result.merkle_root
-    ):
-        raise ValueError("Manifest digest does not match its sample records")
+    selected = {item.name: item for item in subset_selection(result.selectors)}
     keys: set[tuple[str, int]] = set()
     ids: set[str] = set()
     for sample in result.samples:
         validate_versions(sample.schema_version, sample.semantics_version)
         subset = get_subset(sample.split, sample.subset)
+        if subset.name not in selected:
+            raise ValueError(f"Manifest selectors do not include {subset.name!r}")
         key = (subset.name, sample.index)
         if key in keys or sample.sample_id in ids or sample.index < 0:
             raise ValueError(f"Invalid or repeated manifest key {key}")
@@ -287,13 +280,10 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
             )
         sources = {
             item.name: config.generator(split=item.split, subset=item.name)
-            for item in subset_selection(result.selectors)
+            for item in selected.values()
         }
         for sample in result.samples:
-            if (
-                sample.subset not in sources
-                or _record_sample((sources[sample.subset], sample.index)) != sample
-            ):
+            if _record_sample((sources[sample.subset], sample.index)) != sample:
                 raise ValueError(
                     f"Manifest sample does not match {sample.subset}[{sample.index}]"
                 )
@@ -314,17 +304,10 @@ def select_manifest(source: Path, output: Path, selectors: Sequence[str]) -> Man
     parent = verify_manifest(source)
     selected = {item.name for item in subset_selection(selectors)}
     records = tuple(item for item in parent.samples if item.subset in selected)
-    identity = _manifest_identity(parent)
-    result = Manifest(
-        parent.root_seed,
-        tuple(selectors),
-        records,
-        _merkle(
-            records, parent.evaluation_version, parent.annotation_version, identity
-        ),
-        parent.merkle_root,
-        parent.evaluation_version,
-        parent.annotation_version,
-        identity[1],
+    result = replace(
+        parent,
+        selectors=tuple(selectors),
+        samples=records,
+        parent_hash=parent.merkle_root,
     )
-    return _write_manifest(output, result)
+    return _write_manifest(output, replace(result, merkle_root=_merkle(result)))

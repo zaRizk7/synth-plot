@@ -72,7 +72,7 @@ type _Samples[T] = Annotated[
 ]
 type _MerkleRoot = Annotated[
     str,
-    describe_field("Hash tree root computed from the ordered sample rows."),
+    describe_field("Digest of the ordered sample rows and manifest header."),
 ]
 type _ParentHash = Annotated[
     str | None,
