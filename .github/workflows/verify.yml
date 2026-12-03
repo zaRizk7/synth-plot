@@ -17,7 +17,7 @@ jobs:
           - {os: ubuntu-24.04, mode: science, extra: "--extra science"}
           - {os: ubuntu-24.04, mode: torch, extra: "--extra torch"}
           - {os: ubuntu-24.04, mode: all, extra: "--extra all"}
-          - {os: macos-14, mode: core, extra: ""}
+          - {os: macos-15, mode: core, extra: ""}
           - {os: windows-2025, mode: core, extra: ""}
     runs-on: ${{ matrix.os }}
     steps:
