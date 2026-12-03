@@ -23,6 +23,7 @@ files = [
     "tests/fixtures/axis-encoding-schema-0.8.msgpack",
     "notebooks/03-replay-and-archives.ipynb",
     "schemas/sample-0.8.json",
+    "schemas/sample-0.9.json",
     "tests/test_geometry.py",
     "tests/test_splits.py",
 ]

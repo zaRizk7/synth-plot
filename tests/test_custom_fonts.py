@@ -36,7 +36,7 @@ def test_custom_font_replays_after_relocation(
     monkeypatch.chdir(tmp_path)
     source = load_config(settings).generator(seed="custom-font")
     spec = source.spec(0)
-    assert spec.schema_version == "0.8"
+    assert spec.schema_version == "0.9"
     assert spec.font_asset is not None
     assert spec.font_asset.sha256 == sha256(original.read_bytes()).hexdigest()
     assert b"original.ttf" not in spec.encode()

@@ -13,6 +13,7 @@ from typing import TypedDict
 import matplotlib
 import numpy as np
 from matplotlib import ft2font
+from msgspec.structs import replace
 from PIL import __version__ as pillow_version
 
 from synth_plot import Generator, SplitSpace
@@ -42,7 +43,7 @@ class RenderReference(TypedDict):
         platform: Operating system and machine architecture of the reference.
         renderer: Renderer version information required for replay.
         versions: Render semantics version and NumPy version.
-        sample_id: Digest of the canonical resolved sample specification.
+        sample_id: Digest in the schema 0.8 reference encoding.
         image: Rendered RGB image, or member that stores it in an archive index.
         maps: Target arrays keyed by name.
     """
@@ -63,8 +64,7 @@ def reference() -> RenderReference:
     """
     source = Generator("render-reference", space=SplitSpace(sizes=((192, 128),)))
     sample = source[0]
-    sample_id = sample.metadata["sample_id"]
-    assert isinstance(sample_id, str)
+    sample_id = replace(source.spec(0), schema_version="0.8").sample_id
     return {
         "platform": [platform.system(), platform.machine()],
         "renderer": [

@@ -145,7 +145,9 @@ or class folders.
 
 Resume a write with the same configuration and an equal or larger count.
 A finite dataset requires the same total. The writer checks existing
-samples and repairs corrupt entries. Use `synth-plot audit ARCHIVE` to
+samples and repairs corrupt entries. Schema 0.8 image archives remain readable.
+Spec-only archives still require their original renderer environment.
+Use a new directory to generate an archive with schema 0.9. Use `synth-plot audit ARCHIVE` to
 check a completed archive.
 
 Pass a `transform` to either dataset constructor to modify each `Sample`.

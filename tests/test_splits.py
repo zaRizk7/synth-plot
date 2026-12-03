@@ -758,7 +758,7 @@ def test_spec_decoder_rejects_retired_versions(field: str, value: str | int) -> 
     from synth_plot import SampleSpec
 
     document = Generator("version-check").spec(0).document()
-    assert (document["schema_version"], document["semantics_version"]) == ("0.8", "0.6")
+    assert (document["schema_version"], document["semantics_version"]) == ("0.9", "0.6")
     unmarked = {name: data for name, data in document.items() if name != "spec_format"}
     with pytest.raises(ValidationError, match="spec_format"):
         decode_msgpack(encode_msgpack(unmarked), type=SampleSpec)

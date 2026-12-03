@@ -17,7 +17,13 @@ from PIL import Image
 from ..dataset import SCHEMA, Generator
 from ..sample.coordinates import AxisScale, Coordinates
 from ..sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
-from ..spec.records import SEMANTICS_VERSION, SPEC_FORMAT, SampleSpec, validate_versions
+from ..spec.records import (
+    SEMANTICS_VERSION,
+    SPEC_FORMAT,
+    SPEC_SCHEMA_VERSION,
+    SampleSpec,
+    validate_versions,
+)
 from ..utils.digest import byte_sha256, identity_digest
 from ..utils.files import temporary_path
 from ..utils.images import decode_rgb, encode_png
@@ -271,7 +277,7 @@ def write_dataset(
     root.mkdir(parents=True, exist_ok=True)
     manifest = root / "manifest.json"
     configuration = identity_digest(
-        [SCHEMA, SEMANTICS_VERSION, RENDERER, generator.settings()]
+        [SCHEMA, SPEC_SCHEMA_VERSION, SEMANTICS_VERSION, RENDERER, generator.settings()]
     )
     identity = root / "configuration.json"
     lock = root / ".writer.lock"

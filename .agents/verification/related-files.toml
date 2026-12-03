@@ -216,6 +216,7 @@ files = [
     ".agents/skills/synth-plot-engineering/references/modules/spec.md",
     "notebooks/03-replay-and-archives.ipynb",
     "schemas/sample-0.8.json",
+    "schemas/sample-0.9.json",
     "src/synth_plot/config/overlap.py",
     "src/synth_plot/spec/__init__.py",
     "src/synth_plot/spec/appearance.py",

@@ -17,7 +17,7 @@ from PIL import Image
 
 from ...dataset import Generator
 from ...sample.records import Profile
-from ...spec.records import SEMANTICS_VERSION
+from ...spec.records import SEMANTICS_VERSION, SPEC_SCHEMA_VERSION
 from ...spec.replay import make_sample
 from ...utils.digest import byte_sha256, file_sha256, identity_digest
 from ...utils.files import temporary_path
@@ -216,6 +216,7 @@ def write_shards(
     identity = identity_digest(
         [
             SHARD_SCHEMA,
+            SPEC_SCHEMA_VERSION,
             SEMANTICS_VERSION,
             RENDERER,
             generator.settings(),
