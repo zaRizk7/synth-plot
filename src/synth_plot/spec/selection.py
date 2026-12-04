@@ -50,9 +50,16 @@ def validate_placement_axis(kind: str) -> None:
 def place_curves(
     spec: SampleSpec, placement: Placement, key: SampleKey, attempt: int
 ) -> SampleSpec:
-    """Apply affine response placement and preserve the resulting values for replay."""
+    """Apply affine response placement and preserve the resulting values for replay.
+
+    Raises:
+        ValueError: The response axis is nonlinear or a second-curve offset is
+            set for a chart with fewer than two curves.
+    """
     curves = spec.content.curves
     validate_placement_axis(spec.content.y_scale.kind)
+    if placement.second_offset is not None and len(curves) < 2:
+        raise ValueError("A second-curve offset requires at least two curves")
     rng = key.rng("dataset", "overlap", "placement", attempt)
     centers = np.arange(len(curves), dtype=float) * placement.spacing
     centers += rng.uniform(*placement.center, len(curves))

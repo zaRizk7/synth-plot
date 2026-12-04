@@ -457,6 +457,28 @@ def test_overlap_measurement_counts_proximity_and_pair_regions() -> None:
         measure_footprints(masks, 2)
 
 
+def test_place_curves_requires_two_curves_for_second_offset() -> None:
+    """Reject a second-curve offset for a chart with one curve."""
+    from synth_plot.config.overlap import Placement
+    from synth_plot.sampling.keys import SampleKey
+    from synth_plot.spec.selection import place_curves
+
+    source = load_config(
+        settings=(
+            "space.instances=[1,1]",
+            'space.y_scales=[{kind="linear"}]',
+            "space.quality=[]",
+        )
+    ).generator()
+    spec = source.spec(0)
+    key = SampleKey(source.seed, source.split, 0)
+    placed = place_curves(spec, Placement(span=(1.0, 1.0)), key, 0)
+    assert len(placed.content.curves) == 1
+
+    with pytest.raises(ValueError, match="requires at least two curves"):
+        place_curves(spec, Placement(span=(1.0, 1.0), second_offset=(1.0, 1.0)), key, 0)
+
+
 def test_overlap_matches_or_fails_and_reuses_existing_archive(tmp_path: Path) -> None:
     pytest.importorskip("scipy")
     from synth_plot import Dataset
