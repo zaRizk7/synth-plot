@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from msgspec.structs import replace
 
-from ..config.settings import EXPRESSION_PARAMETERS, Holdout, SplitSpace
+from ..config.settings import EXPRESSION_PARAMETERS, Draw, Holdout, SplitSpace
 from ..utils.digest import identity_digest
 from .draws import draw_value, ordered_draws
 from .keys import SampleKey
@@ -91,6 +91,19 @@ def _choice_options(space: SplitSpace) -> dict[str, tuple[str, ...]]:
     }
 
 
+def _validate_parameter_holdouts(space: SplitSpace) -> None:
+    """Check expression family, parameter index, and range for each holdout."""
+    for rule in (*space.require, *space.exclude):
+        for family, index, low, high in rule.parameters:
+            if not (
+                0 <= index < len(EXPRESSION_PARAMETERS.get(family, ()))
+                and np.isfinite(low)
+                and np.isfinite(high)
+                and low <= high
+            ):
+                raise ValueError(f"Invalid parameter holdout for {family}[{index}]")
+
+
 def validate_rules(space: SplitSpace, *, assigned_instances: bool = False) -> None:
     """Reject invalid holdout parameters and unsupported selection rules.
 
@@ -101,15 +114,7 @@ def validate_rules(space: SplitSpace, *, assigned_instances: bool = False) -> No
         ValueError: A holdout, draw, condition, assignment, or weight is
             invalid.
     """
-    for rule in (*space.require, *space.exclude):
-        for family, index, low, high in rule.parameters:
-            if not (
-                0 <= index < len(EXPRESSION_PARAMETERS.get(family, ()))
-                and np.isfinite(low)
-                and np.isfinite(high)
-                and low <= high
-            ):
-                raise ValueError(f"Invalid parameter holdout for {family}[{index}]")
+    _validate_parameter_holdouts(space)
     if not space.choices and not space.draws:
         return
     options = _choice_options(space)
@@ -124,6 +129,37 @@ def validate_rules(space: SplitSpace, *, assigned_instances: bool = False) -> No
         for key, value in (*choice.when, *choice.values):
             if key not in options or value not in options[key]:
                 raise ValueError(f"Invalid sampling choice {key}={value}")
+
+
+def _draw_allowed_value(
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    attempts: int,
+    node: Draw,
+    values: dict[str, str],
+    allowed: tuple[str, ...],
+) -> str:
+    """Draw from the configured model within the reservation options.
+
+    Returns:
+        An allowed value for this selector.
+    """
+    active = node
+    if key.subset and node.kind == "grammar":
+        eligible_options = tuple(option for option in node.options if option in allowed)
+        if not eligible_options:
+            raise ReservationSelectionError(
+                f"Configured draw for {node.name} has no eligible reservation values"
+            )
+        active = replace(node, options=eligible_options)
+    rng = key.rng(*path, "configured", node.name)
+    for _ in range(attempts if key.subset else 1):
+        value = draw_value(active, values, rng)
+        if value in allowed:
+            return value
+    else:
+        error = ReservationSelectionError if key.subset else ValueError
+        raise error(f"Configured draw for {node.name} produced no allowed value")
 
 
 def draw_selectors(
@@ -166,29 +202,9 @@ def draw_selectors(
     if space.draws:
         for node in ordered_draws(space.draws, assigned_instances=assigned_instances):
             if all(values.get(name) == value for name, value in node.when.items()):
-                active = node
-                if key.subset and node.kind == "grammar":
-                    eligible_options = tuple(
-                        option
-                        for option in node.options
-                        if option in allowed[node.name]
-                    )
-                    if not eligible_options:
-                        raise ReservationSelectionError(
-                            f"Configured draw for {node.name} has no eligible reservation values"
-                        )
-                    active = replace(node, options=eligible_options)
-                rng = key.rng(*path, "configured", node.name)
-                for _ in range(space.attempts if key.subset else 1):
-                    value = draw_value(active, values, rng)
-                    if value in allowed[node.name]:
-                        values[node.name] = value
-                        break
-                else:
-                    error = ReservationSelectionError if key.subset else ValueError
-                    raise error(
-                        f"Configured draw for {node.name} produced no allowed value"
-                    )
+                values[node.name] = _draw_allowed_value(
+                    key, path, space.attempts, node, values, allowed[node.name]
+                )
     used: dict[str, int] = {}
     for when, group in groupby(space.choices, key=lambda choice: choice.when):
         if all(values.get(key) == value for key, value in when):

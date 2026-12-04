@@ -78,6 +78,39 @@ def ordered_draws(
     return tuple(nodes[name] for name in order)
 
 
+def _draw_numeric(node: Draw, args: list[float], rng: Random) -> float:
+    """Sample from the configured numeric distribution.
+
+    Returns:
+        A raw draw before conversion to an option string.
+    """
+    if node.kind == "uniform":
+        value = float(rng.uniform(args[0], args[1]))
+    elif node.kind == "log_uniform":
+        value = math.exp(float(rng.uniform(math.log(args[0]), math.log(args[1]))))
+    elif node.kind == "normal":
+        value = float(rng.normal(args[0], args[1]))
+    elif node.kind == "truncated_normal":
+        center, deviation, low, high = args
+        for sample in rng.normal(center, deviation, 64):
+            if low <= sample <= high:
+                value = float(sample)
+                break
+        else:
+            raise ValueError(f"Draw {node.name} found no value inside its bounds")
+    elif node.kind == "beta":
+        a, b, low, high = args
+        value = low + (high - low) * float(rng.beta(a, b))
+    else:
+        first, second, probability = args
+        if not 0 <= probability <= 1:
+            raise ValueError(
+                f"Draw {node.name} requires a probability from zero to one"
+            )
+        value = first if rng.random() < probability else second
+    return value
+
+
 def draw_value(node: Draw, values: Mapping[str, str], rng: Random) -> str:
     """Evaluate one finite categorical or numeric draw.
 
@@ -105,28 +138,4 @@ def draw_value(node: Draw, values: Mapping[str, str], rng: Random) -> str:
         ) from exc
     if not all(math.isfinite(item) for item in args):
         raise ValueError(f"Draw {node.name} requires finite parameters")
-    if node.kind == "uniform":
-        value = float(rng.uniform(args[0], args[1]))
-    elif node.kind == "log_uniform":
-        value = math.exp(float(rng.uniform(math.log(args[0]), math.log(args[1]))))
-    elif node.kind == "normal":
-        value = float(rng.normal(args[0], args[1]))
-    elif node.kind == "truncated_normal":
-        center, deviation, low, high = args
-        for sample in rng.normal(center, deviation, 64):
-            if low <= sample <= high:
-                value = float(sample)
-                break
-        else:
-            raise ValueError(f"Draw {node.name} found no value inside its bounds")
-    elif node.kind == "beta":
-        a, b, low, high = args
-        value = low + (high - low) * float(rng.beta(a, b))
-    else:
-        first, second, probability = args
-        if not 0 <= probability <= 1:
-            raise ValueError(
-                f"Draw {node.name} requires a probability from zero to one"
-            )
-        value = first if rng.random() < probability else second
-    return str(round(value))
+    return str(round(_draw_numeric(node, args, rng)))

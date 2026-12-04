@@ -133,6 +133,116 @@ class Curve(Struct):
         )
 
 
+def _expression_and_grid(
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    space: SplitSpace,
+    selectors: dict[str, str],
+    source: Curve | None,
+    grid: tuple[Points, str] | None,
+) -> tuple[Expression, Points, str]:
+    """Select the latent expression and grid from the curve's random streams.
+
+    Returns:
+        The expression, observation positions, and sampling mode.
+
+    Raises:
+        SampleRejection: A newly sampled expression exceeds the node limit.
+    """
+    depth = int(
+        selectors.get(
+            "depth",
+            key.rng(*path, "depth").integers(space.depth[0], space.depth[1] + 1),
+        )
+    )
+    expression = sample_expression(
+        key,
+        (*path, "expression"),
+        depth,
+        space,
+        selectors.get("family"),
+        selectors.get("operator"),
+    )
+    case = space.scene_case
+    if case == "crossing":
+        expression = Expression("linear", (1.0,))
+    if case in ("narrow_peak", "aliased_peak"):
+        expression = Expression("peak", (0.35, 0.5))
+    if len(expression.nodes()) > space.node_budget and source is None:
+        raise SampleRejection("node budget")
+    x, mode = choose_grid(key, path, space, selectors, expression, source, grid)
+    return (expression if source is None else source.expression), x, mode
+
+
+def _constrain_response(
+    y_scale: AxisScale, response: Points, amplitude: float, offset: float
+) -> tuple[float, float, float]:
+    """Fit the latent response to the domain of its data-axis scale.
+
+    Returns:
+        Adjusted amplitude, offset, and normalization of the response.
+    """
+    response_scale = max(1, float(np.max(np.abs(response))))
+    if y_scale.kind == "logit":
+        amplitude = float(
+            np.copysign(
+                min(abs(amplitude), 0.41 / response_scale),
+                amplitude,
+            )
+        )
+        offset = 0.5
+    elif y_scale.kind == "exponential":
+        amplitude = min(amplitude, 6 / response_scale)
+        offset = float(np.clip(offset, -2, 2))
+    elif y_scale.kind == "log":
+        amplitude = min(amplitude, 1e5 / response_scale)
+        offset = max(offset, 0.08 - float(np.min(amplitude * response)))
+    return amplitude, offset, response_scale
+
+
+def _sample_response_transform(
+    key: SampleKey,
+    path: tuple[str | int, ...],
+    space: SplitSpace,
+    source: Curve | None,
+    series: int,
+) -> tuple[float, float]:
+    """Draw amplitude and offset, then apply the scene constraints.
+
+    Returns:
+        Amplitude and offset before constraining the response to the axis scale.
+    """
+    case = space.scene_case
+    distributions = space.distributions
+    amplitude = float(key.rng(*path, "amplitude").uniform(*distributions.amplitude))
+    offset = float(key.rng(*path, "offset").normal(*distributions.offset))
+    if source is not None:
+        amplitude, offset = source.amplitude, source.offset
+    if case == "crossing":
+        amplitude, offset = (1.0 if series % 2 == 0 else -1.0), 0.0
+    return amplitude, offset
+
+
+def _evaluate_observation_response(
+    expression: Expression, x: Points, domain: tuple[float, float]
+) -> tuple[Points, Points, list[Points]]:
+    """Evaluate a sampled expression and track branch breaks at observations.
+
+    Returns:
+        Normalized positions, expression values, and branch markers.
+
+    Raises:
+        SampleRejection: The expression produces a non-finite response.
+    """
+    low, high = domain
+    u = (x - low) / (high - low)
+    branches: list[Points] = []
+    response = expression.evaluate(u, branches)
+    if not np.all(np.isfinite(response)):
+        raise SampleRejection("non-finite response")
+    return u, response, branches
+
+
 def sample_curve(
     key: SampleKey,
     path: tuple[str | int, ...],
@@ -164,61 +274,16 @@ def sample_curve(
         SampleRejection: The expression violates the node limit or produces
             non-finite data.
     """
-    depth = int(
-        selectors.get(
-            "depth",
-            key.rng(*path, "depth").integers(space.depth[0], space.depth[1] + 1),
-        )
+    expression, x, mode = _expression_and_grid(
+        key, path, space, selectors, source, grid
     )
-    expression = sample_expression(
-        key,
-        (*path, "expression"),
-        depth,
-        space,
-        selectors.get("family"),
-        selectors.get("operator"),
+    amplitude, offset = _sample_response_transform(key, path, space, source, series)
+    u, response, branches = _evaluate_observation_response(
+        expression, x, space.observation_domain
     )
-    case = space.scene_case
-    if case == "crossing":
-        expression = Expression("linear", (1.0,))
-    if case in ("narrow_peak", "aliased_peak"):
-        expression = Expression("peak", (0.35, 0.5))
-    if len(expression.nodes()) > space.node_budget and source is None:
-        raise SampleRejection("node budget")
-    x, mode = choose_grid(key, path, space, selectors, expression, source, grid)
-    low, high = space.observation_domain
-    distributions = space.distributions
-    amplitude = float(key.rng(*path, "amplitude").uniform(*distributions.amplitude))
-    offset = float(key.rng(*path, "offset").normal(*distributions.offset))
-    if source is not None:
-        expression, amplitude, offset = (
-            source.expression,
-            source.amplitude,
-            source.offset,
-        )
-    if case == "crossing":
-        amplitude, offset = (1.0 if series % 2 == 0 else -1.0), 0.0
-    u = (x - low) / (high - low)
-    branches: list[Points] = []
-    response = expression.evaluate(u, branches)
-    if not np.all(np.isfinite(response)):
-        raise SampleRejection("non-finite response")
-    response_scale = max(1, float(np.max(np.abs(response))))
-    if y_scale.kind == "logit":
-        amplitude = float(
-            np.copysign(
-                min(abs(amplitude), 0.41 / response_scale),
-                amplitude,
-            )
-        )
-        offset = 0.5
-    elif y_scale.kind == "exponential":
-        amplitude = min(amplitude, 6 / response_scale)
-        offset = float(np.clip(offset, -2, 2))
-    elif y_scale.kind == "log":
-        amplitude = min(amplitude, 1e5 / response_scale)
-        offset = max(offset, 0.08 - float(np.min(amplitude * response)))
-    latent = offset + amplitude * response
+    amplitude, offset, response_scale = _constrain_response(
+        y_scale, response, amplitude, offset
+    )
     observed, breaks, gap, noise = observation_effects(
         key,
         path,
@@ -226,12 +291,11 @@ def sample_curve(
         y_scale,
         u,
         branches,
-        latent,
+        offset + amplitude * response,
         np.abs(response) / response_scale,
     )
-    opts = space.observation
     uncertainty = float(
-        key.rng(*path, "uncertainty").uniform(*distributions.uncertainty)
+        key.rng(*path, "uncertainty").uniform(*space.distributions.uncertainty)
     )
     return Curve(
         expression,
@@ -247,7 +311,7 @@ def sample_curve(
         key.rng(*path, "band").random() < space.band_rate,
         space.observation_domain,
         noise,
-        uncertainty * opts.uncertainty_asymmetry
-        if opts.uncertainty_asymmetry != 1
+        uncertainty * space.observation.uncertainty_asymmetry
+        if space.observation.uncertainty_asymmetry != 1
         else None,
     )
