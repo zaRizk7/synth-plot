@@ -334,6 +334,7 @@ files = [
     ".githooks/pre-push",
     ".github/workflows/verify.yml",
     "configs/development/benchmarks.toml",
+    "pyproject.toml",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
     "tests/test_related_review.py",

@@ -16,6 +16,11 @@ Use `verify.py` for local and hosted gates. Follow staged checks through `commit
 | [`tools/verify_installed_replay.py`](../../../../../tools/verify_installed_replay.py) | Compare CLI output with API replay in an installed environment. |
 | [`tools/verify.py`](../../../../../tools/verify.py) | Run the same verification checks on local and hosted environments. |
 
+Run `uv run --locked --no-sync ruff check .` to check lint.
+Ruff permits up to 50 statements, 12 branches, and 15 local variables per
+function. The maximum cyclomatic complexity is 10. Extract operations with a distinct
+responsibility. Keep each operation with the subsystem that owns it.
+
 Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py).
 
 ```related-files
@@ -39,6 +44,7 @@ files = [
     ".githooks/pre-push",
     ".github/workflows/verify.yml",
     "configs/development/benchmarks.toml",
+    "pyproject.toml",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
     "tests/test_related_review.py",
