@@ -4,6 +4,7 @@ Use densify_path to preserve disconnected runs. Use nearest_segments to project
 pixel centers onto those runs.
 """
 
+from collections.abc import Set
 from itertools import combinations
 
 import numpy as np
@@ -21,34 +22,65 @@ class PathPointLimitError(ValueError):
     """Densification would exceed the supplied point limit."""
 
 
+def _path_affinity(owner: Array, steps: tuple[tuple[int, int], ...]) -> Array:
+    """Mark displaced pixels that share a non-background series ID.
+
+    Returns:
+        One Boolean channel for each displacement.
+    """
+    height, width = owner.shape
+    affinity = np.zeros((*owner.shape, len(steps)), dtype=bool)
+    for index, (x, y) in enumerate(steps):
+        left, right = max(0, -x), min(width, width - x)
+        top, bottom = max(0, -y), min(height, height - y)
+        if left < right and top < bottom:
+            first = owner[top:bottom, left:right]
+            second = owner[top + y : bottom + y, left + x : right + x]
+            affinity[top:bottom, left:right, index] = (first != 0) & (first == second)
+    return affinity
+
+
 def nearest_segments(
     instances: list[Instance],
     shape: tuple[int, int],
     radius: float,
     steps: tuple[tuple[int, int], ...] = ((1, 0), (0, 1)),
+    *,
+    requested: Set[str] | None = None,
 ) -> dict[str, Array]:
-    """Project pixel centers onto eligible segments within a finite radius.
+    """Project pixel centers onto visible segments within a finite radius.
 
-    A segment is eligible when both endpoints are visible. A visible point
-    with no eligible edge remains eligible as a point.
+    A visible point with no eligible edge remains eligible as a point.
 
     Args:
-        instances: Chart series or the requested number of series.
+        instances: Chart series whose visible paths provide the geometry.
         shape: Raster height and width, in array order.
         radius: Maximum distance from a path in pixels.
         steps: Affinity displacements as (dx, dy) pixel offsets.
+        requested: Dense fields to return. None requests all fields.
 
     Returns:
         Requested geometric fields on the image grid.
 
     Raises:
-        ValueError: Path points, visibility flags, or edge indices are invalid.
+        ValueError: A field name, path point, visibility flag, or edge is invalid.
     """
+    selected = set(DENSE_FIELDS) if requested is None else requested
+    if selected - set(DENSE_FIELDS):
+        raise ValueError("Unknown dense target field")
+    if not selected:
+        return {}
     height, width = shape
-    distance = np.full(shape, np.inf, dtype=np.float32)
-    offsets = np.zeros((*shape, 2), dtype=np.float32)
-    tangents = np.zeros_like(offsets)
-    owner = np.zeros(shape, dtype=np.uint16)
+    fields = {"distance": np.full(shape, np.inf, dtype=np.float32)}
+    for name in ("offset", "tangent"):
+        if name in selected:
+            fields[name] = np.zeros((*shape, 2), dtype=np.float32)
+    if not selected.isdisjoint(("field_instance", "affinity")):
+        fields["field_instance"] = np.zeros(shape, dtype=np.uint16)
+    distance = fields["distance"]
+    offsets = fields.get("offset")
+    tangents = fields.get("tangent")
+    owner = fields.get("field_instance")
     for item in instances:
         points = item.path_image
         edges = item.edges
@@ -71,8 +103,10 @@ def nearest_segments(
         starts = points[np.concatenate((edges[:, 0], ids))]
         ends = points[np.concatenate((edges[:, 1], ids))]
         delta = ends - starts
-        direction = delta / np.maximum(
-            np.linalg.norm(delta, axis=1, keepdims=True), 1e-10
+        direction = (
+            delta / np.maximum(np.linalg.norm(delta, axis=1, keepdims=True), 1e-10)
+            if tangents is not None
+            else None
         )
         if not len(starts):
             continue
@@ -118,24 +152,15 @@ def nearest_segments(
             pp, dd = pi[best], di[best]
             rr, cc = row[pp, dd], col[pp, dd]
             distance[rr, cc] = dist[best]
-            offsets[rr, cc] = np.column_stack((off_x[pp, dd], off_y[pp, dd]))
-            tangents[rr, cc] = direction[start + pp]
-            owner[rr, cc] = item.id
-    affinity = np.zeros((*shape, len(steps)), dtype=bool)
-    for index, (x, y) in enumerate(steps):
-        left, right = max(0, -x), min(width, width - x)
-        top, bottom = max(0, -y), min(height, height - y)
-        if left < right and top < bottom:
-            first = owner[top:bottom, left:right]
-            second = owner[top + y : bottom + y, left + x : right + x]
-            affinity[top:bottom, left:right, index] = (first != 0) & (first == second)
-    return {
-        "distance": distance,
-        "offset": offsets,
-        "tangent": tangents,
-        "field_instance": owner,
-        "affinity": affinity,
-    }
+            if offsets is not None:
+                offsets[rr, cc] = np.column_stack((off_x[pp, dd], off_y[pp, dd]))
+            if tangents is not None and direction is not None:
+                tangents[rr, cc] = direction[start + pp]
+            if owner is not None:
+                owner[rr, cc] = item.id
+    if "affinity" in selected:
+        fields["affinity"] = _path_affinity(fields["field_instance"], steps)
+    return {name: fields[name] for name in DENSE_FIELDS if name in selected}
 
 
 def densify_path(

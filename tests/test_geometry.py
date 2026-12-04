@@ -439,7 +439,9 @@ def test_field_selection_checks_tiers_and_preserves_values() -> None:
         np.testing.assert_array_equal(chosen.maps[name], full.maps[name])
 
 
-def test_nearest_segment_projects_between_samples() -> None:
+def test_nearest_segment_projects_between_samples(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from synth_plot.fields.paths import nearest_segments
     from synth_plot.sample.records import Instance
 
@@ -463,6 +465,20 @@ def test_nearest_segment_projects_between_samples() -> None:
     np.testing.assert_array_equal(fields["tangent"][1, 2], [1, 0])
     assert fields["affinity"][0, 1, 0]
     assert not fields["affinity"][0, 3, 0]
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError(
+            "Distance-only projection does not need tangent or affinity"
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr("synth_plot.fields.paths._path_affinity", unexpected)
+        patch.setattr("synth_plot.fields.paths.np.linalg.norm", unexpected)
+        distance_only = nearest_segments(
+            [item], (3, 5), radius=2, requested={"distance"}
+        )
+    assert set(distance_only) == {"distance"}
+    np.testing.assert_array_equal(distance_only["distance"], fields["distance"])
 
     for invalid in (-1, len(points)):
         malformed = replace(item, edges=np.array([[0, invalid]]))

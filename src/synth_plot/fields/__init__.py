@@ -267,13 +267,14 @@ def derive_targets(
         maps["geometric_coverage"] = render.geometric
     if "mathematics" in requested:
         _describe_scene(spec, render, ink, instances, metadata)
-    if requested.intersection(DENSE_FIELDS):
+    if dense := requested.intersection(DENSE_FIELDS):
         maps.update(
             nearest_segments(
                 instances,
                 (height, width),
                 profile.field_radius,
                 profile.affinity_steps,
+                requested=dense,
             )
         )
     update_landmarks(

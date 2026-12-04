@@ -151,10 +151,13 @@ def _rebuild_dense_fields(
         return {}
     if not instances:
         raise ValueError("Dense target transforms require retained instance paths")
-    dense = nearest_segments(
-        instances, shape, profile.field_radius, profile.affinity_steps
+    return nearest_segments(
+        instances,
+        shape,
+        profile.field_radius,
+        profile.affinity_steps,
+        requested=selected,
     )
-    return {name: dense[name] for name in selected}
 
 
 def _resample_spatial(

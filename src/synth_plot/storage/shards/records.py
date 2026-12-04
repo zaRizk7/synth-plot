@@ -282,13 +282,13 @@ class LazyMaps(Struct, Mapping[str, Array], metaclass=_MappingStructMeta):
         if key not in self.dense:
             return self.base[key]
         if self.cache is None:
-            computed = nearest_segments(
+            self.cache = nearest_segments(
                 self.instances,
                 self.shape,
                 self.profile.field_radius,
                 self.profile.affinity_steps,
+                requested=set(self.dense),
             )
-            self.cache = {name: computed[name] for name in self.dense}
         return self.cache[key]
 
 
