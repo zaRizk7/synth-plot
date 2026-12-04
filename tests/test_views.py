@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from synth_plot import Generator, SplitSpace
+from synth_plot.sample.types import JSON
 
 
 def test_warp_keeps_image_axes_paths_and_masks_aligned() -> None:
@@ -551,3 +552,119 @@ def test_landmark_metrics_accept_explicit_series_ids_without_masks() -> None:
     assert metrics["mask_iou"] is None
     with pytest.raises(ValueError, match="one-to-one"):
         evaluate_sample(base, other, series_matches=((1, 1), (1, 1)))
+
+
+def _crossing_locations(metadata: dict[str, JSON]) -> list[np.ndarray]:
+    """Collect stored crossing and touching locations in record order.
+
+    Returns:
+        One array of image points for each located relationship.
+    """
+    relations = metadata["relationships"]
+    assert isinstance(relations, list)
+    return [
+        np.asarray(item["locations_image"], dtype=np.float64)
+        for item in relations
+        if isinstance(item, dict) and "locations_image" in item
+    ]
+
+
+def test_warp_moves_owned_geometry_and_keeps_caller_metadata() -> None:
+    """Map drawn records under translation and reflection, but no caller keys."""
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.utils.serialization import deterministic_msgpack
+    from synth_plot.views import Warp, warp_sample
+
+    base = Generator(
+        "owned-geometry",
+        space=SplitSpace(sizes=((192, 128),), instances=(2, 2)),
+        profile=Profile(targets=("points", "anatomy", "landmark", "mathematics")),
+    )[4]
+    caller: dict[str, JSON] = {
+        "image": [1, 2],
+        "notes": {"image": [3, 4], "box": [0, 0, 1, 1], "axes": [0, 0, 2, 2]},
+        "paths_image": [[[1, 2], [3, 4]]],
+        "locations_image": [[5, 6]],
+    }
+    sample = replace(base, metadata={**base.metadata, **caller})
+    original, landmarks = base.anatomy, base.landmarks
+    assert original is not None and original.legend is not None
+    assert original.distractors and landmarks is not None
+    assert _crossing_locations(base.metadata)
+    for warp in (
+        Warp((1, 1), (16, 8), (192, 128)),
+        Warp((-1, -1), (192, 128), (192, 128)),
+    ):
+        view = warp_sample(sample, warp)
+        for key, value in caller.items():
+            assert deterministic_msgpack(view.metadata[key]) == deterministic_msgpack(
+                value
+            )
+        anatomy = view.anatomy
+        assert anatomy is not None and anatomy.legend is not None
+        assert anatomy.axes == warp.box(original.axes)
+        assert anatomy.legend.box == warp.box(original.legend.box)
+        for text, mapped_text in zip(
+            (
+                *original.text.values(),
+                *original.x_ticks,
+                *original.y_ticks,
+                *original.legend.entries,
+            ),
+            (
+                *anatomy.text.values(),
+                *anatomy.x_ticks,
+                *anatomy.y_ticks,
+                *anatomy.legend.entries,
+            ),
+            strict=True,
+        ):
+            assert mapped_text == replace(text, box=warp.box(text.box))
+        for artist, mapped_artist in zip(
+            original.distractors, anatomy.distractors, strict=True
+        ):
+            for path, mapped_path in zip(
+                artist.paths_image, mapped_artist.paths_image, strict=True
+            ):
+                np.testing.assert_allclose(mapped_path, warp.points(np.asarray(path)))
+        for locations, mapped_locations in zip(
+            _crossing_locations(base.metadata),
+            _crossing_locations(view.metadata),
+            strict=True,
+        ):
+            np.testing.assert_allclose(mapped_locations, warp.points(locations))
+        assert view.landmarks is not None
+        for point, mapped_point in zip(landmarks, view.landmarks, strict=True):
+            np.testing.assert_allclose(
+                mapped_point.image, warp.points(np.asarray(point.image))
+            )
+        for item, mapped in zip(base.instances, view.instances, strict=True):
+            np.testing.assert_allclose(mapped.path_image, warp.points(item.path_image))
+
+
+def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
+    """Clip stored landmark visibility when no landmark map rebuilds it."""
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.views import Warp, warp_sample
+
+    base = Generator(
+        "owned-geometry",
+        space=SplitSpace(sizes=((192, 128),), instances=(1, 1)),
+        profile=Profile(targets=("points", "landmark")),
+    )[0]
+    assert base.landmarks is not None
+    assert any(point.visible for point in base.landmarks)
+    stored = replace(base, maps={})
+    for warp in (
+        Warp((1, 1), (1000, 1000), (192, 128)),
+        Warp((-1, -1), (-1, -1), (192, 128)),
+    ):
+        moved = warp_sample(stored, warp)
+        assert moved.landmarks is not None
+        assert not any(point.visible for point in moved.landmarks)
+    same = warp_sample(stored, Warp((1, 1), (0, 0), (192, 128)))
+    assert same.landmarks == base.landmarks

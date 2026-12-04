@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import cast
+from collections.abc import Callable, Iterable
+from copy import deepcopy
+from typing import Any, cast
 
 import numpy as np
-from msgspec import Struct
+from msgspec import Struct, convert
 from msgspec.structs import replace
 from PIL import Image
 
 from ..fields import RETAINED_PATH_FIELDS
 from ..fields.landmarks import update_landmarks
 from ..fields.paths import DENSE_FIELDS, nearest_segments
+from ..sample.localization import Anatomy, Landmark
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Box, Points
 from ..utils.digest import byte_sha256
@@ -111,33 +113,86 @@ class Warp(Struct, frozen=True):
         return Warp((1 / sx, 1 / sy), (-dx / sx, -dy / sy), size)
 
 
-def _geometry_json(value: JSON, warp: Warp, name: str = "") -> JSON:
-    """Transform pixel geometry in the annotation associated with a field name.
+def _box_json(value: Any, warp: Warp) -> list[JSON]:
+    """Map a stored image-edge box and keep its edge order.
 
     Args:
-        value: JSON annotation value that may contain image geometry.
+        value: Edges in left, top, right, bottom order.
         warp: Affine source-to-output mapping and output dimensions.
-        name: Annotation field name used to identify coordinate values.
 
     Returns:
-        The transformed annotation data.
+        The output edges in the same order.
     """
-    if isinstance(value, dict):
-        return {key: _geometry_json(item, warp, key) for key, item in value.items()}
-    if isinstance(value, list):
-        if name == "paths_image":
-            return [_geometry_json(path, warp, "locations_image") for path in value]
-        if name in ("image", "locations_image", "axes", "box") and value:
-            if name in ("axes", "box"):
-                left, top, right, bottom = np.asarray(value, dtype=float).reshape(4)
-                return list(
-                    warp.box((float(left), float(top), float(right), float(bottom)))
-                )
-            points = np.asarray(value, dtype=float)
-            if points.ndim == 1 or points.shape[-1] == 2:
-                return cast(JSON, warp.points(points).tolist())
-        return [_geometry_json(item, warp) for item in value]
-    return value
+    left, top, right, bottom = (float(edge) for edge in value)
+    return list(warp.box((left, top, right, bottom)))
+
+
+def _points_json(value: Any, warp: Warp) -> JSON:
+    """Map one stored image point or an ordered list of points.
+
+    Args:
+        value: An `(x, y)` pair or a list of pairs in image pixels.
+        warp: Affine source-to-output mapping and output dimensions.
+
+    Returns:
+        The output coordinates with the same nesting.
+    """
+    points = np.asarray(value, dtype=float)
+    return cast(JSON, warp.points(points).tolist()) if points.size else []
+
+
+def _warp_anatomy(chart: Any, warp: Warp) -> None:
+    """Map the drawn boxes and foreground paths of a copied anatomy record.
+
+    Args:
+        chart: Anatomy record to update in place.
+        warp: Affine source-to-output mapping and output dimensions.
+    """
+    convert(chart, Anatomy)
+    chart["axes"] = _box_json(chart["axes"], warp)
+    records = [*chart["text"].values(), *chart["x_ticks"], *chart["y_ticks"]]
+    if (legend := chart.get("legend")) is not None:
+        records.extend((legend, *legend["entries"]))
+    for record in records:
+        record["box"] = _box_json(record["box"], warp)
+    for item in chart.get("distractors", ()):
+        item["paths_image"] = [_points_json(path, warp) for path in item["paths_image"]]
+
+
+def _warp_landmarks(records: Any, warp: Warp) -> None:
+    """Map copied landmark records and hide those outside the output canvas.
+
+    Args:
+        records: Landmark records to update in place.
+        warp: Affine source-to-output mapping and output dimensions.
+    """
+    convert(records, tuple[Landmark, ...])
+    width, height = warp.size
+    for record in records:
+        x, y = warp.points(np.asarray(record["image"], dtype=float)).tolist()
+        record["image"] = [x, y]
+        record["visible"] = (
+            bool(record["visible"]) and 0 <= x < width and 0 <= y < height
+        )
+
+
+def _warp_relationships(records: Any, warp: Warp) -> None:
+    """Map the crossing and touching locations of copied series relationships.
+
+    Args:
+        records: Relationship records to update in place.
+        warp: Affine source-to-output mapping and output dimensions.
+    """
+    for record in records:
+        if "locations_image" in record:
+            record["locations_image"] = _points_json(record["locations_image"], warp)
+
+
+_OWNED_GEOMETRY: dict[str, Callable[[Any, Warp], None]] = {
+    "anatomy": _warp_anatomy,
+    "landmarks": _warp_landmarks,
+    "relationships": _warp_relationships,
+}
 
 
 def _visibility(
@@ -311,9 +366,10 @@ def warp_sample(
         ),
         plot_bounds=None if bounds is None else warp.box(bounds),
     )
-    metadata = {
-        key: _geometry_json(value, warp, key) for key, value in sample.metadata.items()
-    }
+    metadata = deepcopy(sample.metadata)
+    for key, transform in _OWNED_GEOMETRY.items():
+        if metadata.get(key) is not None:
+            transform(metadata[key], warp)
     update_landmarks(
         instances,
         (height, width),

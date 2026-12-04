@@ -238,6 +238,8 @@ The evaluation ranks can have different batch counts.
 - Read `view.metadata["warp"]` as the affine mapping from the chart named by
   `base_sample_id` to the view. A composed view records the combined
   geometry. Pass a `profile` to change how a warp rebuilds its existing maps.
+  A warp maps the anatomy, landmark, and relationship geometry that
+  synth-plot writes. It copies other metadata unchanged.
 - Pass `series_matches=[(true_id, predicted_id)]` to `evaluate_sample`
   for localization comparisons without amodal masks. Use one-based series IDs.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to

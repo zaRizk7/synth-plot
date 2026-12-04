@@ -397,6 +397,7 @@ files = [
     "configs/default/corruptions.toml",
     "notebooks/04-evaluation-and-robustness.ipynb",
     "src/synth_plot/eval/robustness.py",
+    "src/synth_plot/sample/localization.py",
     "src/synth_plot/views/__init__.py",
     "src/synth_plot/views/corruptions.py",
     "src/synth_plot/views/transforms.py",
