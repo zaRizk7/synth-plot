@@ -52,7 +52,7 @@ class ReportSettings(Struct, frozen=True):
     visibility_floor: _VisibilityFloor
 
 
-class Catalogue(Struct, frozen=True):
+class Catalog(Struct, frozen=True):
     """Packaged corruption families, evaluation settings, and capture scenarios."""
 
     version: _Version
@@ -62,13 +62,13 @@ class Catalogue(Struct, frozen=True):
 
 
 @cache
-def catalogue() -> Catalogue:
+def catalog() -> Catalog:
     """Read configured severities, partitions, and capture scenarios.
 
     Returns:
         The validated corruption protocol, including per-severity settings.
     """
-    return convert(bundled_toml("configs/default/corruptions.toml"), type=Catalogue)
+    return convert(bundled_toml("configs/default/corruptions.toml"), type=Catalog)
 
 
 class Step(Struct, frozen=True):
@@ -83,7 +83,7 @@ class Step(Struct, frozen=True):
         Raises:
             ValueError: The corruption family or its severity is unsupported.
         """
-        if self.kind not in catalogue().family:
+        if self.kind not in catalog().family:
             raise ValueError(f"Unknown corruption family {self.kind}")
         if not 1 <= self.severity <= 5:
             raise ValueError("Corruption severity must be from one to five")
@@ -179,7 +179,7 @@ def view_pair(
         raise ValueError("A base sample ID is required")
     if epoch is not None and epoch < 0:
         raise ValueError("Epoch must be nonnegative")
-    configuration = catalogue()
+    configuration = catalog()
     payload = [identifier, epoch, configuration.version, steps]
     view_id = byte_sha256(deterministic_msgpack(payload))
     view = sample

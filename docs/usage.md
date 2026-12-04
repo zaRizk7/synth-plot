@@ -169,7 +169,7 @@ with multiprocessing. Guard parallel `write_dataset` calls with
 
 Use `sample.to_image()` and `sample.to_data()` with `(N, 2)` arrays.
 The top-left pixel center is `(0.5, 0.5)`. Plot-area coordinates increase
-upwards. Use `sample.coordinates.to_centered()` for a plot-centered origin.
+upward. Use `sample.coordinates.to_centered()` for a plot-centered origin.
 
 Use `Profile(targets=("binary", "distance"))` to request specific maps.
 `binary` marks visible curve ink. `amodal` includes occluded curve pixels.

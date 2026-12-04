@@ -12,7 +12,7 @@ import typer
 from synth_plot import Generator, Profile, SplitSpace
 from synth_plot.eval import similarity
 from synth_plot.utils.serialization import pretty_json
-from synth_plot.views import Step, catalogue, view_pair
+from synth_plot.views import Step, catalog, view_pair
 
 
 def main(output: Path) -> None:
@@ -21,7 +21,7 @@ def main(output: Path) -> None:
     Args:
         output: Path at which to write the result.
     """
-    settings = catalogue()
+    settings = catalog()
     seed = "corruption-training-calibration"
     profile = Profile(targets=())
     generator = Generator(seed, space=SplitSpace(sizes=((192, 128),)), profile=profile)

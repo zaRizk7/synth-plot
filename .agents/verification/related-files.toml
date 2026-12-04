@@ -388,9 +388,11 @@ files = [
     ".agents/skills/synth-plot-engineering/references/modules/views.md",
     "configs/default/corruptions.toml",
     "notebooks/04-evaluation-and-robustness.ipynb",
+    "src/synth_plot/eval/robustness.py",
     "src/synth_plot/views/__init__.py",
     "src/synth_plot/views/corruptions.py",
     "src/synth_plot/views/transforms.py",
     "src/synth_plot/views/types.py",
     "tests/test_views.py",
+    "tools/calibrate_corruptions.py",
 ]

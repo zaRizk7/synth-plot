@@ -16,7 +16,7 @@ from ..sample.records import Sample
 from ..sample.types import JSON
 from ..sampling.keys import SampleKey
 from ..utils.workers import ordered_spawn
-from ..views.corruptions import Catalogue, ReportSettings, Step, catalogue, view_pair
+from ..views.corruptions import Catalog, ReportSettings, Step, catalog, view_pair
 from ..views.transforms import Warp, warp_sample
 from ..views.types import Kind
 from .metrics import darkest_score, similarity
@@ -79,7 +79,7 @@ class _ConditionStats(Struct):
 
 
 def _report_conditions(
-    settings: Catalogue, *, severity_curves: bool, interactions: bool, scenarios: bool
+    settings: Catalog, *, severity_curves: bool, interactions: bool, scenarios: bool
 ) -> tuple[list[Kind], _Conditions[Step], _ScenarioGroups]:
     """Select clean, single-factor, and requested combined conditions.
 
@@ -254,15 +254,14 @@ def _summarize_conditions(
 
 
 def _scenario_stress(
-    catalogue_settings: Catalogue,
+    catalog_settings: Catalog,
     scenario_subsets: _ScenarioGroups,
     means: dict[str, float],
 ) -> dict[str, JSON]:
     """Summarize stress by named capture scenario.
 
     Args:
-        catalogue_settings: Image and visibility criteria from the evaluation
-            protocol.
+        catalog_settings: Image and visibility criteria from the evaluation protocol.
         scenario_subsets: Named capture scenarios and their ordered conditions.
         means: Mean score by condition.
 
@@ -271,7 +270,7 @@ def _scenario_stress(
     """
     stress: dict[str, JSON] = {}
     for scenario, groups in scenario_subsets.items():
-        nodes = catalogue_settings.scenarios[scenario]
+        nodes = catalog_settings.scenarios[scenario]
         n = len(nodes)
         baseline = 1.0
         if not all(key in means for key in groups.values()):
@@ -390,7 +389,7 @@ def robustness_report(
     """
     if count < 1:
         raise ValueError("Evaluation count must be positive")
-    settings = catalogue()
+    settings = catalog()
     families, conditions, groups = _report_conditions(
         settings,
         severity_curves=severity_curves,

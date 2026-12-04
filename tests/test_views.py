@@ -354,9 +354,11 @@ def test_sparse_robustness_uses_retained_paths_for_visibility(
 
     from synth_plot import Profile
     from synth_plot.eval import robustness_report
-    from synth_plot.views.corruptions import catalogue
+    from synth_plot.views import Catalog, catalog
 
-    families = catalogue().family
+    settings = catalog()
+    assert isinstance(settings, Catalog)
+    families = settings.family
     family = families["occlusion"]
     monkeypatch.setitem(
         families, "occlusion", replace(family, levels=(*family.levels[:-1], 1.0))
