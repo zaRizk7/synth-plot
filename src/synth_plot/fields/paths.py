@@ -4,7 +4,7 @@ Use densify_path to preserve disconnected runs. Use nearest_segments to project
 pixel centers onto those runs.
 """
 
-from collections.abc import Set
+from collections.abc import Iterator, Set
 from itertools import combinations
 
 import numpy as np
@@ -20,6 +20,136 @@ MAX_PATH_POINTS = 2_000_000
 
 class PathPointLimitError(ValueError):
     """Densification would exceed the supplied point limit."""
+
+
+def _visible_segments(item: Instance) -> tuple[Points, Points]:
+    """Collect eligible edges and isolated visible points in stable order.
+
+    Returns:
+        Segment starts and displacements.
+
+    Raises:
+        ValueError: A path point, visibility flag, or edge is invalid.
+    """
+    points, edges = item.path_image, item.edges
+    if points.ndim != 2 or points.shape[1] != 2:
+        raise ValueError("Expected path points with shape (count, 2)")
+    if item.visible.shape != (len(points),):
+        raise ValueError("Expected one visibility flag per path point")
+    if (
+        edges.ndim != 2
+        or edges.shape[1] != 2
+        or not np.issubdtype(edges.dtype, np.integer)
+    ):
+        raise ValueError("Expected path edges with two integer indices per row")
+    if edges.size and (edges.min() < 0 or edges.max() >= len(points)):
+        raise ValueError("A path edge index is outside the path")
+    edges = edges[item.visible[edges].all(axis=1)]
+    isolated = item.visible.copy()
+    isolated[edges.ravel()] = False
+    ids = np.flatnonzero(isolated)
+    starts = points[np.concatenate((edges[:, 0], ids))]
+    ends = points[np.concatenate((edges[:, 1], ids))]
+    return starts, ends - starts
+
+
+def _projection_offsets(
+    radius: float, delta: Points, shape: tuple[int, int]
+) -> tuple[Array, Array]:
+    """Build the candidate pixel window around a segment origin.
+
+    Returns:
+        Flattened row and column offsets in raster order.
+    """
+    height, width = shape
+    extent = min(int(np.ceil(radius + np.max(np.abs(delta)))), max(shape))
+    dy, dx = np.mgrid[
+        -min(extent, height) : min(extent, height) + 1,
+        -min(extent, width) : min(extent, width) + 1,
+    ]
+    return dy.ravel(), dx.ravel()
+
+
+def _segment_projections(
+    points: Points,
+    delta: Points,
+    dy: Array,
+    dx: Array,
+) -> tuple[Array, Array, Array, Array]:
+    """Project candidate pixel centers onto each segment in a chunk.
+
+    Returns:
+        Candidate rows, columns, and offsets to the closest point.
+    """
+    base = np.floor(points).astype(int)
+    col = base[:, 0, None] + dx
+    row = base[:, 1, None] + dy
+    off_x = points[:, 0, None] - (col + 0.5)
+    off_y = points[:, 1, None] - (row + 0.5)
+    vx, vy = delta.T[:, :, None]
+    length2 = vx**2 + vy**2
+    fraction = np.clip(
+        -(off_x * vx + off_y * vy) / np.where(length2 == 0, 1, length2), 0, 1
+    )
+    off_x += fraction * vx
+    off_y += fraction * vy
+    return row, col, off_x, off_y
+
+
+def _nearest_projections(
+    row: Array, col: Array, off_x: Array, off_y: Array, radius: float, distance: Array
+) -> tuple[Array, Array, Array]:
+    """Select the closest in-bounds candidate for each pixel.
+
+    Returns:
+        Segment indices, pixel-window indices, and distances for improvements.
+    """
+    height, width = distance.shape
+    squared = off_x**2 + off_y**2
+    pi, di = np.nonzero(
+        (row >= 0)
+        & (row < height)
+        & (col >= 0)
+        & (col < width)
+        & (squared <= radius**2)
+    )
+    dist = np.sqrt(squared[pi, di]).astype(np.float32)
+    cells = row[pi, di] * width + col[pi, di]
+    order = np.lexsort((dist, cells))
+    if not len(order):
+        return pi, di, dist
+    best = order[np.concatenate(([True], np.diff(cells[order]) != 0))]
+    best = best[dist[best] < distance.ravel()[cells[best]]]
+    return pi[best], di[best], dist[best]
+
+
+def _project_segments(
+    starts: Points, delta: Points, radius: float, distance: Array
+) -> Iterator[tuple[Array, Array, Array, Array, Array, Array]]:
+    """Find closer projections on image pixels, one bounded chunk at a time.
+
+    Yields:
+        Row, column, distance, segment index, and x and y offsets.
+    """
+    if not len(starts):
+        return
+    dy, dx = _projection_offsets(radius, delta, distance.shape)
+    chunk_size = max(1, 100_000 // len(dx))
+    for start in range(0, len(starts), chunk_size):
+        chunk = slice(start, start + chunk_size)
+        row, col, off_x, off_y = _segment_projections(
+            starts[chunk], delta[chunk], dy, dx
+        )
+        pi, di, dist = _nearest_projections(row, col, off_x, off_y, radius, distance)
+        if len(dist):
+            yield (
+                row[pi, di],
+                col[pi, di],
+                dist,
+                start + pi,
+                off_x[pi, di],
+                off_y[pi, di],
+            )
 
 
 def _path_affinity(owner: Array, steps: tuple[tuple[int, int], ...]) -> Array:
@@ -70,97 +200,41 @@ def nearest_segments(
         raise ValueError("Unknown dense target field")
     if not selected:
         return {}
-    height, width = shape
     fields = {"distance": np.full(shape, np.inf, dtype=np.float32)}
     for name in ("offset", "tangent"):
         if name in selected:
             fields[name] = np.zeros((*shape, 2), dtype=np.float32)
     if not selected.isdisjoint(("field_instance", "affinity")):
         fields["field_instance"] = np.zeros(shape, dtype=np.uint16)
-    distance = fields["distance"]
-    offsets = fields.get("offset")
-    tangents = fields.get("tangent")
-    owner = fields.get("field_instance")
     for item in instances:
-        points = item.path_image
-        edges = item.edges
-        if points.ndim != 2 or points.shape[1] != 2:
-            raise ValueError("Expected path points with shape (count, 2)")
-        if item.visible.shape != (len(points),):
-            raise ValueError("Expected one visibility flag per path point")
-        if (
-            edges.ndim != 2
-            or edges.shape[1] != 2
-            or not np.issubdtype(edges.dtype, np.integer)
-        ):
-            raise ValueError("Expected path edges with two integer indices per row")
-        if edges.size and (edges.min() < 0 or edges.max() >= len(points)):
-            raise ValueError("A path edge index is outside the path")
-        edges = edges[item.visible[edges].all(axis=1)]
-        isolated = item.visible.copy()
-        isolated[edges.ravel()] = False
-        ids = np.flatnonzero(isolated)
-        starts = points[np.concatenate((edges[:, 0], ids))]
-        ends = points[np.concatenate((edges[:, 1], ids))]
-        delta = ends - starts
-        direction = (
-            delta / np.maximum(np.linalg.norm(delta, axis=1, keepdims=True), 1e-10)
-            if tangents is not None
-            else None
-        )
-        if not len(starts):
-            continue
-        extent = min(int(np.ceil(radius + np.max(np.abs(delta)))), max(shape))
-        dy, dx = np.mgrid[
-            -min(extent, height) : min(extent, height) + 1,
-            -min(extent, width) : min(extent, width) + 1,
-        ]
-        dx, dy = dx.ravel(), dy.ravel()
-        chunk_size = max(1, 100_000 // len(dx))
-        for start in range(0, len(starts), chunk_size):
-            chunk = slice(start, start + chunk_size)
-            points = starts[chunk]
-            base = np.floor(points).astype(int)
-            col = base[:, 0, None] + dx
-            row = base[:, 1, None] + dy
-            off_x = points[:, 0, None] - (col + 0.5)
-            off_y = points[:, 1, None] - (row + 0.5)
-            vx, vy = delta[chunk].T[:, :, None]
-            length2 = vx**2 + vy**2
-            fraction = np.clip(
-                -(off_x * vx + off_y * vy) / np.where(length2 == 0, 1, length2),
-                0,
-                1,
-            )
-            off_x += fraction * vx
-            off_y += fraction * vy
-            squared = off_x**2 + off_y**2
-            pi, di = np.nonzero(
-                (row >= 0)
-                & (row < height)
-                & (col >= 0)
-                & (col < width)
-                & (squared <= radius**2)
-            )
-            dist = np.sqrt(squared[pi, di]).astype(np.float32)
-            cells = row[pi, di] * width + col[pi, di]
-            order = np.lexsort((dist, cells))
-            if not len(order):
-                continue
-            best = order[np.concatenate(([True], np.diff(cells[order]) != 0))]
-            best = best[dist[best] < distance.ravel()[cells[best]]]
-            pp, dd = pi[best], di[best]
-            rr, cc = row[pp, dd], col[pp, dd]
-            distance[rr, cc] = dist[best]
-            if offsets is not None:
-                offsets[rr, cc] = np.column_stack((off_x[pp, dd], off_y[pp, dd]))
-            if tangents is not None and direction is not None:
-                tangents[rr, cc] = direction[start + pp]
-            if owner is not None:
-                owner[rr, cc] = item.id
+        _update_projection_fields(item, radius, fields)
     if "affinity" in selected:
         fields["affinity"] = _path_affinity(fields["field_instance"], steps)
     return {name: fields[name] for name in DENSE_FIELDS if name in selected}
+
+
+def _update_projection_fields(
+    item: Instance, radius: float, fields: dict[str, Array]
+) -> None:
+    """Update requested fields when this series is closer to a pixel."""
+    starts, delta = _visible_segments(item)
+    distance = fields["distance"]
+    tangents = fields.get("tangent")
+    direction = (
+        delta / np.maximum(np.linalg.norm(delta, axis=1, keepdims=True), 1e-10)
+        if tangents is not None
+        else None
+    )
+    for rows, cols, dist, indices, dx, dy in _project_segments(
+        starts, delta, radius, distance
+    ):
+        distance[rows, cols] = dist
+        if "offset" in fields:
+            fields["offset"][rows, cols] = np.column_stack((dx, dy))
+        if tangents is not None and direction is not None:
+            tangents[rows, cols] = direction[indices]
+        if "field_instance" in fields:
+            fields["field_instance"][rows, cols] = item.id
 
 
 def densify_path(
@@ -232,6 +306,68 @@ def path_segments(path: Points) -> tuple[Points, Points]:
     return path[:-1][valid], path[1:][valid]
 
 
+def _shared_intervals(
+    first: tuple[Points, Points],
+    second: tuple[Points, Points],
+) -> Iterator[tuple[float, float, Points, Points]]:
+    """Walk ordered segments and interpolate on each shared x interval.
+
+    Yields:
+        Interval endpoints and each curve's values at those endpoints.
+    """
+    p0, p1 = first
+    q0, q1 = second
+    i = j = 0
+    while i < len(p0) and j < len(q0):
+        x0 = max(p0[i, 0], q0[j, 0])
+        x1 = min(p1[i, 0], q1[j, 0])
+        if x1 > x0:
+            u = np.array([x0, x1])
+            left = np.interp(u, [p0[i, 0], p1[i, 0]], [p0[i, 1], p1[i, 1]])
+            right = np.interp(u, [q0[j, 0], q1[j, 0]], [q0[j, 1], q1[j, 1]])
+            yield float(x0), float(x1), left, right
+        advance_a = p1[i, 0] <= q1[j, 0]
+        advance_b = q1[j, 0] <= p1[i, 0]
+        i += int(advance_a)
+        j += int(advance_b)
+
+
+def _path_contacts(
+    first: tuple[Points, Points],
+    second: tuple[Points, Points],
+) -> tuple[list[list[float]], list[list[float]], bool]:
+    """Classify intersections of two paths in increasing x order.
+
+    Returns:
+        Crossing points, touching points, and whether segments coincide.
+    """
+    crossings: list[list[float]] = []
+    touches: list[list[float]] = []
+    coincident = False
+    last_x = -np.inf
+    incoming = 0.0
+    for x0, x1, left, right in _shared_intervals(first, second):
+        d0, d1 = left - right
+        d0 = 0.0 if abs(d0) < 1e-8 else float(d0)
+        d1 = 0.0 if abs(d1) < 1e-8 else float(d1)
+        if d0 * d1 < 0:
+            fraction = d0 / (d0 - d1)
+            crossings.append(
+                [
+                    float(x0 + fraction * (x1 - x0)),
+                    float(left[0] + fraction * (left[1] - left[0])),
+                ]
+            )
+        elif d0 == 0 and d1 == 0:
+            coincident = True
+        elif d0 == 0 and x0 == last_x and incoming:
+            locations = crossings if incoming * d1 < 0 else touches
+            locations.append([float(x0), float(left[0])])
+        incoming = d0 if d1 == 0 else 0.0
+        last_x = x1
+    return crossings, touches, coincident
+
+
 def path_relationships(
     paths: list[Points], masks: np.ndarray, *, vertical: bool = False
 ) -> list[JSON]:
@@ -264,49 +400,8 @@ def path_relationships(
                 }
             )
 
-        p0, p1 = segments[a]
-        q0, q1 = segments[b]
-        i = j = 0
-        last_x = -np.inf
-        incoming = 0.0
-        crossings: list[JSON] = []
-        touches: list[JSON] = []
-        coincident = False
-        while i < len(p0) and j < len(q0):
-            x0 = max(p0[i, 0], q0[j, 0])
-            x1 = min(p1[i, 0], q1[j, 0])
-            if x1 > x0:
-                u = np.array([x0, x1])
-                left = np.interp(u, [p0[i, 0], p1[i, 0]], [p0[i, 1], p1[i, 1]])
-                right = np.interp(u, [q0[j, 0], q1[j, 0]], [q0[j, 1], q1[j, 1]])
-                d0, d1 = left - right
-                d0 = 0.0 if abs(d0) < 1e-8 else float(d0)
-                d1 = 0.0 if abs(d1) < 1e-8 else float(d1)
-                if d0 * d1 < 0:
-                    fraction = d0 / (d0 - d1)
-                    crossings.append(
-                        [
-                            float(x0 + fraction * (x1 - x0)),
-                            float(left[0] + fraction * (left[1] - left[0])),
-                        ]
-                    )
-                elif d0 == 0 and d1 == 0:
-                    coincident = True
-                elif d0 == 0 and x0 == last_x and incoming:
-                    locations = crossings if incoming * d1 < 0 else touches
-                    locations.append([float(x0), float(left[0])])
-                incoming = d0 if d1 == 0 else 0.0
-                last_x = x1
-            advance_a = p1[i, 0] <= q1[j, 0]
-            advance_b = q1[j, 0] <= p1[i, 0]
-            i += int(advance_a)
-            j += int(advance_b)
+        crossings, touches, coincident = _path_contacts(segments[a], segments[b])
         for kind, locations in (("crosses", crossings), ("touches", touches)):
-            if vertical:
-                locations = [
-                    point[::-1] if isinstance(point, list) else point
-                    for point in locations
-                ]
             if locations:
                 relations.append(
                     {
@@ -314,7 +409,10 @@ def path_relationships(
                         "target": b + 1,
                         "kind": kind,
                         "count": len(locations),
-                        "locations_image": locations,
+                        "locations_image": [
+                            list[JSON](point[::-1] if vertical else point)
+                            for point in locations
+                        ],
                     }
                 )
         if coincident:

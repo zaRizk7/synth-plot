@@ -21,6 +21,30 @@ VISIBLE_FIELDS = frozenset(
 )
 
 
+def _label_maps(
+    visible: Array, requested: set[str], order: tuple[int, ...] | None
+) -> dict[str, Array]:
+    """Composite the foremost visible series and encode its pixel labels.
+
+    Returns:
+        The requested binary, semantic, instance, and panoptic maps.
+    """
+    maps: dict[str, Array] = {}
+    instance = np.zeros(visible.shape[1:], dtype=np.uint16)
+    for index in range(len(visible)) if order is None else order:
+        instance[visible[index] > 0] = index + 1
+    binary = instance > 0
+    if "binary" in requested:
+        maps["binary"] = binary
+    if "semantic" in requested:
+        maps["semantic"] = binary.astype(np.uint8)
+    if "instance" in requested:
+        maps["instance"] = instance
+    if "panoptic" in requested:
+        maps["panoptic"] = np.where(binary, instance.astype(np.uint32) + (1 << 16), 0)
+    return maps
+
+
 def segmentation(
     coverage: np.ndarray,
     visible: np.ndarray | None,
@@ -41,9 +65,9 @@ def segmentation(
     maps: dict[str, Array] = {}
     if "coverage" in requested:
         maps["coverage"] = coverage
-    for name in ("amodal", "multilabel"):
-        if name in requested:
-            maps[name] = coverage > 0
+    maps.update(
+        (name, coverage > 0) for name in ("amodal", "multilabel") if name in requested
+    )
     if "ambiguous" in requested:
         maps["ambiguous"] = np.count_nonzero(coverage, axis=0) > 1
     if visible is None:
@@ -57,20 +81,7 @@ def segmentation(
     if "visible_multilabel" in requested:
         maps["visible_multilabel"] = visible > 0
     if requested.intersection(("binary", "semantic", "instance", "panoptic")):
-        instance = np.zeros(coverage.shape[1:], dtype=np.uint16)
-        for index in range(len(visible)) if order is None else order:
-            instance[visible[index] > 0] = index + 1
-        binary = instance > 0
-        if "binary" in requested:
-            maps["binary"] = binary
-        if "semantic" in requested:
-            maps["semantic"] = binary.astype(np.uint8)
-        if "instance" in requested:
-            maps["instance"] = instance
-        if "panoptic" in requested:
-            maps["panoptic"] = np.where(
-                binary, instance.astype(np.uint32) + (1 << 16), 0
-            )
+        maps.update(_label_maps(visible, requested, order))
     return maps
 
 

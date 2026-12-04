@@ -38,6 +38,28 @@ def measurement_backend() -> str:
         raise ImportError("Measured overlap requires synth-plot[metrics]") from exc
 
 
+def _footprint_window(
+    points: Points,
+    shape: tuple[int, int],
+    bounds: tuple[float, float, float, float],
+    radius: float,
+) -> tuple[int, int, int, int]:
+    """Bound the footprint by the plot, expanded path, and canvas.
+
+    Returns:
+        Start and stop indices for rows, then columns.
+    """
+    left, top, right, bottom = bounds
+    minimum = np.maximum(points.min(axis=0) - radius, (left, top))
+    maximum = np.minimum(points.max(axis=0) + radius, (right, bottom))
+    height, width = shape
+    start_x = max(0, ceil(float(minimum[0]) - 0.5))
+    stop_x = min(width, floor(float(maximum[0]) - 0.5) + 1)
+    start_y = max(0, ceil(float(minimum[1]) - 0.5))
+    stop_y = min(height, floor(float(maximum[1]) - 0.5) + 1)
+    return start_y, stop_y, start_x, stop_x
+
+
 def footprint(
     vertices: Points,
     shape: tuple[int, int],
@@ -52,14 +74,7 @@ def footprint(
     mask = np.zeros(shape, dtype=bool)
     if not len(points):
         return mask
-    left, top, right, bottom = bounds
-    minimum = np.maximum(points.min(axis=0) - radius, (left, top))
-    maximum = np.minimum(points.max(axis=0) + radius, (right, bottom))
-    height, width = shape
-    start_x = max(0, ceil(float(minimum[0]) - 0.5))
-    stop_x = min(width, floor(float(maximum[0]) - 0.5) + 1)
-    start_y = max(0, ceil(float(minimum[1]) - 0.5))
-    stop_y = min(height, floor(float(maximum[1]) - 0.5) + 1)
+    start_y, stop_y, start_x, stop_x = _footprint_window(points, shape, bounds, radius)
     if start_x >= stop_x or start_y >= stop_y:
         return mask
     tree = cKDTree(points)

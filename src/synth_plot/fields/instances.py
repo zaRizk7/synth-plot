@@ -69,6 +69,32 @@ def _attributes(
     return attributes
 
 
+def _path_visibility(
+    points: Points,
+    bounds: tuple[float, float, float, float],
+    overlap: Array,
+    transmittance: Array,
+) -> tuple[Array, Array, Array]:
+    """Look up visibility and clipping for points on the path.
+
+    Returns:
+        Clipping flags, foreground weights, and overlap flags.
+    """
+    height, width = transmittance.shape
+    left, top, right, bottom = bounds
+    px, py = points.T
+    clipped = (
+        (px < max(0, left))
+        | (px >= min(width, right))
+        | (py < max(0, top))
+        | (py >= min(height, bottom))
+    )
+    row = np.clip(np.floor(py).astype(int), 0, height - 1)
+    col = np.clip(np.floor(px).astype(int), 0, width - 1)
+    weight = np.where(clipped, 0, transmittance[row, col])
+    return clipped, weight, (~clipped) & overlap[row, col]
+
+
 def derive_instance(
     scene: Scene,
     spec: SampleSpec,
@@ -98,23 +124,14 @@ def derive_instance(
     Raises:
         ValueError: The path exceeds the resampling point limit.
     """
-    height, width = render.image.shape[:2]
     vertical = spec.content.presentation == "vertical_time"
-    left, top, right, bottom = bounds
     curve = scene.curves[index]
     points, edges = densify_path(
         render.vertices[index], spec.sample_step, max_points=MAX_PATH_POINTS
     )
-    px, py = points.T
-    clipped = (
-        (px < max(0, left))
-        | (px >= min(width, right))
-        | (py < max(0, top))
-        | (py >= min(height, bottom))
+    clipped, weight, ambiguous = _path_visibility(
+        points, bounds, overlap, transmittance
     )
-    row = np.clip(np.floor(py).astype(int), 0, height - 1)
-    col = np.clip(np.floor(px).astype(int), 0, width - 1)
-    weight = np.where(clipped, 0, transmittance[row, col])
     attributes = _attributes(
         curve,
         render.observations[index][:, ::-1] if vertical else render.observations[index],
@@ -156,7 +173,7 @@ def derive_instance(
         edges=edges,
         visible=(~clipped) & (weight > 0.05),
         clipped=clipped,
-        ambiguous=(~clipped) & overlap[row, col],
+        ambiguous=ambiguous,
         visibility=weight,
         observation_count=len(curve.observed),
         attributes=attributes,
