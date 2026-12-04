@@ -4,14 +4,23 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
+from re import sub
+from tomllib import load as load_toml
 
 from msgspec.json import decode as decode_json
+from packaging.specifiers import Specifier
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 from ..config.loader import load_config
 from ..split.manifest import ManifestSample, verify_manifest
 from ..storage.shards.reader import ShardArchive
 from ..utils.digest import file_sha256
 from .records import ReleaseKey
+
+_UV_LOCK_FORMAT_VERSION = 1
+_UV_MAX_LOCK_REVISION = (1 << 32) - 1
+_UV_RESERVED_VERSION_COMPONENT = (1 << 64) - 1
 
 
 def _checksums(text: str) -> dict[str, str]:
@@ -50,6 +59,117 @@ def _checksums(text: str) -> dict[str, str]:
     return result
 
 
+def _parse_lock_version(value: str) -> tuple[Version, tuple[int | str, ...]]:
+    """Validate a lock version and return its comparison value.
+
+    Args:
+        value: A package version or a version from a Python constraint.
+
+    Returns:
+        The public version and its normalized local components.
+
+    Raises:
+        ValueError: The syntax is invalid or a public component exceeds uv's limit.
+    """
+    trimmed = value.strip(" \t\n\r\f")
+    if not trimmed.isascii() or trimmed != trimmed.strip():
+        raise ValueError("Invalid whitespace or character in version")
+    public, separator, local = trimmed.partition("+")
+    public = sub(r"[0-9]+", lambda match: match[0].lstrip("0") or "0", public)
+    checked = Version(public + separator + sub(r"[0-9]+", "0", local))
+    version = Version(checked.public)
+    components = (
+        version.epoch,
+        *version.release,
+        version.pre[1] if version.pre else 0,
+        version.post or 0,
+        version.dev or 0,
+    )
+    if max(components) >= _UV_RESERVED_VERSION_COMPONENT:
+        raise ValueError("Version component is out of range")
+    local_components: list[int | str] = []
+    if separator:
+        for part in sub(r"[-_]", ".", local.lower()).split("."):
+            significant = part.lstrip("0") or "0"
+            if part.isascii() and part.isdigit() and len(significant) <= 20:
+                numeric = int(significant)
+                if numeric <= _UV_RESERVED_VERSION_COMPONENT:
+                    local_components.append(numeric)
+                    continue
+            local_components.append(part)
+    return version, tuple(local_components)
+
+
+def _validate_python_constraint(constraint: str) -> None:
+    """Check Python version clauses against uv's metadata limits.
+
+    Args:
+        constraint: Python version constraint from the lock file.
+
+    Raises:
+        ValueError: A clause has invalid syntax or exceeds uv's numeric limits.
+    """
+    if constraint == "":
+        return
+    try:
+        if any("\x1c" <= character <= "\x1f" for character in constraint):
+            raise ValueError("Invalid whitespace in version constraint")
+        for clause in constraint.split(","):
+            specifier = Specifier(clause)
+            operand = specifier.version
+            if specifier.operator in {"==", "!="}:
+                operand = operand.removesuffix(".*")
+            _parse_lock_version(operand)
+    except ValueError as exc:
+        raise ValueError("Lock file has invalid Python version metadata") from exc
+
+
+def validate_lock_version(path: Path, package_version: str) -> None:
+    """Require the lock to identify the same package as the rebuild key.
+
+    Args:
+        path: Path to the release dependency lock.
+        package_version: Synth-plot version in the rebuild key.
+
+    Raises:
+        ValueError: The lock metadata is invalid or the package version differs.
+    """
+    with path.open("rb") as handle:
+        lock = load_toml(handle)
+    format_version = lock.get("version")
+    requires_python = lock.get("requires-python")
+    if type(format_version) is not int or not isinstance(requires_python, str):
+        raise ValueError("Lock file is missing valid format or Python version metadata")
+    if format_version != _UV_LOCK_FORMAT_VERSION:
+        raise ValueError(f"Unsupported lock format version {format_version}")
+    revision = lock.get("revision", 0)
+    if type(revision) is not int or not 0 <= revision <= _UV_MAX_LOCK_REVISION:
+        raise ValueError("Lock file has invalid revision metadata")
+    _validate_python_constraint(requires_python)
+    packages = lock.get("package")
+    if not isinstance(packages, list):
+        raise ValueError("Lock package version requires a synth-plot package entry")
+    versions = [
+        package.get("version")
+        for package in packages
+        if isinstance(package, dict)
+        and isinstance(name := package.get("name"), str)
+        and canonicalize_name(name) == "synth-plot"
+    ]
+    try:
+        matches = (
+            len(versions) == 1
+            and isinstance(locked := versions[0], str)
+            and _parse_lock_version(locked) == _parse_lock_version(package_version)
+        )
+    except ValueError as exc:
+        raise ValueError("Lock package version metadata is invalid") from exc
+    if not matches:
+        raise ValueError(
+            f"Lock package version does not match synth-plot {package_version}"
+        )
+
+
 def verify_release(root: Path) -> ReleaseKey:
     """Verify file checksums, configuration identity and manifest identity.
 
@@ -82,6 +202,7 @@ def verify_release(root: Path) -> ReleaseKey:
         ):
             raise ValueError(f"Checksum mismatch for {name}")
     key = decode_json((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
+    validate_lock_version(root / "uv.lock", key.package_version)
     manifest = verify_manifest(root / "manifest.json")
     if (
         manifest.merkle_root != key.manifest_root

@@ -18,7 +18,7 @@ from ..storage.shards.writer import write_shards
 from ..utils.digest import file_sha256
 from ..utils.serialization import write_json
 from .records import DATASET_VERSION, ReleaseKey
-from .verify import verify_release
+from .verify import validate_lock_version, verify_release
 
 
 def prepare_release(
@@ -47,6 +47,7 @@ def prepare_release(
 
     Raises:
         FileExistsError: The output directory already exists.
+        ValueError: The dependency lock names a different package version.
     """
     if output.exists():
         raise FileExistsError(output)
@@ -54,6 +55,9 @@ def prepare_release(
         prefix=".synth-plot-release-", dir=output.parent
     ) as temporary:
         root = Path(temporary)
+        package_version = version("synth-plot")
+        shutil.copyfile(lock, root / "uv.lock")
+        validate_lock_version(root / "uv.lock", package_version)
         write_json(
             root / "capacity.json",
             check_capacity(config, selectors=selectors, limit=limit),
@@ -67,7 +71,7 @@ def prepare_release(
         )
         key = ReleaseKey(
             DATASET_VERSION,
-            version("synth-plot"),
+            package_version,
             config.fingerprint(),
             config.seed,
             manifest.merkle_root,
@@ -76,7 +80,6 @@ def prepare_release(
         )
         write_json(root / "rebuild-key.json", key)
         write_json(root / "config.json", config.document())
-        shutil.copyfile(lock, root / "uv.lock")
         count_by_subset: dict[str, int] = {}
         for record in manifest.samples:
             count_by_subset[record.subset] = count_by_subset.get(record.subset, 0) + 1

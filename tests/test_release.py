@@ -7,6 +7,12 @@ from msgspec.json import decode as decode_json
 from msgspec.structs import replace
 
 
+@pytest.fixture
+def release_lock() -> Path:
+    """Return the dependency lock for this checkout."""
+    return Path(__file__).resolve().parents[1] / "uv.lock"
+
+
 def test_local_release_fetch_and_rebuild_check_hashes(tmp_path: Path) -> None:
     from synth_plot.cli import main
     from synth_plot.release import verify_release
@@ -61,6 +67,237 @@ def test_local_release_fetch_and_rebuild_check_hashes(tmp_path: Path) -> None:
     (copied / "config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Checksum"):
         verify_release(copied)
+
+
+def test_release_prepare_rejects_lock_version_mismatch(
+    tmp_path: Path, release_lock: Path
+) -> None:
+    """Require the installed package version in the supplied lock."""
+    from importlib.metadata import version
+
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    lock = tmp_path / "wrong.lock"
+    recorded = f'name = "synth-plot"\nversion = "{version("synth-plot")}"'
+    original = release_lock.read_text(encoding="utf-8")
+    assert recorded in original
+    lock.write_text(
+        original.replace(recorded, 'name = "synth-plot"\nversion = "0.1.0"', 1),
+        encoding="utf-8",
+    )
+    output = tmp_path / "candidate"
+
+    with pytest.raises(ValueError, match="Lock package version"):
+        prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    assert not output.exists()
+
+
+def test_release_prepare_rejects_package_entry_without_lock(tmp_path: Path) -> None:
+    """Reject a matching package version without uv lock metadata."""
+    from importlib.metadata import version
+
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release
+
+    lock = tmp_path / "incomplete.lock"
+    lock.write_text(
+        f'[[package]]\nname = "synth-plot"\nversion = "{version("synth-plot")}"\n',
+        encoding="utf-8",
+    )
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    output = tmp_path / "candidate"
+
+    with pytest.raises(ValueError, match="Lock file is missing"):
+        prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement", "error"),
+    [
+        ('requires-python = ">=3.12"', 'requires-python = "invalid"', "Python version"),
+        (
+            'requires-python = ">=3.12"',
+            'requires-python = "===not-a-version"',
+            "Python version",
+        ),
+        (
+            'requires-python = ">=3.12"',
+            'requires-python = ">=3.12,"',
+            "Python version",
+        ),
+        ("version = 1", "version = 999", "Unsupported lock format"),
+        ("revision = 3", 'revision = "3"', "Lock file has invalid revision"),
+        ("revision = 3", "revision = -1", "Lock file has invalid revision"),
+        ("revision = 3", "revision = 4294967296", "Lock file has invalid revision"),
+        (
+            'requires-python = ">=3.12"',
+            r'requires-python = ">=\u001f3.12"',
+            "Python version",
+        ),
+        (
+            'requires-python = ">=3.12"',
+            'requires-python = ">=3.18446744073709551616"',
+            "Python version",
+        ),
+        (
+            'requires-python = ">=3.12"',
+            'requires-python = ">=3.12.dev18446744073709551615"',
+            "Python version",
+        ),
+    ],
+)
+def test_release_rejects_invalid_lock_metadata(
+    tmp_path: Path, release_lock: Path, original: str, replacement: str, error: str
+) -> None:
+    """Reject unusable lock metadata during preparation and verification."""
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+    from synth_plot.utils.digest import file_sha256
+
+    content = release_lock.read_text(encoding="utf-8")
+    assert original in content.splitlines()
+    lock = tmp_path / "invalid.lock"
+    invalid = content.replace(original + "\n", replacement + "\n", 1)
+    lock.write_text(invalid, encoding="utf-8")
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    output = tmp_path / "candidate"
+
+    with pytest.raises(ValueError, match=error):
+        prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    assert not output.exists()
+
+    prepare_release(config, output, lock=release_lock, selectors=("test/id",), limit=1)
+    bundled = output / "uv.lock"
+    old_digest = file_sha256(bundled)
+    bundled.write_text(invalid, encoding="utf-8")
+    checksums = output / "SHA256SUMS"
+    checksums.write_text(
+        checksums.read_text(encoding="utf-8").replace(
+            f"{old_digest}  uv.lock", f"{file_sha256(bundled)}  uv.lock"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=error):
+        verify_release(output)
+
+
+def test_release_accepts_lock_without_revision(
+    tmp_path: Path, release_lock: Path
+) -> None:
+    """Accept optional revision metadata and a wildcard exclusion."""
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+
+    content = release_lock.read_text(encoding="utf-8")
+    lock = tmp_path / "no-revision.lock"
+    lock.write_text(
+        content.replace("revision = 3\n", "", 1).replace(
+            'requires-python = ">=3.12"', 'requires-python = ">=3.12,!=3.13.*"', 1
+        ),
+        encoding="utf-8",
+    )
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    output = tmp_path / "candidate"
+    key = prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    assert verify_release(output) == key
+
+
+@pytest.mark.parametrize(
+    "constraint",
+    (">=" + "0" * 4300 + "3.12", "==3.12+" + "9" * 4301),
+    ids=("padded-release", "long-local-label"),
+)
+def test_release_accepts_long_version_components(
+    tmp_path: Path, release_lock: Path, constraint: str
+) -> None:
+    """Accept version components that do not exceed uv's numeric limits."""
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+
+    content = release_lock.read_text(encoding="utf-8")
+    lock = tmp_path / "long-version.lock"
+    lock.write_text(
+        content.replace(
+            'requires-python = ">=3.12"', f'requires-python = "{constraint}"', 1
+        ),
+        encoding="utf-8",
+    )
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    output = tmp_path / "candidate"
+    key = prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    assert verify_release(output) == key
+    assert (output / "uv.lock").read_bytes() == lock.read_bytes()
+
+
+@pytest.mark.parametrize("case", ("name", "version", "constraint"))
+def test_release_accepts_equivalent_lock_metadata(
+    tmp_path: Path, release_lock: Path, case: str
+) -> None:
+    """Accept normalized package identities and an empty constraint."""
+    from importlib.metadata import version
+
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+
+    package_version = version("synth-plot")
+    project = f'name = "synth-plot"\nversion = "{package_version}"'
+    original = release_lock.read_text(encoding="utf-8")
+    assert project in original
+    changes = {
+        "name": (project, project.replace("synth-plot", "synth_plot")),
+        "version": (project, project.replace(package_version, f"{package_version}.0")),
+        "constraint": ('requires-python = ">=3.12"', 'requires-python = ""'),
+    }
+    before, after = changes[case]
+    lock = tmp_path / "equivalent.lock"
+    lock.write_text(original.replace(before, after, 1), encoding="utf-8")
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    output = tmp_path / "candidate"
+    key = prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    assert verify_release(output) == key
+    assert (output / "uv.lock").read_bytes() == lock.read_bytes()
+
+
+@pytest.mark.parametrize("package_version", ("0.1.0", "invalid", "\u00a00.20.0"))
+def test_release_verify_checks_key_against_lock(
+    tmp_path: Path, release_lock: Path, package_version: str
+) -> None:
+    """Reject a mismatched or invalid package version with valid checksums."""
+    from importlib.metadata import version
+
+    from msgspec.json import encode as encode_json
+
+    from synth_plot.config import load_config
+    from synth_plot.release import prepare_release, verify_release
+    from synth_plot.utils.digest import file_sha256
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "profile.targets=[]"))
+    output = tmp_path / "candidate"
+    key = prepare_release(
+        config, output, lock=release_lock, selectors=("test/id",), limit=1
+    )
+    path = output / "rebuild-key.json"
+    path.write_bytes(encode_json(replace(key, package_version=package_version)))
+    if package_version != "0.1.0":
+        bundled = output / "uv.lock"
+        recorded = f'name = "synth-plot"\nversion = "{version("synth-plot")}"'
+        bundled.write_text(
+            bundled.read_text(encoding="utf-8").replace(
+                recorded, f'name = "synth-plot"\nversion = "{package_version}"', 1
+            ),
+            encoding="utf-8",
+        )
+    checksums = output / "SHA256SUMS"
+    paths = (row.split("  ", 1)[1] for row in checksums.read_text().splitlines())
+    checksums.write_text(
+        "".join(f"{file_sha256(output / name)}  {name}\n" for name in paths)
+    )
+
+    with pytest.raises(ValueError, match="Lock package version"):
+        verify_release(output)
 
 
 def test_release_fetch_rejects_unsafe_checksum_paths(tmp_path: Path) -> None:
@@ -138,7 +375,7 @@ def test_unsupported_version_fails_before_render(semantics: int | str) -> None:
 
 @pytest.mark.parametrize("different_profile", (False, True))
 def test_release_rejects_shards_with_mismatched_targets(
-    tmp_path: Path, different_profile: bool
+    tmp_path: Path, different_profile: bool, release_lock: Path
 ) -> None:
     from shutil import copyfile
 
@@ -151,10 +388,8 @@ def test_release_rejects_shards_with_mismatched_targets(
     config = load_config(
         settings=("space.sizes=[[192,128]]", 'profile.targets=["binary"]')
     )
-    lock = tmp_path / "source.lock"
-    lock.touch()
     output = tmp_path / "candidate"
-    prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    prepare_release(config, output, lock=release_lock, selectors=("test/id",), limit=1)
     other = tmp_path / "other"
     source = config.generator(split="test", subset="id")
     other_source = (
@@ -176,7 +411,7 @@ def test_release_rejects_shards_with_mismatched_targets(
 
 @pytest.mark.parametrize("targets", ("points", "distance"))
 def test_release_rejects_modified_observation_flags(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, targets: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, targets: str, release_lock: Path
 ) -> None:
     from synth_plot.config import load_config
     from synth_plot.release import prepare_release
@@ -193,11 +428,13 @@ def test_release_rejects_modified_observation_flags(
     config = load_config(
         settings=("space.sizes=[[192,128]]", f'profile.targets=["{targets}"]')
     )
-    lock = tmp_path / "source.lock"
-    lock.touch()
     with pytest.raises(ValueError, match="Evaluation shard identity"):
         prepare_release(
-            config, tmp_path / "candidate", lock=lock, selectors=("test/id",), limit=1
+            config,
+            tmp_path / "candidate",
+            lock=release_lock,
+            selectors=("test/id",),
+            limit=1,
         )
 
 
@@ -265,7 +502,7 @@ def test_verify_manifest_rejects_the_prototype_digest(tmp_path: Path) -> None:
     "override", ('profile.targets=["binary"]', 'seed="replacement"')
 )
 def test_release_configuration_must_match_frozen_manifest(
-    tmp_path: Path, override: str
+    tmp_path: Path, override: str, release_lock: Path
 ) -> None:
     from msgspec.json import encode as encode_json
 
@@ -276,10 +513,10 @@ def test_release_configuration_must_match_frozen_manifest(
     settings = ("space.sizes=[[192,128]]", 'profile.targets=["points"]')
     config = load_config(settings=settings)
     replacement = load_config(settings=(*settings, override))
-    lock = tmp_path / "source.lock"
-    lock.touch()
     output = tmp_path / "candidate"
-    key = prepare_release(config, output, lock=lock, selectors=("test/id",), limit=1)
+    key = prepare_release(
+        config, output, lock=release_lock, selectors=("test/id",), limit=1
+    )
     (output / "config.json").write_bytes(encode_json(replacement.document()))
     (output / "rebuild-key.json").write_bytes(
         encode_json(replace(key, config_hash=replacement.fingerprint()))

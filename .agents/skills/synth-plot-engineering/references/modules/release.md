@@ -1,6 +1,11 @@
 # Release and rebuild
 
-Start with `prepare_release` in `build.py` and `verify_release` in `verify.py`. Trace the config fingerprint and manifest root to each evaluation shard. Use the local release fixture for preparation, fetch, verification, and rebuild.
+Start with `prepare_release` in `build.py` and `verify_release` in `verify.py`.
+Trace the config fingerprint and manifest root to each evaluation shard.
+Use the local release fixture for preparation, fetch, verification, and rebuild.
+Use uv lock format 1. Check Python version constraints and the package
+version in the rebuild key. Run `uv lock --check` in the matching checkout
+to check the full lock.
 
 | Module | Responsibility |
 | --- | --- |

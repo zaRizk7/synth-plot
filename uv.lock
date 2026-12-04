@@ -2229,6 +2229,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "msgspec" },
     { name = "numpy" },
+    { name = "packaging" },
     { name = "pillow" },
     { name = "typer" },
 ]
@@ -2268,6 +2269,7 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "msgspec", specifier = ">=0.23.0" },
     { name = "numpy", specifier = ">=2" },
+    { name = "packaging", specifier = ">=20" },
     { name = "pillow", specifier = ">=11" },
     { name = "scikit-image", marker = "extra == 'metrics'", specifier = ">=0.25" },
     { name = "scipy", marker = "extra == 'metrics'", specifier = ">=1.15" },

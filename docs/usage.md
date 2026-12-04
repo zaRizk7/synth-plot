@@ -220,6 +220,9 @@ uv run --locked synth-plot rebuild --key downloaded/rebuild-key.json \
 ```
 
 Use the same subset and limit for preparation and rebuild.
+Run `uv lock --check` in the matching checkout to verify the lock against
+its project metadata. Release verification checks uv lock format 1, the
+optional revision, the Python constraint, and the package version in the rebuild key.
 Use the original font files for custom-font rebuilds.
 
 For training examples, see the [PyTorch notebook](../notebooks/05-pytorch-training.ipynb).
