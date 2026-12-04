@@ -940,3 +940,45 @@ def test_path_budget_applies_to_generation_and_replay() -> None:
         make_sample(
             decode_msgpack(spec.encode(), type=SampleSpec), profile=source.profile
         )
+
+
+def test_target_derivation_leaves_render_state_and_is_repeatable() -> None:
+    """Derive visible coverage twice from the same native artist layers."""
+    from copy import deepcopy
+
+    from synth_plot import Generator, Profile, SplitSpace
+    from synth_plot.fields import derive_targets, select_fields
+    from synth_plot.render import render
+    from synth_plot.spec.replay import scene_from_spec
+
+    source = Generator(
+        "repeat-composite",
+        space=SplitSpace(sizes=((192, 128),), instances=(2, 2)),
+        profile=Profile(targets=("visible_coverage",)),
+    )
+    spec = source.spec(0)
+    scene = scene_from_spec(spec)
+    native = render(
+        scene,
+        spec,
+        layers=True,
+        centerline=False,
+        unclipped=False,
+        geometric=False,
+        anatomy=False,
+    )
+    assert native.front is not None
+    before = native.front.copy()
+    metadata = deepcopy(native.metadata)
+    requested, dependencies = select_fields(source.profile)
+    _, first, first_metadata = derive_targets(
+        scene, spec, native, source.profile, requested, dependencies
+    )
+    _, second, second_metadata = derive_targets(
+        scene, spec, native, source.profile, requested, dependencies
+    )
+    np.testing.assert_array_equal(first["visible_coverage"], second["visible_coverage"])
+    np.testing.assert_array_equal(native.front, before)
+    assert native.metadata == metadata
+    assert first_metadata is not native.metadata
+    assert second_metadata is not first_metadata

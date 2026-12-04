@@ -147,7 +147,7 @@ def _composite_instances(
         The instance list and optional visible coverage layers.
     """
     paths = "paths" in dependencies
-    transmittance = front
+    transmittance = front.copy()
     visible_ink = (
         np.empty_like(ink)
         if not requested.isdisjoint(VISIBLE_FIELDS | {"occluded_coverage"})
@@ -249,7 +249,7 @@ def derive_targets(
     Returns:
         A tuple of instances, target maps keyed by name, and chart metadata.
     """
-    metadata = render.metadata
+    metadata = dict(render.metadata)
     metadata["field_tiers"] = {name: FIELD_TIERS[name] for name in sorted(requested)}
     ink, front = render.ink, render.front
     if ink is None or front is None:
