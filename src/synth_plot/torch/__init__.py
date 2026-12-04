@@ -6,6 +6,7 @@ supervised tensors explicitly.
 """
 
 from collections.abc import Iterator, Sized
+from itertools import cycle, islice
 
 try:
     import torch
@@ -66,7 +67,7 @@ class EpochSampler(torch.utils.data.Sampler[int]):
         training: Shuffle on each epoch when true.
         rank: Index of this replica.
         num_replicas: Number of distributed replicas.
-        drop_last: Skip indices that would leave unequal replica lengths.
+        drop_last: Truncate training indices to equal replica lengths.
         epoch: Current shuffle epoch.
     """
 
@@ -89,14 +90,17 @@ class EpochSampler(torch.utils.data.Sampler[int]):
             training: Shuffle from the epoch seed when true.
             rank: Zero-based index of this distributed replica.
             num_replicas: Total number of distributed replicas.
-            drop_last: Drop the remainder instead of padding the distributed
-                order.
+            drop_last: Truncate the training order to divide it across replicas.
+                The default repeats the prefix for equal lengths. Evaluation
+                requires False and assigns each index once.
 
         Raises:
-            ValueError: The replica count or rank is invalid.
+            ValueError: The replica settings are invalid or evaluation would drop indices.
         """
         if num_replicas < 1 or not 0 <= rank < num_replicas:
             raise ValueError("Rank must identify one of the replicas")
+        if drop_last and not training:
+            raise ValueError("Evaluation must include each sample exactly once")
         self.count = len(source)
         self.seed = seed
         self.training = training
@@ -124,8 +128,10 @@ class EpochSampler(torch.utils.data.Sampler[int]):
         Returns:
             This replica's sample count for an epoch.
         """
-        if self.drop_last:
-            return self.count // self.num_replicas
+        if self.training:
+            return (self.count + (0 if self.drop_last else self.num_replicas - 1)) // (
+                self.num_replicas
+            )
         return max(
             0, (self.count - self.rank + self.num_replicas - 1) // self.num_replicas
         )
@@ -145,9 +151,7 @@ class EpochSampler(torch.utils.data.Sampler[int]):
             ).tolist()
         else:
             indices = list(range(self.count))
-        stop = (
-            self.count - (self.count % self.num_replicas)
-            if self.drop_last
-            else self.count
-        )
+        stop = len(self) * self.num_replicas if self.training else self.count
+        if stop > self.count:
+            indices += list(islice(cycle(indices), stop - self.count))
         return iter(indices[self.rank : stop : self.num_replicas])

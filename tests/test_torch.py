@@ -60,8 +60,9 @@ def test_epoch_sampler_partitions_training_and_freezes_evaluation() -> None:
     first = EpochSampler(range(17), seed="training", rank=0, num_replicas=2)
     second = EpochSampler(range(17), seed="training", rank=1, num_replicas=2)
     before = list(first)
-    assert set(before).isdisjoint(second)
+    assert len(before) == len(second) == 9
     assert set(before) | set(second) == set(range(17))
+    assert len(set(before).intersection(second)) == 1
     first.set_epoch(5)
     assert list(first) != before
     replica = EpochSampler(range(17), seed="training", rank=0, num_replicas=2)
@@ -219,3 +220,38 @@ def test_target_batches_use_pytorch_memory_pinning(
         targets.keypoint_visible,
     ):
         assert any(item is tensor for item in pinned)
+
+
+def test_distributed_training_and_evaluation_batch_counts() -> None:
+    """Keep training batches equal and evaluation indices unique."""
+    torch = pytest.importorskip("torch")
+    from torch.utils.data import DataLoader, TensorDataset
+
+    from synth_plot.torch import EpochSampler
+
+    source = range(5)
+    data = TensorDataset(torch.arange(len(source)))
+    for drop, length in ((False, 3), (True, 2)):
+        samplers = [
+            EpochSampler(
+                source, seed="ranks", rank=rank, num_replicas=2, drop_last=drop
+            )
+            for rank in range(2)
+        ]
+        assert [len(sampler) for sampler in samplers] == [length, length]
+        assert [
+            len(list(DataLoader(data, sampler=sampler, batch_size=2)))
+            for sampler in samplers
+        ] == [(length + 1) // 2] * 2
+    parts = [
+        list(
+            EpochSampler(
+                source, seed="ranks", rank=rank, num_replicas=7, training=False
+            )
+        )
+        for rank in range(7)
+    ]
+    assert sorted(index for part in parts for index in part) == list(source)
+    with pytest.raises(ValueError, match="each sample exactly once"):
+        EpochSampler(source, seed="ranks", training=False, drop_last=True)
+    assert not list(EpochSampler([], seed="ranks", rank=1, num_replicas=2))

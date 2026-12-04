@@ -210,6 +210,12 @@ require a visible peak. For localization, use `box_present`,
 `keypoint_present`, and `keypoint_visible` with the corresponding
 labels. Use `collate` for an image-only batch with unpadded samples.
 
+`EpochSampler` pads the shuffled training order by repeating its prefix
+across ranks. Set `drop_last=True` on the sampler to drop the remainder.
+Use the same loader batch size and loader drop setting on each rank.
+Set `training=False` for evaluation. Each sample belongs to one rank.
+The evaluation ranks can have different batch counts.
+
 ## Replay and evaluate
 
 - Resolve a spec with `Generator.spec(index)`. Replay it with `make_sample(spec)`.
