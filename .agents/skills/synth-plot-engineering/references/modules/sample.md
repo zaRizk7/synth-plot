@@ -1,6 +1,6 @@
 # Sample records and coordinates
 
-Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordinates.py`. Check both directions of coordinate conversion. Keep public targets distinct from retained geometry and check the digest of each format. Read `Sample.anatomy` and `Sample.landmarks` for typed geometry.
+Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordinates.py`. Check both directions of coordinate conversion. Keep public targets distinct from retained geometry and check the digest of each format. Read `Sample.anatomy` and `Sample.landmarks` for typed geometry. Use left, top, right, bottom order for image boxes and plot bounds. Use a bottom-left origin for normalized plot coordinates. Convert the bounds at the archive and annotation digest boundaries.
 
 | Module | Responsibility |
 | --- | --- |

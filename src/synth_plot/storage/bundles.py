@@ -15,7 +15,7 @@ from msgspec.json import decode as decode_json
 from PIL import Image
 
 from ..dataset import SCHEMA, Generator
-from ..sample.coordinates import AxisScale, Coordinates
+from ..sample.coordinates import AxisScale, Coordinates, swap_archive_plot_bounds
 from ..sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
 from ..spec.records import (
     SEMANTICS_VERSION,
@@ -77,7 +77,7 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
             "configuration": configuration,
             "instances": records,
             "maps": sorted(sample.maps),
-            "coordinates": sample.coordinates.settings(),
+            "coordinates": swap_archive_plot_bounds(sample.coordinates).settings(),
             "image_digest": byte_sha256(sample.image.tobytes()),
         }
         if sample.target_paths is not None:
@@ -218,7 +218,7 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
         [] if hidden else instances,
         maps,
         info["sample"],
-        coordinates,
+        swap_archive_plot_bounds(coordinates),
         target_paths=instances if hidden else None,
         target_coverage=retained_coverage,
         target_profile=convert(info.get("target_profile"), Profile | None),

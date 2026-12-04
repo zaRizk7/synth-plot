@@ -100,7 +100,7 @@ def derive_instance(
     """
     height, width = render.image.shape[:2]
     vertical = spec.content.presentation == "vertical_time"
-    left, bottom, right, top = bounds
+    left, top, right, bottom = bounds
     curve = scene.curves[index]
     points, edges = densify_path(
         render.vertices[index], spec.sample_step, max_points=MAX_PATH_POINTS

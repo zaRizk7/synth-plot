@@ -3,6 +3,7 @@
 import hashlib
 
 from ..utils.serialization import deterministic_msgpack
+from .coordinates import swap_archive_plot_bounds
 from .records import INSTANCE_ARRAYS, Sample
 
 ANNOTATION_DIGEST_VERSION = 2
@@ -17,8 +18,9 @@ def annotation_digest(sample: Sample) -> str:
     Returns:
         Hexadecimal SHA-256 digest of the ordered annotations.
     """
+    coordinates = swap_archive_plot_bounds(sample.coordinates)
     array_digest = hashlib.sha256(
-        deterministic_msgpack([sample.metadata, sample.coordinates.settings()])
+        deterministic_msgpack([sample.metadata, coordinates.settings()])
     )
     array_digest.update(
         deterministic_msgpack(

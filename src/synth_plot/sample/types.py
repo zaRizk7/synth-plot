@@ -116,7 +116,7 @@ type _Offset = Annotated[
 type _PlotBounds = Annotated[
     tuple[float, float, float, float] | None,
     describe_field(
-        "Plot edges in left, bottom, right, top order. None if unavailable."
+        "Plot edges in left, top, right, bottom order. None if unavailable."
     ),
 ]
 type _Points = Annotated[bool, describe_field("Include continuous point clouds.")]

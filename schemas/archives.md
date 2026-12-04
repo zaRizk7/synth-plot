@@ -5,6 +5,12 @@ ZIP stores its version in the manifest and sample metadata. Indexed and
 spec-only archives use the same version in the manifest and each record.
 The embedded chart specification has its own [schema history](README.md).
 
+Both layouts store `coordinates.plot_bounds` as `(left, bottom, right, top)`
+image edges. The public `Coordinates` record uses `(left, top, right,
+bottom)`. The readers and writers swap the second and fourth values. The
+annotation digest uses the stored order. This conversion leaves the stored
+layout unchanged.
+
 The numbers in the tables identify storage milestones in the retained Git
 history. Earlier commits wrote integers. The new writers emit the current
 string for their format. The readers require that string. Use the writing

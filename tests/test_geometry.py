@@ -342,6 +342,30 @@ def test_plot_area_frame_on_reversed_log_axes() -> None:
     assert origin[0, 0] < corner[0, 0] and origin[0, 1] > corner[0, 1]
 
 
+def test_plot_bounds_match_anatomy_after_reflection() -> None:
+    from synth_plot.views import Warp, warp_sample
+
+    source = Generator(
+        "bounds",
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+        profile=Profile(targets=("anatomy",)),
+    )
+    sample = source[0]
+    reflected = warp_sample(sample, Warp((-1.0, -1.0), (192.0, 128.0), (192, 128)))
+    for view in (sample, reflected):
+        assert view.anatomy is not None
+        assert view.coordinates.plot_bounds == view.anatomy.axes
+        left, top, right, bottom = view.anatomy.axes
+        corners = np.array([[left, bottom], [right, top]])
+        unit = np.array([[0.0, 0.0], [1.0, 1.0]])
+        np.testing.assert_allclose(
+            view.coordinates.to_plot_area(view.to_data(corners)), unit, atol=1e-12
+        )
+        np.testing.assert_allclose(
+            view.to_image(view.coordinates.from_plot_area(unit)), corners, atol=1e-10
+        )
+
+
 def test_geometric_coverage_is_independent_of_opacity() -> None:
 
     from synth_plot import make_sample

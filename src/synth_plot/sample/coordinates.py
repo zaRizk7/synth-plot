@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 from msgspec import Struct, to_builtins
+from msgspec.structs import replace
 
 from .types import (
     _X,
@@ -166,16 +167,16 @@ class Coordinates(Struct, frozen=True):
     plot_bounds: _PlotBounds = None
 
     def settings(self) -> dict[str, Any]:
-        """Return the full coordinate record used in stored annotations.
+        """Return the coordinate fields in public image-edge order.
 
         Returns:
-            The full coordinate record used in stored annotations.
+            The coordinate fields, including any plot bounds.
         """
         fields: dict[str, Any] = to_builtins(self)
         return fields
 
     def to_plot_area(self, data: Points) -> Points:
-        """Map data to the unit plot area. The first axis limits map to zero.
+        """Map data to the unit plot area with a bottom-left origin.
 
         Args:
             data: Data-coordinate (x, y) pairs.
@@ -188,7 +189,7 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        left, bottom, right, top = self.plot_bounds
+        left, top, right, bottom = self.plot_bounds
         return (self.to_image(data) - (left, bottom)) / (right - left, top - bottom)
 
     def from_plot_area(self, plot: Points) -> Points:
@@ -205,7 +206,7 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        left, bottom, right, top = self.plot_bounds
+        left, top, right, bottom = self.plot_bounds
         return self.to_data(plot * (right - left, top - bottom) + (left, bottom))
 
     def to_centered(self, data: Points) -> Points:
@@ -249,3 +250,21 @@ class Coordinates(Struct, frozen=True):
                 self.y.inverse(scaled[:, 1]),
             )
         )
+
+
+def swap_archive_plot_bounds(coordinates: Coordinates) -> Coordinates:
+    """Convert between public box order and the existing archive order.
+
+    The two formats exchange the top and bottom entries. The same
+    operation converts in either direction.
+
+    Args:
+        coordinates: Frame in archive order or public box order.
+
+    Returns:
+        The frame in the other order.
+    """
+    if coordinates.plot_bounds is None:
+        return coordinates
+    left, first_y, right, second_y = coordinates.plot_bounds
+    return replace(coordinates, plot_bounds=(left, second_y, right, first_y))

@@ -1,6 +1,6 @@
 # Archive readers and writers
 
-Start with `open_archive` for format selection. Use `write_dataset` for ZIP and `write_shards` for tar or spec-only storage. Check publication, interrupted first writes, and parity through `Dataset.offline`. The writer publishes the configuration marker atomically before creating shards. See the [archive history](../../../../../schemas/archives.md) for the separate ZIP and indexed schema versions.
+Start with `open_archive` for format selection. Use `write_dataset` for ZIP and `write_shards` for tar or spec-only storage. Check publication, interrupted first writes, and parity through `Dataset.offline`. The writer publishes the configuration marker atomically before creating shards. Convert plot bounds with `swap_archive_plot_bounds` when you write or read stored coordinates. See the [archive history](../../../../../schemas/archives.md) for the separate ZIP and indexed schema versions.
 
 | Module | Responsibility |
 | --- | --- |

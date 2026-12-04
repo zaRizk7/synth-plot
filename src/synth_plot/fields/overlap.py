@@ -52,7 +52,7 @@ def footprint(
     mask = np.zeros(shape, dtype=bool)
     if not len(points):
         return mask
-    left, bottom, right, top = bounds
+    left, top, right, bottom = bounds
     minimum = np.maximum(points.min(axis=0) - radius, (left, top))
     maximum = np.minimum(points.max(axis=0) + radius, (right, bottom))
     height, width = shape

@@ -149,7 +149,10 @@ A finite dataset requires the same total. The writer checks existing
 samples and repairs corrupt entries. Generate a new archive if its schema
 version is from an older package. Spec-only archives require their original
 renderer environment. The [archive history](../schemas/archives.md) lists each
-storage version.
+storage version. ZIP and indexed archives store `coordinates.plot_bounds`
+in `(left, bottom, right, top)` order. The readers return the public
+`(left, top, right, bottom)` order. Swap the second and fourth values when
+you read the stored records directly.
 Use `synth-plot audit ARCHIVE` to check a completed archive.
 
 Pass a `transform` to either dataset constructor to modify each `Sample`.
@@ -168,8 +171,10 @@ with multiprocessing. Guard parallel `write_dataset` calls with
 | `maps` | Pixel-aligned masks and geometric targets. |
 
 Use `sample.to_image()` and `sample.to_data()` with `(N, 2)` arrays.
-The top-left pixel center is `(0.5, 0.5)`. Plot-area coordinates increase
-upward. Use `sample.coordinates.to_centered()` for a plot-centered origin.
+The top-left pixel center is `(0.5, 0.5)`. Read `coordinates.plot_bounds`
+as `(left, top, right, bottom)` in image pixels. Normalized plot coordinates
+start at the bottom left and increase upward.
+Use `sample.coordinates.to_centered()` for a plot-centered origin.
 
 Use `Profile(targets=("binary", "distance"))` to request specific maps.
 `binary` marks visible curve ink. `amodal` includes occluded curve pixels.

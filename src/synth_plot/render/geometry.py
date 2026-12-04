@@ -78,9 +78,9 @@ def coordinates_from_axes(
         (float(display[0, 2]), float(height - display[1, 2])),
         (
             float(ax.bbox.x0),
-            float(height - ax.bbox.y0),
-            float(ax.bbox.x1),
             float(height - ax.bbox.y1),
+            float(ax.bbox.x1),
+            float(height - ax.bbox.y0),
         ),
     )
 

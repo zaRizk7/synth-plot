@@ -14,7 +14,7 @@ from ..fields import RETAINED_PATH_FIELDS
 from ..fields.landmarks import update_landmarks
 from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..sample.records import Instance, Profile, Sample
-from ..sample.types import JSON, Array, Points
+from ..sample.types import JSON, Array, Box, Points
 from ..utils.digest import byte_sha256
 from ..utils.serialization import deterministic_msgpack
 from .types import _Offset, _Scale, _Size
@@ -53,6 +53,22 @@ class Warp(Struct, frozen=True):
             The transformed positions in top-left output image coordinates.
         """
         return coords * self.scale + self.offset
+
+    def box(self, bounds: Box) -> Box:
+        """Map and order the edges of a box in the output image.
+
+        Args:
+            bounds: Source edges in left, top, right, bottom order.
+
+        Returns:
+            Output edges in the same order, including after reflection.
+        """
+        left, top, right, bottom = bounds
+        sx, sy = self.scale
+        dx, dy = self.offset
+        x0, x1 = left * sx + dx, right * sx + dx
+        y0, y1 = top * sy + dy, bottom * sy + dy
+        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
     def then(self, following: Warp) -> Warp:
         """Compose this transform with the next source-to-output transform.
@@ -112,10 +128,12 @@ def _geometry_json(value: JSON, warp: Warp, name: str = "") -> JSON:
         if name == "paths_image":
             return [_geometry_json(path, warp, "locations_image") for path in value]
         if name in ("image", "locations_image", "axes", "box") and value:
-            points = np.asarray(value, dtype=float)
             if name in ("axes", "box"):
-                box = warp.points(points.reshape(2, 2))
-                return [*box.min(axis=0).tolist(), *box.max(axis=0).tolist()]
+                left, top, right, bottom = np.asarray(value, dtype=float).reshape(4)
+                return list(
+                    warp.box((float(left), float(top), float(right), float(bottom)))
+                )
+            points = np.asarray(value, dtype=float)
             if points.ndim == 1 or points.shape[-1] == 2:
                 return cast(JSON, warp.points(points).tolist())
         return [_geometry_json(item, warp) for item in value]
@@ -291,14 +309,7 @@ def warp_sample(
             base_frame.offset[0] * warp.scale[0] + warp.offset[0],
             base_frame.offset[1] * warp.scale[1] + warp.offset[1],
         ),
-        plot_bounds=None
-        if bounds is None
-        else (
-            bounds[0] * warp.scale[0] + warp.offset[0],
-            bounds[1] * warp.scale[1] + warp.offset[1],
-            bounds[2] * warp.scale[0] + warp.offset[0],
-            bounds[3] * warp.scale[1] + warp.offset[1],
-        ),
+        plot_bounds=None if bounds is None else warp.box(bounds),
     )
     metadata = {
         key: _geometry_json(value, warp, key) for key, value in sample.metadata.items()

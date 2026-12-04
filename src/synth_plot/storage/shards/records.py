@@ -18,7 +18,7 @@ from msgspec import Struct, StructMeta, field
 from ...fields import RETAINED_PATH_FIELDS
 from ...fields.masks import segmentation
 from ...fields.paths import DENSE_FIELDS, nearest_segments
-from ...sample.coordinates import Coordinates
+from ...sample.coordinates import Coordinates, swap_archive_plot_bounds
 from ...sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
 from ...sample.types import Array, SeriesId
 from . import types as field_types
@@ -324,7 +324,7 @@ def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record
         profile,
         SHARD_SCHEMA,
         sample.metadata,
-        sample.coordinates,
+        swap_archive_plot_bounds(sample.coordinates),
         tuple(InstanceRecord.from_instance(item) for item in instances),
         arrays,
         dense,
@@ -347,7 +347,8 @@ def unpack_sample(record: Record, image: Array) -> Sample:
     """
     if record.metadata is None or record.coordinates is None:
         raise ValueError("Missing ground truth")
-    instances = [item.instance(record.coordinates) for item in record.instances]
+    coordinates = swap_archive_plot_bounds(record.coordinates)
+    instances = [item.instance(coordinates) for item in record.instances]
     coverage = record.maps.get("coverage")
     base = coverage.array() if coverage is not None else None
     maps = {
@@ -375,7 +376,7 @@ def unpack_sample(record: Record, image: Array) -> Sample:
         [] if hidden else instances,
         targets,
         record.metadata,
-        record.coordinates,
+        coordinates,
         target_paths=instances if hidden else None,
         target_coverage=retained_coverage,
         target_profile=record.profile
