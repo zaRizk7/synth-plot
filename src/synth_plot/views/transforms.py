@@ -14,6 +14,7 @@ from PIL import Image
 from ..fields import RETAINED_PATH_FIELDS
 from ..fields.landmarks import update_landmarks
 from ..fields.paths import DENSE_FIELDS, nearest_segments
+from ..sample.coordinates import Coordinates
 from ..sample.localization import Anatomy, Landmark
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Box, Points
@@ -283,27 +284,16 @@ def _resample_spatial(
     return target
 
 
-def warp_sample(
-    sample: Sample, warp: Warp, *, profile: Profile | None = None
-) -> Sample:
-    """Transform pixels, points, maps, boxes and coordinate mappings together.
-
-    Args:
-        sample: Chart image and its aligned annotations.
-        warp: Affine source-to-output mapping and output dimensions.
-        profile: Overrides field radius, affinity steps, and landmark sigma.
-            The warp preserves the source target set.
+def _warp_raster(source: Array, warp: Warp) -> tuple[Array, Array, Array, Array]:
+    """Resample the image and calculate nearest indices for categorical maps.
 
     Returns:
-        A chart whose image and annotations share the new coordinate system.
-
-    Raises:
-        ValueError: Dense targets require retained instance paths.
+        RGB pixels, source rows and columns, and the inside-canvas mask.
     """
     width, height = warp.size
-    old_height, old_width = sample.image.shape[:2]
+    old_height, old_width = source.shape[:2]
     inverse = warp.inverse((old_width, old_height))
-    image = Image.fromarray(sample.image)
+    image = Image.fromarray(source)
     matrix = (
         inverse.scale[0],
         0,
@@ -332,7 +322,16 @@ def warp_sample(
     ]
     rows = np.clip(y, 0, old_height - 1)
     cols = np.clip(x, 0, old_width - 1)
+    return warped, rows, cols, valid
 
+
+def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:
+    """Map source paths and the coordinate frame to the output canvas.
+
+    Returns:
+        The transformed instances and data-to-image coordinates.
+    """
+    width, height = warp.size
     instances = [
         _visibility(
             replace(
@@ -344,14 +343,6 @@ def warp_sample(
         )
         for item in sample.paths_for_targets
     ]
-    active = profile or sample.target_profile or Profile()
-    dense = _rebuild_dense_fields(sample.maps, instances, (height, width), active)
-    mapped = {
-        name: dense[name]
-        if name in dense
-        else _resample_spatial(sample.maps[name], rows, cols, valid)
-        for name in sample.maps
-    }
     base_frame = sample.coordinates
     bounds = base_frame.plot_bounds
     frame = replace(
@@ -366,18 +357,22 @@ def warp_sample(
         ),
         plot_bounds=None if bounds is None else warp.box(bounds),
     )
+    return instances, frame
+
+
+def _warp_metadata(
+    sample: Sample, warp: Warp, frame: Coordinates, warped: Array
+) -> dict[str, JSON]:
+    """Transform annotation geometry and record the source-to-output mapping.
+
+    Returns:
+        New metadata for the transformed frame.
+    """
     metadata = deepcopy(sample.metadata)
     for key, transform in _OWNED_GEOMETRY.items():
         if metadata.get(key) is not None:
             transform(metadata[key], warp)
-    update_landmarks(
-        instances,
-        (height, width),
-        mapped.keys(),
-        active.landmark_sigma,
-        mapped,
-        metadata,
-    )
+    width, height = warp.size
     metadata["size"] = [width, height]
     chart = metadata.get("anatomy")
     if isinstance(chart, dict):
@@ -393,6 +388,46 @@ def warp_sample(
         metadata["sample_id"] = byte_sha256(
             deterministic_msgpack([source_id, metadata["warp"]])
         )
+    return metadata
+
+
+def warp_sample(
+    sample: Sample, warp: Warp, *, profile: Profile | None = None
+) -> Sample:
+    """Transform pixels, points, maps, boxes and coordinate mappings together.
+
+    Args:
+        sample: Chart image and its aligned annotations.
+        warp: Affine source-to-output mapping and output dimensions.
+        profile: Overrides field radius, affinity steps, and landmark sigma.
+            The warp preserves the source target set.
+
+    Returns:
+        A chart whose image and annotations share the new coordinate system.
+
+    Raises:
+        ValueError: Dense targets require retained instance paths.
+    """
+    width, height = warp.size
+    warped, rows, cols, valid = _warp_raster(sample.image, warp)
+    instances, frame = _warp_geometry(sample, warp)
+    active = profile or sample.target_profile or Profile()
+    dense = _rebuild_dense_fields(sample.maps, instances, (height, width), active)
+    mapped = {
+        name: dense[name]
+        if name in dense
+        else _resample_spatial(sample.maps[name], rows, cols, valid)
+        for name in sample.maps
+    }
+    metadata = _warp_metadata(sample, warp, frame, warped)
+    update_landmarks(
+        instances,
+        (height, width),
+        mapped.keys(),
+        active.landmark_sigma,
+        mapped,
+        metadata,
+    )
     hidden = sample.target_paths is not None
     return Sample(
         warped,

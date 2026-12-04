@@ -89,6 +89,22 @@ class Step(Struct, frozen=True):
             raise ValueError("Corruption severity must be from one to five")
 
 
+def _occlusion_region(
+    shape: tuple[int, int], fraction: float, rng: np.random.Generator
+) -> tuple[slice, slice]:
+    """Sample the same foreground box for the image and target layers.
+
+    Returns:
+        Row and column slices for the foreground box.
+    """
+    height, width = shape
+    box_width = max(1, int(width * fraction))
+    box_height = max(1, int(height * fraction))
+    left = int(rng.integers(max(1, width - box_width + 1)))
+    top = int(rng.integers(max(1, height - box_height + 1)))
+    return slice(top, top + box_height), slice(left, left + box_width)
+
+
 def _occlude(
     sample: Sample, fraction: float, rng: np.random.Generator, profile: Profile
 ) -> Sample:
@@ -104,15 +120,11 @@ def _occlude(
         The modified sample with an updated visibility layer.
     """
     height, width = sample.image.shape[:2]
-    box_width = max(1, int(width * fraction))
-    box_height = max(1, int(height * fraction))
-    left = int(rng.integers(max(1, width - box_width + 1)))
-    top = int(rng.integers(max(1, height - box_height + 1)))
-    box = (slice(top, top + box_height), slice(left, left + box_width))
+    region = _occlusion_region((height, width), fraction, rng)
     image = sample.image.copy()
-    image[box] = 245
+    image[region] = 245
     occluded = np.zeros((height, width), dtype=bool)
-    occluded[box] = True
+    occluded[region] = True
     hidden = sample.target_paths is not None
     instances = [
         _visibility(item, (height, width), occluded)
@@ -151,6 +163,47 @@ def _occlude(
         or not RETAINED_PATH_FIELDS.isdisjoint(maps)
         else None,
     )
+
+
+def _apply_step(
+    view: Sample,
+    kind: _Kind,
+    magnitude: float,
+    entropy: int,
+    profile: Profile,
+) -> tuple[Sample, Warp | None]:
+    """Apply one corruption and return its geometric mapping if it has one.
+
+    Returns:
+        The transformed sample and any source-to-output warp.
+    """
+    if kind == "occlusion":
+        rng = np.random.Generator(np.random.PCG64DXSM(entropy))
+        return _occlude(view, magnitude, rng, profile), None
+    if kind in ("shift", "thumbnail"):
+        height, width = view.image.shape[:2]
+        if kind == "shift":
+            warp = Warp(
+                (1, 1), (width * magnitude, height * magnitude), (width, height)
+            )
+        else:
+            warp = Warp(
+                (magnitude, magnitude),
+                (0, 0),
+                (max(1, round(width * magnitude)), max(1, round(height * magnitude))),
+            )
+        return warp_sample(view, warp, profile=profile), warp
+    if kind == "brightness":
+        image = np.clip(np.rint(view.image * magnitude), 0, 255).astype(np.uint8)
+    else:
+        image = photometric(
+            view.image,
+            blur=magnitude if kind == "blur" else 0,
+            noise=magnitude if kind == "noise" else 0,
+            noise_seed=entropy,
+            jpeg_quality=round(magnitude) if kind == "jpeg" else None,
+        )
+    return replace(view, image=image), None
 
 
 def view_pair(
@@ -198,44 +251,9 @@ def view_pair(
             ),
             16,
         )
-        if step.kind == "occlusion":
-            view = _occlude(
-                view,
-                magnitude,
-                np.random.Generator(np.random.PCG64DXSM(entropy)),
-                active,
-            )
-        elif step.kind in ("shift", "thumbnail"):
-            height, width = view.image.shape[:2]
-            if step.kind == "shift":
-                warp = Warp(
-                    (1, 1), (width * magnitude, height * magnitude), (width, height)
-                )
-            else:
-                warp = Warp(
-                    (magnitude, magnitude),
-                    (0, 0),
-                    (
-                        max(1, round(width * magnitude)),
-                        max(1, round(height * magnitude)),
-                    ),
-                )
-            view = warp_sample(view, warp, profile=active)
+        view, warp = _apply_step(view, step.kind, magnitude, entropy, active)
+        if warp is not None:
             composed = warp if composed is None else composed.then(warp)
-        elif step.kind == "brightness":
-            image = np.clip(np.rint(view.image * magnitude), 0, 255).astype(np.uint8)
-            view = replace(view, image=image)
-        else:
-            view = replace(
-                view,
-                image=photometric(
-                    view.image,
-                    blur=magnitude if step.kind == "blur" else 0,
-                    noise=magnitude if step.kind == "noise" else 0,
-                    noise_seed=entropy,
-                    jpeg_quality=round(magnitude) if step.kind == "jpeg" else None,
-                ),
-            )
     metadata = dict(view.metadata)
     if composed is None:
         metadata.pop("warp", None)
