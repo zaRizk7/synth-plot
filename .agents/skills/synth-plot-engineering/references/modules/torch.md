@@ -1,6 +1,6 @@
 # PyTorch adapter
 
-Use `collate` for the existing image-only adapter and `collate_targets` for dense and localization supervision. Verify finite masked loss, pinning, and equal training batch counts with the torch extra.
+Use `collate` for the existing image-only adapter and `collate_targets` for dense and localization supervision. Verify finite masked loss, pinning, and equal training batch counts with the torch extra. Check clipped boxes and the in-frame mask with a chart that leaves the image.
 
 | Module | Responsibility |
 | --- | --- |

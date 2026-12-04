@@ -38,8 +38,10 @@ class TargetBatch(Batch):
     Boolean maps use bool, integer IDs use int64, and floats use float32.
     Invalid and padded entries contain zero. Index with supervision before
     reducing a loss. Localization coordinates are in the original image
-    frame. The keypoint masks distinguish a missing slot from an invisible
-    point. Labels are in the same order as the corresponding occupied slots.
+    frame. Boxes keep their stored edges. The clipped boxes and in-frame mask
+    describe the part of each box inside its original image. The keypoint
+    masks distinguish a missing slot from an invisible point. Labels are in
+    the same order as the corresponding occupied slots.
     """
 
     image_valid: batch_types._ImageValid
@@ -47,6 +49,8 @@ class TargetBatch(Batch):
     supervision: batch_types._Supervision
     boxes: batch_types._Boxes
     box_present: batch_types._BoxPresent
+    clipped_boxes: batch_types._ClippedBoxes
+    box_in_frame: batch_types._BoxInFrame
     box_labels: batch_types._BoxLabels
     keypoints: batch_types._Keypoints
     keypoint_present: batch_types._KeypointPresent
@@ -68,6 +72,8 @@ class TargetBatch(Batch):
             "image_valid",
             "boxes",
             "box_present",
+            "clipped_boxes",
+            "box_in_frame",
             "keypoints",
             "keypoint_present",
             "keypoint_visible",
@@ -267,6 +273,30 @@ def _collate_boxes(
     return boxes, present, [[label for label, _ in row] for row in rows]
 
 
+def _frame_boxes(
+    boxes: torch.Tensor, present: torch.Tensor, sizes: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Clip boxes to each original image and mark those with area inside it.
+
+    Args:
+        boxes: Padded boxes in left, top, right, bottom order.
+        present: Mask of occupied box slots.
+        sizes: Original image height and width for each sample.
+
+    Returns:
+        Clipped boxes with zero outside the frame, and the in-frame mask.
+    """
+    heights, widths = sizes.to(torch.float32).unbind(1)
+    limits = torch.stack((widths, heights, widths, heights), dim=1)[:, None]
+    clipped = torch.minimum(boxes.clamp(min=0), limits)
+    inside = (
+        present
+        & (clipped[..., 2] > clipped[..., 0])
+        & (clipped[..., 3] > clipped[..., 1])
+    )
+    return torch.where(inside[..., None], clipped, 0), inside
+
+
 def _collate_landmarks(
     samples: list[Sample],
 ) -> tuple[
@@ -315,15 +345,16 @@ def collate_targets(
     if unknown:
         raise ValueError(f"Unknown map fields: {', '.join(sorted(unknown))}")
     base = collate(samples)
-    height, width = base.images.shape[-2:]
-    image_valid = torch.zeros((len(samples), height, width), dtype=torch.bool)
+    shape = (int(base.images.shape[-2]), int(base.images.shape[-1]))
+    image_valid = torch.zeros((len(samples), *shape), dtype=torch.bool)
     for i, (h, w) in enumerate(base.image_sizes.tolist()):
         image_valid[i, :h, :w] = True
     boxes, box_present, box_labels = _collate_boxes(samples)
+    clipped_boxes, box_in_frame = _frame_boxes(boxes, box_present, base.image_sizes)
     keypoints, keypoint_present, keypoint_visible, keypoint_labels = _collate_landmarks(
         samples
     )
-    dense, supervision = _dense(samples, tuple(dict.fromkeys(fields)), (height, width))
+    dense, supervision = _dense(samples, tuple(dict.fromkeys(fields)), shape)
     return TargetBatch(
         base.images,
         base.image_sizes,
@@ -333,6 +364,8 @@ def collate_targets(
         supervision,
         boxes,
         box_present,
+        clipped_boxes,
+        box_in_frame,
         box_labels,
         keypoints,
         keypoint_present,

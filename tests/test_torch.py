@@ -183,6 +183,63 @@ def test_training_target_collation_keeps_validity_and_coordinates(
         assert parameter.grad is not None and torch.isfinite(parameter.grad).all()
 
 
+def test_target_boxes_keep_edges_and_mark_the_image_frame(
+    training_source: synth_plot.Generator,
+) -> None:
+    """Clip boxes to each source image without changing the stored boxes."""
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import collate_targets
+    from synth_plot.views import Warp, warp_sample
+
+    base = training_source[0]
+    crop = warp_sample(base, Warp((1, 1), (30, 0), (192, 128)))
+    away = warp_sample(base, Warp((1, 1), (1000, 1000), (192, 128)))
+    plain = synth_plot.Generator(
+        "no-anatomy",
+        space=synth_plot.SplitSpace(sizes=((224, 160),)),
+        profile=synth_plot.Profile(targets=("binary",)),
+    )[0]
+    batch = collate_targets([crop, away, plain])
+    assert crop.anatomy is not None and crop.landmarks is not None
+    assert plain.anatomy is None and plain.landmarks is None
+    assert batch.clipped_boxes.shape == batch.boxes.shape
+    assert batch.clipped_boxes.dtype == torch.float32
+    assert batch.box_in_frame.shape == batch.box_present.shape
+    assert batch.box_in_frame.dtype == torch.bool
+    axes = crop.anatomy.axes
+    assert axes[0] < 192 < axes[2]
+    torch.testing.assert_close(batch.boxes[0, 0], torch.tensor(axes))
+    torch.testing.assert_close(
+        batch.clipped_boxes[0, 0], torch.tensor((axes[0], axes[1], 192.0, axes[3]))
+    )
+    for (h, w), boxes, clipped, present, inside in zip(
+        batch.image_sizes.tolist(),
+        batch.boxes,
+        batch.clipped_boxes,
+        batch.box_present,
+        batch.box_in_frame,
+        strict=True,
+    ):
+        limits = torch.tensor((w, h, w, h), dtype=torch.float32)
+        expected = torch.minimum(torch.clamp(boxes, min=0), limits)
+        area = (expected[:, 2] > expected[:, 0]) & (expected[:, 3] > expected[:, 1])
+        assert torch.equal(inside, present & area)
+        torch.testing.assert_close(clipped, torch.where(inside[:, None], expected, 0))
+    assert batch.box_in_frame[0, 0]
+    assert batch.box_present[1].any() and not batch.box_in_frame[1].any()
+    assert not batch.clipped_boxes[1].any()
+    assert not batch.box_present[2].any() and not batch.box_in_frame[2].any()
+    assert batch.keypoint_present[1].any() and not batch.keypoint_visible[1].any()
+    for (h, w), points, visible in zip(
+        batch.image_sizes.tolist(), batch.keypoints, batch.keypoint_visible, strict=True
+    ):
+        x, y = points[visible].T
+        assert ((x >= 0) & (x < w) & (y >= 0) & (y < h)).all()
+    empty = collate_targets([plain])
+    assert empty.boxes.shape == empty.clipped_boxes.shape == (1, 0, 4)
+    assert empty.box_present.shape == empty.box_in_frame.shape == (1, 0)
+
+
 def test_target_batches_use_pytorch_memory_pinning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -215,6 +272,9 @@ def test_target_batches_use_pytorch_memory_pinning(
         targets.dense["binary"],
         targets.supervision["binary"],
         targets.boxes,
+        targets.box_present,
+        targets.clipped_boxes,
+        targets.box_in_frame,
         targets.keypoints,
         targets.keypoint_present,
         targets.keypoint_visible,

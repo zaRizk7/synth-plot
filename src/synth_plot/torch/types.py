@@ -33,10 +33,26 @@ type _Supervision = Annotated[
     describe_field("Boolean eligibility tensor for each dense target."),
 ]
 type _Boxes = Annotated[
-    torch.Tensor, describe_field("Float32 image-edge boxes in (batch, slot, 4) order.")
+    torch.Tensor,
+    describe_field(
+        "Float32 (batch, slot, 4) image-edge boxes. Edges can lie outside the image."
+    ),
 ]
 type _BoxPresent = Annotated[
     torch.Tensor, describe_field("Boolean (batch, slot) mask of present box records.")
+]
+type _ClippedBoxes = Annotated[
+    torch.Tensor,
+    describe_field(
+        "Float32 (batch, slot, 4) boxes clipped to each original image. "
+        "Zero where the box has no area inside the image."
+    ),
+]
+type _BoxInFrame = Annotated[
+    torch.Tensor,
+    describe_field(
+        "Boolean (batch, slot) mask of present boxes with area inside the image."
+    ),
 ]
 type _BoxLabels = Annotated[
     list[list[str]], describe_field("Artist labels in occupied box slot order.")

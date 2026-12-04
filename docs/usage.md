@@ -207,16 +207,22 @@ inside each original image. Use `batch.image_sizes` for the unpadded
 | Vectors and affinity | `N × H × W × C` |
 | Per-series maps | `N × S × H × W` |
 | Landmark heatmaps | `N × S × 4 × H × W` |
-| Boxes and keypoints | `N × A × 4` boxes and `N × K × 2` keypoints, float32 |
+| Boxes and clipped boxes | `N × A × 4`, float32 |
+| Keypoints | `N × K × 2`, float32 |
 
 Map tensors use bool for Boolean maps, int64 for integer labels, and
 float32 for continuous fields. Invalid entries contain zero. Missing maps
 and series slots have no supervision. Distance must be finite. Offset
 and tangent require nearest-path support. Affinity requires an in-bounds
 neighbor and the same ordered offsets across the batch. Heatmap channels
-require a visible peak. For localization, use `box_present`,
+require a visible peak. A channel without a peak has no supervision, and
+the loss learns no negatives from it. For localization, use `box_present`,
 `keypoint_present`, and `keypoint_visible` with the corresponding
-labels. Use `collate` for an image-only batch with unpadded samples.
+labels. `boxes` keep their stored edges, which can lie outside the image.
+`clipped_boxes` limit each box to its original image. `box_in_frame` marks
+present boxes with area inside that image. Clipped boxes outside the frame
+contain zero. Keypoints outside the image are invisible. Use `collate` for
+an image-only batch with unpadded samples.
 
 `EpochSampler` pads the shuffled training order by repeating its prefix
 across ranks. Set `drop_last=True` on the sampler to drop the remainder.
