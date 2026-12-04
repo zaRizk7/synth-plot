@@ -204,7 +204,22 @@ def validate(
         ValueError: The subject, body, scope, or trailers fail validation.
     """
     lines = [line for line in message.strip().splitlines() if not line.startswith("#")]
-    subject = lines[0] if lines else ""
+    breaking = _validate_subject(lines[0] if lines else "", paths, rules)
+    if len(lines) < 3 or lines[1]:
+        raise ValueError("Use a blank line before commit trailers")
+    trailers = _validate_trailers(_trailer_lines(lines[2:], rules), rules)
+    if breaking:
+        required = required | {"BREAKING CHANGE"}
+    if missing := required - trailers:
+        raise ValueError(f"Missing trailer: {', '.join(sorted(missing))}")
+
+
+def _validate_subject(subject: str, paths: list[str], rules: dict[str, Any]) -> bool:
+    """Check the subject format and ownership scope.
+
+    Returns:
+        Whether the subject declares a breaking change.
+    """
     match = re.fullmatch(r"([a-z]+)\(([a-z][a-z0-9_-]*)\)(!)?: ([a-z0-9].*)", subject)
     if (
         not match
@@ -215,9 +230,15 @@ def validate(
         raise ValueError("Invalid commit subject")
     if match[2] not in _scopes(paths, rules):
         raise ValueError(f"Commit scope {match[2]!r} does not match the changed paths")
-    if len(lines) < 3 or lines[1]:
-        raise ValueError("Use a blank line before commit trailers")
-    rest = lines[2:]
+    return bool(match[3])
+
+
+def _trailer_lines(rest: list[str], rules: dict[str, Any]) -> list[str]:
+    """Validate the optional commit body.
+
+    Returns:
+        Commit trailer lines after the body.
+    """
     if rest[0].startswith("- "):
         if "" not in rest:
             raise ValueError("Use a blank line between commit body and trailers")
@@ -235,6 +256,15 @@ def validate(
             for line in body
         ):
             raise ValueError("Invalid commit body")
+    return rest
+
+
+def _validate_trailers(rest: list[str], rules: dict[str, Any]) -> set[str]:
+    """Check trailer syntax, duplicates, and contributor credit.
+
+    Returns:
+        The names of the trailers present in the message.
+    """
     trailers: set[str] = set()
     credited: set[tuple[str, str]] = set()
     orchestrator = False
@@ -272,10 +302,7 @@ def validate(
         trailers.add(name)
     if not orchestrator:
         raise ValueError("Credit an Orchestrator in Co-authored-by")
-    if match[3]:
-        required = required | {"BREAKING CHANGE"}
-    if missing := required - trailers:
-        raise ValueError(f"Missing trailer: {', '.join(sorted(missing))}")
+    return trailers
 
 
 def _diff_context(

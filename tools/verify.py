@@ -196,16 +196,8 @@ def audit(mode: str, temporary: Path) -> None:
     )
 
 
-def verify(mode: str) -> None:
-    """Run the prescribed tests and checks for one dependency environment.
-
-    Args:
-        mode: Dependency environment to verify.
-
-    Raises:
-        ImportError: An optional dependency required by the mode cannot load.
-        ValueError: The core environment contains an optional dependency.
-    """
+def _validate_environment(mode: str) -> None:
+    """Check that the requested verification dependencies are in use."""
     if mode == "core":
         present = [
             module
@@ -226,6 +218,19 @@ def verify(mode: str) -> None:
                     raise ImportError(
                         f"Verification mode {mode} requires {module}. Run uv sync --locked --extra {mode}"
                     ) from exc
+
+
+def verify(mode: str) -> None:
+    """Run the prescribed tests and checks for one dependency environment.
+
+    Args:
+        mode: Dependency environment to verify.
+
+    Raises:
+        ImportError: An optional dependency required by the mode cannot load.
+        ValueError: The core environment contains an optional dependency.
+    """
+    _validate_environment(mode)
     command("uv", "lock", "--check")
     with TemporaryDirectory(prefix="synth-plot-verify-") as directory:
         temporary = Path(directory)

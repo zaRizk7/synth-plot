@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -196,6 +197,75 @@ def declaration_symbols(code: bytes, path: str) -> set[str]:
     return names(ast.parse(code, filename=path).body)
 
 
+def _module_groups(
+    page: str, source: bytes, files: set[str]
+) -> Iterator[tuple[str, dict]]:
+    """Validate links and group declarations on one module reference page.
+
+    Yields:
+        The group name and its declarations in file order.
+    """
+    text = source.decode("utf-8")
+    for link in LINK.findall(BLOCK.sub("", text)):
+        path = link.partition("#")[0]
+        if path and ":" not in path and not path.startswith("//"):
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
+            if target not in files:
+                raise ValueError(f"Broken module reference in {page}: {link}")
+    for block in BLOCK.findall(text):
+        for name, value in tomllib.loads(block).items():
+            if (
+                GROUP_ID.fullmatch(name) is None
+                or not isinstance(value, dict)
+                or value.keys() - {"files", "prefixes", "symbols", "fallback"}
+                or not isinstance(value.get("fallback", False), bool)
+                or any(
+                    not isinstance(items, list)
+                    or not all(isinstance(item, str) and item for item in items)
+                    for key, items in value.items()
+                    if key != "fallback"
+                )
+            ):
+                raise ValueError(f"Invalid or duplicate group {name!r} in {page}")
+            yield name, value
+
+
+def _group_members(
+    page: str,
+    value: dict,
+    files: set[str],
+    contents: dict[str, bytes],
+    definitions: dict[str, set[str]],
+) -> set[str]:
+    """Expand the file and symbol pointers in a validated declaration.
+
+    Returns:
+        Paths included in this review group.
+    """
+    members = {page, *value.get("files", [])}
+    for prefix in value.get("prefixes", []):
+        found = {
+            path for path in files if path.startswith(prefix) and source_file(path)
+        }
+        if not prefix.endswith("/") or not found:
+            raise ValueError(f"Unknown Python directory prefix {prefix!r} in {page}")
+        members.update(found)
+    for pointer in value.get("symbols", []):
+        path, _, symbol = pointer.partition(":")
+        if not source_file(path) or path not in files:
+            raise ValueError(f"Unknown Python file in {pointer!r} in {page}")
+        if path not in definitions:
+            definitions[path] = declaration_symbols(contents[path], path)
+        if symbol not in definitions[path]:
+            raise ValueError(f"Unknown symbol {pointer!r} in {page}")
+        members.add(path)
+    if INDEX in members:
+        raise ValueError(f"{page} points to the generated index")
+    if missing := members - files:
+        raise ValueError(f"Unknown pointer in {page}: {', '.join(sorted(missing))}")
+    return members
+
+
 def generate(files: set[str], contents: dict[str, bytes]) -> dict[str, Group]:
     """Expand module references into groups and check coverage and pointers.
 
@@ -214,70 +284,19 @@ def generate(files: set[str], contents: dict[str, bytes]) -> dict[str, Group]:
     covered: set[str] = set()
     fallback: str | None = None
     for page in sorted(path for path in files if reference_file(path)):
-        text = contents[page].decode("utf-8")
-        for link in LINK.findall(BLOCK.sub("", text)):
-            path = link.partition("#")[0]
-            if path and ":" not in path and not path.startswith("//"):
-                target = posixpath.normpath(
-                    posixpath.join(posixpath.dirname(page), path)
-                )
-                if target not in files:
-                    raise ValueError(f"Broken module reference in {page}: {link}")
-        for block in BLOCK.findall(text):
-            for name, value in tomllib.loads(block).items():
-                if (
-                    GROUP_ID.fullmatch(name) is None
-                    or name in groups
-                    or not isinstance(value, dict)
-                    or value.keys() - {"files", "prefixes", "symbols", "fallback"}
-                    or not isinstance(value.get("fallback", False), bool)
-                    or any(
-                        not isinstance(items, list)
-                        or not all(isinstance(item, str) and item for item in items)
-                        for key, items in value.items()
-                        if key != "fallback"
-                    )
-                ):
-                    raise ValueError(f"Invalid or duplicate group {name!r} in {page}")
-                if value.get("fallback", False):
-                    if fallback is not None:
-                        raise ValueError(
-                            f"Multiple fallback groups: {fallback}, {name}"
-                        )
-                    fallback = name
-                members = {page, *value.get("files", [])}
-                for prefix in value.get("prefixes", []):
-                    found = {
-                        path
-                        for path in files
-                        if path.startswith(prefix) and source_file(path)
-                    }
-                    if not prefix.endswith("/") or not found:
-                        raise ValueError(
-                            f"Unknown Python directory prefix {prefix!r} in {page}"
-                        )
-                    members.update(found)
-                for pointer in value.get("symbols", []):
-                    path, _, symbol = pointer.partition(":")
-                    if not source_file(path) or path not in files:
-                        raise ValueError(
-                            f"Unknown Python file in {pointer!r} in {page}"
-                        )
-                    if path not in definitions:
-                        definitions[path] = declaration_symbols(contents[path], path)
-                    if symbol not in definitions[path]:
-                        raise ValueError(f"Unknown symbol {pointer!r} in {page}")
-                    members.add(path)
-                if INDEX in members:
-                    raise ValueError(f"{page} points to the generated index")
-                if missing := members - files:
-                    raise ValueError(
-                        f"Unknown pointer in {page}: {', '.join(sorted(missing))}"
-                    )
-                covered.update(members)
-                groups[name] = Group(
-                    tuple(sorted(members)), tuple(sorted(set(value.get("symbols", []))))
-                )
+        for name, value in _module_groups(page, contents[page], files):
+            if name in groups:
+                raise ValueError(f"Invalid or duplicate group {name!r} in {page}")
+            if value.get("fallback", False):
+                if fallback is not None:
+                    raise ValueError(f"Multiple fallback groups: {fallback}, {name}")
+                fallback = name
+            members = _group_members(page, value, files, contents, definitions)
+            covered.update(members)
+            groups[name] = Group(
+                tuple(sorted(members)), tuple(sorted(set(value.get("symbols", []))))
+            )
+
     if missing_code := {path for path in files if source_file(path)} - covered:
         raise ValueError(f"Unmapped Python file: {', '.join(sorted(missing_code))}")
     if fallback is not None:
