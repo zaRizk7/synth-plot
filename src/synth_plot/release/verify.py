@@ -170,17 +170,11 @@ def validate_lock_version(path: Path, package_version: str) -> None:
         )
 
 
-def verify_release(root: Path) -> ReleaseKey:
-    """Verify file checksums, configuration identity and manifest identity.
-
-    Args:
-        root: Root directory of the source tree, archive, or release.
+def _verify_checksums(root: Path) -> dict[str, str]:
+    """Validate the checksummed file inventory in the release directory.
 
     Returns:
-        The verified key for the release.
-
-    Raises:
-        ValueError: A release member is missing, unsafe, corrupt, or mismatched.
+        The verified checksums by relative path.
     """
     checksums = _checksums((root / "SHA256SUMS").read_text(encoding="utf-8"))
     required = {
@@ -201,6 +195,62 @@ def verify_release(root: Path) -> ReleaseKey:
             or file_sha256(path) != expected
         ):
             raise ValueError(f"Checksum mismatch for {name}")
+    return checksums
+
+
+def _verify_evaluation_shard(
+    root: Path,
+    subset: str,
+    rows: list[ManifestSample],
+    checksums: dict[str, str],
+) -> None:
+    """Check one evaluation archive against the corresponding manifest rows."""
+    count = len(rows)
+    if f"{subset}/manifest.json" not in checksums:
+        raise ValueError(f"Missing evaluation shard manifest for {subset}")
+    archive = ShardArchive(root / subset)
+    if (
+        len(archive) != count
+        or archive.manifest.subset != subset
+        or archive.manifest.format != "shard"
+    ):
+        raise ValueError(f"Evaluation shard count or format does not match {subset}")
+    size = archive.manifest.shard_size
+    for number in range((count + size - 1) // size):
+        for extension in ("json", "tar"):
+            if f"{subset}/{number:06}.{extension}" not in checksums:
+                raise ValueError(f"Missing evaluation shard file for {subset}")
+    for index, (row, fingerprints) in enumerate(
+        zip(
+            sorted(rows, key=lambda row: row.index),
+            archive.materialized_fingerprints(),
+            strict=True,
+        )
+    ):
+        if (row.index, row.split) != (index, archive.split) or (
+            row.sample_id,
+            row.spec_digest,
+            row.image_digest,
+            row.annotation_digest,
+        ) != fingerprints:
+            raise ValueError(
+                f"Evaluation shard identity does not match {subset}[{index}]"
+            )
+
+
+def verify_release(root: Path) -> ReleaseKey:
+    """Verify file checksums, configuration identity and manifest identity.
+
+    Args:
+        root: Root directory of the source tree, archive, or release.
+
+    Returns:
+        The verified key for the release.
+
+    Raises:
+        ValueError: A release member is missing, unsafe, corrupt, or mismatched.
+    """
+    checksums = _verify_checksums(root)
     key = decode_json((root / "rebuild-key.json").read_bytes(), type=ReleaseKey)
     validate_lock_version(root / "uv.lock", key.package_version)
     manifest = verify_manifest(root / "manifest.json")
@@ -221,37 +271,5 @@ def verify_release(root: Path) -> ReleaseKey:
         if row.split != "train":
             evaluation[row.subset].append(row)
     for subset, rows in evaluation.items():
-        count = len(rows)
-        if f"{subset}/manifest.json" not in checksums:
-            raise ValueError(f"Missing evaluation shard manifest for {subset}")
-        archive = ShardArchive(root / subset)
-        if (
-            len(archive) != count
-            or archive.manifest.subset != subset
-            or archive.manifest.format != "shard"
-        ):
-            raise ValueError(
-                f"Evaluation shard count or format does not match {subset}"
-            )
-        size = archive.manifest.shard_size
-        for number in range((count + size - 1) // size):
-            for extension in ("json", "tar"):
-                if f"{subset}/{number:06}.{extension}" not in checksums:
-                    raise ValueError(f"Missing evaluation shard file for {subset}")
-        for index, (row, fingerprints) in enumerate(
-            zip(
-                sorted(rows, key=lambda row: row.index),
-                archive.materialized_fingerprints(),
-                strict=True,
-            )
-        ):
-            if (row.index, row.split) != (index, archive.split) or (
-                row.sample_id,
-                row.spec_digest,
-                row.image_digest,
-                row.annotation_digest,
-            ) != fingerprints:
-                raise ValueError(
-                    f"Evaluation shard identity does not match {subset}[{index}]"
-                )
+        _verify_evaluation_shard(root, subset, rows, checksums)
     return key
