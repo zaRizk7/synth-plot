@@ -14,6 +14,49 @@ type Array = NDArray[Any]
 type Points = NDArray[np.float64]
 type JSON = None | bool | int | float | str | list[JSON] | dict[str, JSON]
 type Tier = Literal["observable", "derived", "ambiguous", "privileged"]
+type Box = Annotated[
+    tuple[float, float, float, float],
+    describe_field("Continuous image edges in left, top, right, bottom order."),
+]
+type ImagePoint = Annotated[
+    tuple[float, float],
+    describe_field("Continuous x and y coordinates from the top-left image edge."),
+]
+type LandmarkKind = Annotated[
+    Literal["start", "end", "minimum", "maximum"],
+    describe_field("Endpoint or response extremum identified by the record."),
+]
+type _ArtistText = Annotated[str, describe_field("Label drawn by the renderer.")]
+type _TickValue = Annotated[float, describe_field("Tick position in axis data units.")]
+type _ArtistKind = Annotated[str, describe_field("Class of the foreground artist.")]
+type _ArtistPaths = Annotated[
+    tuple[tuple[ImagePoint, ...], ...],
+    describe_field("Artist paths in top-left image-edge coordinates."),
+]
+type _AxisLimits = Annotated[
+    tuple[float, float], describe_field("Displayed axis limits in data units.")
+]
+type _ArtistTextMap[T] = Annotated[
+    dict[str, T], describe_field("Present text artists keyed by their role.")
+]
+type _TickLabels[T] = Annotated[
+    tuple[T, ...], describe_field("Drawn tick labels in axis order.")
+]
+type _LegendEntries[T] = Annotated[
+    tuple[T, ...], describe_field("Drawn legend entries in display order.")
+]
+type _LegendBox[T] = Annotated[
+    T | None, describe_field("Drawn legend geometry. None if the legend is absent.")
+]
+type _DistractorArtists[T] = Annotated[
+    tuple[T, ...], describe_field("Foreground artists captured by the renderer.")
+]
+type _LandmarkIndex = Annotated[
+    int, describe_field("Zero-based index in the series path.")
+]
+type _LandmarkVisible = Annotated[
+    bool, describe_field("Whether the landmark path point is visible.")
+]
 type SampleIndex = Annotated[
     int,
     describe_field("Zero-based sample index within its split or reservation."),

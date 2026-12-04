@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import numpy as np
-from msgspec import Struct, field
+from msgspec import Struct, convert, field
 from numpy.typing import NDArray
 
 from ..config.defaults import generation_default
 from . import types as field_types
 from .coordinates import Coordinates
+from .localization import Anatomy, Landmark
 from .types import Points, SeriesId
 
 INSTANCE_ARRAYS = (
@@ -103,6 +104,26 @@ class Sample(Struct):
     target_paths: field_types._TargetPaths[Instance] = None
     target_coverage: field_types._TargetCoverage = None
     target_profile: field_types._TargetProfile[Profile] = None
+
+    @property
+    def anatomy(self) -> Anatomy | None:
+        """Read the drawn anatomy, if requested.
+
+        Returns:
+            Typed anatomy in the current image frame, or None if unavailable.
+        """
+        raw = self.metadata.get("anatomy")
+        return None if raw is None else convert(raw, Anatomy)
+
+    @property
+    def landmarks(self) -> tuple[Landmark, ...] | None:
+        """Read the landmark records, including invisible points.
+
+        Returns:
+            Typed records in the current image frame, or None if unavailable.
+        """
+        raw = self.metadata.get("landmarks")
+        return None if raw is None else convert(raw, tuple[Landmark, ...])
 
     @property
     def paths_for_targets(self) -> list[Instance]:

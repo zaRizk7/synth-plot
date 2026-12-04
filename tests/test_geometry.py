@@ -8,6 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from msgspec import convert, to_builtins
 from msgspec.json import decode as decode_json
+from msgspec.json import encode as encode_json
 from msgspec.msgpack import decode as decode_msgpack
 from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
@@ -486,6 +487,25 @@ def test_reference_render_and_targets() -> None:
         assert actual["renderer"] == expected["renderer"]
         assert actual["image"] == expected["image"]
         assert actual["maps"] == expected["maps"]
+
+
+def test_typed_localization_reads_the_stored_records() -> None:
+    """Read anatomy and landmarks as typed records and report absent targets."""
+    source = Generator(
+        "typed-localization",
+        space=SplitSpace(sizes=((192, 128),)),
+        profile=Profile(targets=("anatomy", "landmark")),
+    )
+    sample = source[0]
+    raw = sample.metadata["anatomy"]
+    assert isinstance(raw, dict)
+    anatomy, landmarks = sample.anatomy, sample.landmarks
+    assert anatomy is not None and landmarks is not None
+    typed = decode_json(encode_json(anatomy))
+    assert {key: typed[key] for key in raw} == raw
+    assert decode_json(encode_json(landmarks)) == sample.metadata["landmarks"]
+    plain = replace(source, profile=Profile(targets=("binary",)))[0]
+    assert plain.anatomy is None and plain.landmarks is None
 
 
 def test_soft_mask_and_landmark_heatmap_are_selectable() -> None:

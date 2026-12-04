@@ -177,6 +177,12 @@ Use `Profile(targets=("binary", "distance"))` to request specific maps.
 foreground occlusion. Dense fields such as `distance` and `offset` use the
 nearest eligible path segment within `field_radius` pixels.
 
+Read `sample.anatomy` and `sample.landmarks` for typed localization.
+Each returns `None` when the target is absent. Anatomy has boxes in
+`(left, top, right, bottom)` order. Keypoints have `(x, y)` coordinates.
+Both use continuous pixel edges from the top left. Boxes can extend
+beyond the canvas. A landmark record can be present while invisible.
+
 ## Replay and evaluate
 
 - Resolve a spec with `Generator.spec(index)`. Replay it with `make_sample(spec)`.
