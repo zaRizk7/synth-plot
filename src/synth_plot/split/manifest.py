@@ -34,7 +34,7 @@ from ..utils.serialization import deterministic_msgpack, pretty_json
 from ..utils.workers import ordered_spawn
 from . import types as field_types
 from .audit import shortcuts
-from .quotas import definition, planned_sources, subset_selection
+from .quotas import Subset, definition, planned_sources, subset_selection
 from .reference import group_keys
 
 if TYPE_CHECKING:
@@ -230,6 +230,30 @@ def _manifest_identity(manifest: Manifest) -> tuple[str, str]:
     return manifest.root_seed, manifest.release_config_hash
 
 
+def _verify_generated_rows(
+    result: Manifest,
+    config: Config,
+    config_hash: ConfigHash | None,
+    selected: dict[str, Subset],
+) -> None:
+    """Regenerate each row from the effective settings and compare its identity."""
+    if config.seed != result.root_seed:
+        raise ValueError("Manifest root seed does not match the verification config")
+    if config.fingerprint() != config_hash:
+        raise ValueError(
+            "Manifest configuration does not match the verification config"
+        )
+    sources = {
+        item.name: config.generator(split=item.split, subset=item.name)
+        for item in selected.values()
+    }
+    for sample in result.samples:
+        if _record_sample((sources[sample.subset], sample.index)) != sample:
+            raise ValueError(
+                f"Manifest sample does not match {sample.subset}[{sample.index}]"
+            )
+
+
 def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
     """Validate a manifest's typed payload, hash tree, and sample keys.
 
@@ -272,23 +296,7 @@ def verify_manifest(path: Path, *, config: Config | None = None) -> Manifest:
         keys.add(key)
         ids.add(sample.sample_id)
     if config is not None:
-        if config.seed != result.root_seed:
-            raise ValueError(
-                "Manifest root seed does not match the verification config"
-            )
-        if config.fingerprint() != identity[1]:
-            raise ValueError(
-                "Manifest configuration does not match the verification config"
-            )
-        sources = {
-            item.name: config.generator(split=item.split, subset=item.name)
-            for item in selected.values()
-        }
-        for sample in result.samples:
-            if _record_sample((sources[sample.subset], sample.index)) != sample:
-                raise ValueError(
-                    f"Manifest sample does not match {sample.subset}[{sample.index}]"
-                )
+        _verify_generated_rows(result, config, identity[1], selected)
     return result
 
 
