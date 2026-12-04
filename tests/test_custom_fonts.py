@@ -18,9 +18,15 @@ from synth_plot.storage.shards.writer import write_shards
 BUILTIN_FONTS = Path(mpl.get_data_path()) / "fonts" / "ttf"
 
 
-def test_custom_font_replays_after_relocation(
+@pytest.fixture
+def workspace_font(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> tuple[Path, Path]:
+    """Register a font using a path relative to its overlay.
+
+    Returns:
+        Paths to the overlay and its font.
+    """
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     settings = workspace / "settings.toml"
@@ -34,14 +40,16 @@ def test_custom_font_replays_after_relocation(
     original = workspace / "original.ttf"
     original.write_bytes((BUILTIN_FONTS / "DejaVuSerif.ttf").read_bytes())
     monkeypatch.chdir(tmp_path)
-    source = load_config(settings).generator(seed="custom-font")
-    spec = source.spec(0)
-    assert spec.schema_version == "0.10"
-    assert spec.font_asset is not None
-    assert spec.font_asset.sha256 == sha256(original.read_bytes()).hexdigest()
-    assert b"original.ttf" not in spec.encode()
+    return settings, original
 
-    output = workspace / "export.json"
+
+def test_custom_font_config_exports_and_samples(
+    tmp_path: Path,
+    workspace_font: tuple[Path, Path],
+) -> None:
+    settings, _ = workspace_font
+    spec = load_config(settings).generator(seed="custom-font").spec(0)
+    output = settings.with_name("export.json")
     assert main(["config", "export", str(output), "--config", str(settings)]) == 0
     assert main(["config", "export", str(output), "--config", str(settings)]) == 2
     assert load_config(output) == load_config(settings)
@@ -56,10 +64,23 @@ def test_custom_font_replays_after_relocation(
         == spec.font_asset
     )
 
+
+def test_custom_font_replays_after_relocation(
+    tmp_path: Path,
+    workspace_font: tuple[Path, Path],
+) -> None:
+    settings, original = workspace_font
+    source = load_config(settings).generator(seed="custom-font")
+    spec = source.spec(0)
+    assert spec.schema_version == "0.10"
+    assert spec.font_asset is not None
+    assert spec.font_asset.sha256 == sha256(original.read_bytes()).hexdigest()
+    assert b"original.ttf" not in spec.encode()
+
     expected = source[0]
     archive = tmp_path / "spec-archive"
     write_shards(source, archive, 2, workers=2, shard_size=1, spec_only=True)
-    moved = workspace / "moved.ttf"
+    moved = original.with_name("moved.ttf")
     original.rename(moved)
     registry = {"workspace-serif": moved}
     replayed = make_sample(spec, profile=source.profile, font_assets=registry)
@@ -74,7 +95,7 @@ def test_custom_font_replays_after_relocation(
         encoding="utf-8",
     )
     assert main(["audit", str(archive), "--config", str(settings)]) == 0
-    split_config = workspace / "split.toml"
+    split_config = settings.with_name("split.toml")
     split_config.write_text(
         '[splits.train.drawing.font_files]\nworkspace-serif = "moved.ttf"\n',
         encoding="utf-8",
