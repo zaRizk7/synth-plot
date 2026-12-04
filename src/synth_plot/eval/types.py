@@ -12,8 +12,8 @@ type _Pairs = Annotated[
     describe_field("Ordered paired measurement records."),
 ]
 type _Relative = Annotated[
-    list[float],
-    describe_field("Scores relative to each sample's clean score."),
+    dict[str, float],
+    describe_field("Eligible scores relative to each clean sample, keyed by ID."),
 ]
 type _Deltas = Annotated[
     list[float],

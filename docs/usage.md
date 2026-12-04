@@ -224,7 +224,8 @@ The evaluation ranks can have different batch counts.
   Run `synth-plot schema` to see the current wire format.
 - Run `synth-plot evaluate --count 2 --out metrics.json` for a small
   robustness check. Install the `metrics` extra for structural similarity
-  and exact assignment.
+  and exact assignment. Order and interaction estimates use sample IDs
+  that are eligible in every condition used by that estimate.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to
   freeze the selection and `manifest verify --regenerate` to compare it
   with regenerated samples. Pass the original configuration. Use the package

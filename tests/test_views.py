@@ -431,3 +431,50 @@ def test_sparse_metrics_reject_different_pixel_grids(target: str) -> None:
     cropped = warp_sample(base, Warp((1, 1), (0, 0), (1, 128)))
     with pytest.raises(ValueError, match="same shape"):
         evaluate_sample(base, cropped)
+
+
+def test_robustness_compares_same_eligible_samples() -> None:
+    """Remove evidence-floor rows from both sides of an order comparison."""
+    from synth_plot import Profile
+    from synth_plot.eval import robustness_report
+    from synth_plot.sample.records import Sample
+
+    source = Generator(
+        "matched-evidence",
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+        profile=Profile(targets=()),
+    )
+
+    def score(sample: Sample) -> float:
+        index = sample.metadata["index"]
+        assert isinstance(index, int)
+        return (0.2, 0.5, 0.8)[index] if "view" in sample.metadata else 1.0
+
+    def evidence(base: Sample, derived: Sample) -> float:
+        steps = derived.metadata["view"]
+        if steps == [
+            {"kind": "jpeg", "severity": 3},
+            {"kind": "occlusion", "severity": 3},
+        ]:
+            return float(base.metadata["index"] != 2)
+        if steps == [
+            {"kind": "occlusion", "severity": 3},
+            {"kind": "jpeg", "severity": 3},
+        ]:
+            return float(base.metadata["index"] != 0)
+        return 1.0
+
+    report = robustness_report(
+        source,
+        count=3,
+        score=score,
+        measure_similarity=evidence,
+        interactions=True,
+        severity_curves=False,
+    )
+    comparisons = report["pairwise"]
+    assert isinstance(comparisons, dict)
+    pair = comparisons["jpeg+occlusion"]
+    assert isinstance(pair, dict)
+    assert pair["order_difference"] == pytest.approx(0)
+    assert pair["order_pair_count"] == 1

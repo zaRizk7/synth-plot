@@ -1,6 +1,6 @@
 # Evaluation metrics
 
-Start with `evaluate_sample` for mask and geometry scores or `robustness_report` for paired corrupted views. Follow matching to the shared assignment solver. Exercise sparse profiles, masks on different pixel grids, and cases with insufficient evidence.
+Start with `evaluate_sample` for mask and geometry scores or `robustness_report` for paired corrupted views. Follow matching to the shared assignment solver. Exercise sparse profiles, masks on different pixel grids, and cases with insufficient evidence. Use common eligible sample IDs for cross-condition estimates.
 
 | Module | Responsibility |
 | --- | --- |

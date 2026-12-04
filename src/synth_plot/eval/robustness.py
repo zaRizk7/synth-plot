@@ -58,7 +58,7 @@ class _ConditionStats(Struct):
     """Paired scores and diagnostics accumulated for one condition."""
 
     pairs: _Pairs = field(default_factory=list)
-    relative: _Relative = field(default_factory=list)
+    relative: _Relative = field(default_factory=dict)
     deltas: _Deltas = field(default_factory=list)
     consistency: _Consistency = field(default_factory=list)
     flips: _Flips = 0
@@ -71,7 +71,7 @@ class _ConditionStats(Struct):
             other: Another instance for the comparison or accumulation.
         """
         self.pairs.extend(other.pairs)
-        self.relative.extend(other.relative)
+        self.relative.update(other.relative)
         self.deltas.extend(other.deltas)
         self.consistency.extend(other.consistency)
         self.flips += other.flips
@@ -151,6 +151,9 @@ def _measure_sample(
     profile = source.profile
     base = source.sample(index, retain_paths=True)
     results = {name: _ConditionStats() for name in conditions}
+    identifier = base.metadata.get("sample_id")
+    if not isinstance(identifier, str):
+        raise ValueError("Robustness measurements require a sample ID")
     initial = score(base)
     visible = sum(np.count_nonzero(item.visible) for item in base.paths_for_targets)
     for name, steps in conditions.items():
@@ -166,7 +169,7 @@ def _measure_sample(
         stats = results[name]
         stats.pairs.append(
             {
-                "sample_id": base.metadata["sample_id"],
+                "sample_id": identifier,
                 "view_id": derived.metadata["sample_id"],
                 "image_digest": derived.metadata["image_digest"],
                 "ssim": ssim,
@@ -180,9 +183,9 @@ def _measure_sample(
             continue
         stats.deltas.append(final - initial)
         if initial > 0:
-            stats.relative.append(final / initial)
+            stats.relative[identifier] = final / initial
         elif final == 0:
-            stats.relative.append(1.0)
+            stats.relative[identifier] = 1.0
         stats.flips += int((initial >= 0.5) != (final >= 0.5))
         value = derived.metadata.get("warp")
         if (
@@ -221,7 +224,7 @@ def _summarize_conditions(
     summaries: dict[str, JSON] = {}
     means: dict[str, float] = {}
     for name, stats in results.items():
-        values = stats.relative
+        values = list(stats.relative.values())
         relative = float(np.mean(values)) if values else None
         if relative is not None:
             means[name] = relative
@@ -253,17 +256,38 @@ def _summarize_conditions(
     return summaries, means
 
 
+def _matched_means(
+    results: dict[str, _ConditionStats], names: tuple[str, ...]
+) -> tuple[list[float], int]:
+    """Calculate condition means on the same eligible sample IDs.
+
+    Returns:
+        Condition means and the number of IDs that entered every mean.
+    """
+    scores = [results[name].relative for name in names]
+    ids = [
+        identifier
+        for identifier in scores[0]
+        if all(identifier in row for row in scores[1:])
+    ]
+    if not ids:
+        return [], 0
+    return [
+        float(np.mean([row[identifier] for identifier in ids])) for row in scores
+    ], len(ids)
+
+
 def _scenario_stress(
     catalog_settings: Catalog,
     scenario_subsets: _ScenarioGroups,
-    means: dict[str, float],
+    results: dict[str, _ConditionStats],
 ) -> dict[str, JSON]:
     """Summarize stress by named capture scenario.
 
     Args:
         catalog_settings: Image and visibility criteria from the evaluation protocol.
         scenario_subsets: Named capture scenarios and their ordered conditions.
-        means: Mean score by condition.
+        results: Eligible per-sample scores for each condition.
 
     Returns:
         Aggregated results keyed by capture scenario.
@@ -273,9 +297,16 @@ def _scenario_stress(
         nodes = catalog_settings.scenarios[scenario]
         n = len(nodes)
         baseline = 1.0
-        if not all(key in means for key in groups.values()):
-            stress[scenario] = {"shapley": None, "relative_stress": None}
+        names = tuple(groups.values())
+        values, count = _matched_means(results, names)
+        if not count:
+            stress[scenario] = {
+                "shapley": None,
+                "relative_stress": None,
+                "pair_count": 0,
+            }
             continue
+        means = dict(zip(names, values, strict=True))
         attribution: dict[str, JSON] = {}
         for index, family in enumerate(nodes):
             result = 0.0
@@ -292,6 +323,7 @@ def _scenario_stress(
                 result += weight * (means[groups[enlarged]] - starting)
             attribution[family] = result
         stress[scenario] = {
+            "pair_count": count,
             "shapley": attribution,
             "relative_stress": [
                 float(
@@ -310,13 +342,13 @@ def _scenario_stress(
 
 
 def _pairwise_interactions(
-    family_names: list[Kind], means: dict[str, float]
+    family_names: list[Kind], results: dict[str, _ConditionStats]
 ) -> dict[str, JSON]:
     """Report combined effects relative to the individual effects.
 
     Args:
         family_names: Corruption families included in the report.
-        means: Mean score by condition.
+        results: Eligible per-sample scores for each condition.
 
     Returns:
         Interaction estimates for eligible family pairs.
@@ -324,36 +356,39 @@ def _pairwise_interactions(
     pairwise: dict[str, JSON] = {}
     for left, right in combinations(family_names, 2):
         required = (f"{left}+{right}", f"{right}+{left}", f"{left}/3", f"{right}/3")
-        if not all(name in means for name in required):
+        order, order_count = _matched_means(results, required[:2])
+        combined, combined_count = _matched_means(results, (required[0], *required[2:]))
+        if not order_count and not combined_count:
             continue
-        first, second, left_mean, right_mean = (means[name] for name in required)
-        independent = left_mean * right_mean
+        independent = combined[1] * combined[2] if combined else None
         pairwise[f"{left}+{right}"] = {
             "independent": independent,
-            "interaction": first - independent,
-            "order_difference": first - second,
+            "interaction": None if independent is None else combined[0] - independent,
+            "order_difference": order[0] - order[1] if order else None,
+            "order_pair_count": order_count,
+            "interaction_pair_count": combined_count,
         }
     return pairwise
 
 
 def _severity_areas(
-    family_names: list[Kind], means: dict[str, float]
+    family_names: list[Kind], results: dict[str, _ConditionStats]
 ) -> dict[str, float]:
     """Summarize severity curves by their area.
 
     Args:
         family_names: Corruption families included in the report.
-        means: Mean score by condition.
+        results: Eligible per-sample scores for each condition.
 
     Returns:
         Areas keyed by corruption family.
     """
     areas: dict[str, float] = {}
     for family_name in family_names:
-        names = [f"{family_name}/{level}" for level in range(1, 6)]
-        if all(name in means for name in names):
-            values = [1.0, *(means[name] for name in names)]
-            areas[family_name] = float(np.trapezoid(values, dx=0.2))
+        names = tuple(f"{family_name}/{level}" for level in range(1, 6))
+        values, count = _matched_means(results, names)
+        if count:
+            areas[family_name] = float(np.trapezoid([1.0, *values], dx=0.2))
     return areas
 
 
@@ -411,9 +446,9 @@ def robustness_report(
     summaries, means = _summarize_conditions(
         results, conditions, settings.report, seed=source.seed
     )
-    areas = _severity_areas(families, means) if severity_curves else {}
-    pairwise = _pairwise_interactions(families, means) if interactions else {}
-    stress = _scenario_stress(settings, groups, means)
+    areas = _severity_areas(families, results) if severity_curves else {}
+    pairwise = _pairwise_interactions(families, results) if interactions else {}
+    stress = _scenario_stress(settings, groups, results)
     return {
         "count": count,
         "split": source.split,
