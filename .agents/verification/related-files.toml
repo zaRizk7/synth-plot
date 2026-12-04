@@ -88,6 +88,7 @@ files = [
     "src/synth_plot/eval/robustness.py",
     "src/synth_plot/eval/types.py",
     "src/synth_plot/fields/masks.py",
+    "src/synth_plot/sample/localization.py",
     "tests/test_views.py",
 ]
 

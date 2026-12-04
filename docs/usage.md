@@ -230,6 +230,8 @@ The evaluation ranks can have different batch counts.
 - Read `view.metadata["warp"]` as the affine mapping from the chart named by
   `base_sample_id` to the view. A composed view records the combined
   geometry. Pass a `profile` to change how a warp rebuilds its existing maps.
+- Pass `series_matches=[(true_id, predicted_id)]` to `evaluate_sample`
+  for localization comparisons without amodal masks. Use one-based series IDs.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to
   freeze the selection and `manifest verify --regenerate` to compare it
   with regenerated samples. Pass the original configuration. Use the package

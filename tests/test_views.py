@@ -527,3 +527,27 @@ def test_view_warp_maps_base_to_final_and_profile_keeps_targets() -> None:
     _, bright = view_pair(view, (Step("brightness", 3),))
     assert bright.metadata["base_sample_id"] == view.metadata["sample_id"]
     assert "warp" not in bright.metadata
+
+
+def test_landmark_metrics_accept_explicit_series_ids_without_masks() -> None:
+    """Compare requested localization targets without any segmentation masks."""
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.eval import evaluate_sample
+
+    base = Generator(
+        "sparse-localization",
+        space=SplitSpace(sizes=((192, 128),), instances=(1, 1)),
+        profile=Profile(targets=("points", "landmark")),
+    )[0]
+    assert base.anatomy is None
+    assert base.landmarks is not None and any(point.visible for point in base.landmarks)
+    assert evaluate_sample(base, base)["landmark_error_px"] == 0
+    other = replace(base, metadata={**base.metadata, "sample_id": "another"})
+    assert evaluate_sample(base, other)["landmark_error_px"] is None
+    metrics = evaluate_sample(base, other, series_matches=((1, 1),))
+    assert metrics["landmark_error_px"] == metrics["curve_error_px"] == 0
+    assert metrics["mask_iou"] is None
+    with pytest.raises(ValueError, match="one-to-one"):
+        evaluate_sample(base, other, series_matches=((1, 1), (1, 1)))

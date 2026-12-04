@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 from PIL import Image
 
@@ -117,8 +119,90 @@ def _curve_distance(first: Points, second: Points) -> float:
     return (nearest(first, second) + nearest(second, first)) / 2
 
 
+def _localization_pairs(
+    truth: Sample,
+    prediction: Sample,
+    masks: list[Match],
+    explicit: Sequence[tuple[int, int]] | None,
+) -> Sequence[tuple[int, int]]:
+    """Resolve one-based series pairs for localization metrics.
+
+    Returns:
+        Ordered pairs of true and predicted series IDs.
+
+    Raises:
+        ValueError: An explicit pair is unknown or the pairing is not one-to-one.
+    """
+    left = {item.id for item in truth.instances}
+    left.update(point.instance for point in truth.landmarks or ())
+    right = {item.id for item in prediction.instances}
+    right.update(point.instance for point in prediction.landmarks or ())
+    if explicit is not None:
+        first = {i for i, _ in explicit}
+        second = {j for _, j in explicit}
+        if len(first) != len(explicit) or len(second) != len(explicit):
+            raise ValueError("Series matching must be one-to-one")
+        if first - left or second - right:
+            raise ValueError("Series matching refers to an unavailable localization ID")
+        return explicit
+    if "amodal" in truth.maps and "amodal" in prediction.maps:
+        return [(i + 1, j + 1) for i, j, _ in masks]
+    identifier = truth.metadata.get("sample_id")
+    if truth is prediction or (
+        isinstance(identifier, str)
+        and identifier == prediction.metadata.get("sample_id")
+    ):
+        return [(identifier, identifier) for identifier in sorted(left & right)]
+    return ()
+
+
+def _localization_errors(
+    truth: Sample, prediction: Sample, pairs: Sequence[tuple[int, int]]
+) -> tuple[float | None, float | None]:
+    """Calculate curve and visible landmark errors for matched series.
+
+    Returns:
+        Mean curve and landmark error in pixels, or None when unavailable.
+    """
+    paths = {
+        item.id: item.path_image for item in truth.instances if len(item.path_image)
+    }
+    other_paths = {
+        item.id: item.path_image
+        for item in prediction.instances
+        if len(item.path_image)
+    }
+    curves = [
+        _curve_distance(paths[i], other_paths[j])
+        for i, j in pairs
+        if i in paths and j in other_paths
+    ]
+    other_points = {
+        (point.instance, point.kind): point.image
+        for point in prediction.landmarks or ()
+        if point.visible
+    }
+    targets = dict(pairs)
+    landmarks = [
+        float(np.linalg.norm(np.subtract(point.image, other)))
+        for point in truth.landmarks or ()
+        if point.visible
+        and point.instance in targets
+        and (other := other_points.get((targets[point.instance], point.kind)))
+        is not None
+    ]
+    return (
+        float(np.mean(curves)) if curves else None,
+        float(np.mean(landmarks)) if landmarks else None,
+    )
+
+
 def evaluate_sample(
-    truth: Sample, prediction: Sample, *, optimal: bool = False
+    truth: Sample,
+    prediction: Sample,
+    *,
+    optimal: bool = False,
+    series_matches: Sequence[tuple[int, int]] | None = None,
 ) -> dict[str, JSON]:
     """Compare matching masks, centerlines, point paths, landmarks and axes.
 
@@ -126,12 +210,15 @@ def evaluate_sample(
         truth: Ground truth for the comparison.
         prediction: Predicted counterpart to the ground truth.
         optimal: Use the SciPy assignment solver when true.
+        series_matches: Optional one-to-one pairs of one-based series IDs for
+            localization. Otherwise, use amodal mask matches, or shared IDs
+            when both samples have the same identity and no amodal pair.
 
     Returns:
         A JSON dictionary of metrics for the available chart targets.
 
     Raises:
-        ValueError: Compared masks use different pixel grids.
+        ValueError: Compared masks use different grids or series matches are invalid.
     """
     true_masks = truth.maps.get("amodal")
     predicted_masks = prediction.maps.get("amodal")
@@ -153,17 +240,10 @@ def evaluate_sample(
             truth.maps["centerline"].any(axis=0),
             prediction.maps["centerline"].any(axis=0),
         )
-    curves = [
-        _curve_distance(
-            truth.instances[i].path_image, prediction.instances[j].path_image
-        )
-        for i, j, _ in matches
-        if i < len(truth.instances)
-        and j < len(prediction.instances)
-        and len(truth.instances[i].path_image)
-        and len(prediction.instances[j].path_image)
-    ]
-    metrics["curve_error_px"] = float(np.mean(curves)) if curves else None
+    pairs = _localization_pairs(truth, prediction, matches, series_matches)
+    metrics["curve_error_px"], metrics["landmark_error_px"] = _localization_errors(
+        truth, prediction, pairs
+    )
     data = [
         item.observations_data
         for item in truth.instances
@@ -178,27 +258,6 @@ def evaluate_sample(
             float(axis_error.mean()) if np.isfinite(axis_error).all() else None
         )
     metrics["subset"] = truth.metadata.get("subset")
-    landmarks = []
-    for sample in (truth, prediction):
-        points: dict[tuple[object, object], Array] = {}
-        raw = sample.metadata.get("landmarks")
-        if isinstance(raw, list):
-            for item in raw:
-                if isinstance(item, dict) and item.get("visible"):
-                    xyz = item.get("image")
-                    if isinstance(xyz, list):
-                        points[str(item.get("instance")), str(item.get("kind"))] = (
-                            np.asarray(xyz, dtype=float)
-                        )
-        landmarks.append(points)
-    errors = [
-        float(np.linalg.norm(point - other))
-        for i, j, _ in matches
-        for (series, kind), point in landmarks[0].items()
-        if series == str(i + 1)
-        and (other := landmarks[1].get((str(j + 1), kind))) is not None
-    ]
-    metrics["landmark_error_px"] = float(np.mean(errors)) if errors else None
     return metrics
 
 
