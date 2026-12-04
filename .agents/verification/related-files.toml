@@ -351,8 +351,12 @@ files = [
 [torch]
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/torch.md",
+    "docs/usage.md",
     "notebooks/05-pytorch-training.ipynb",
+    "src/synth_plot/sample/localization.py",
     "src/synth_plot/torch/__init__.py",
+    "src/synth_plot/torch/batch.py",
+    "src/synth_plot/torch/targets.py",
     "src/synth_plot/torch/types.py",
     "tests/test_torch.py",
 ]

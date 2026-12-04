@@ -1,12 +1,11 @@
 """Optional PyTorch adapter. Import this module after installing the torch extra.
 
 Wrap the finite dataset with TorchDataset. Use collate to pad images while
-retaining ragged targets in sample order.
+retaining ragged targets in sample order. Use collate_targets to batch
+supervised tensors explicitly.
 """
 
 from collections.abc import Iterator, Sized
-
-from msgspec import Struct
 
 try:
     import torch
@@ -16,9 +15,11 @@ except ModuleNotFoundError as exc:
     raise ImportError("Install synth-plot[torch] to use the PyTorch adapter") from exc
 
 from ..dataset import Dataset
-from ..sample.records import Sample
 from ..utils.digest import identity_digest
-from .types import _Images, _ImageSizes, _Samples
+from .batch import Batch as Batch
+from .batch import collate as collate
+from .targets import TargetBatch as TargetBatch
+from .targets import collate_targets as collate_targets
 
 
 class TorchDataset[T](torch.utils.data.Dataset[T]):
@@ -54,37 +55,6 @@ class TorchDataset[T](torch.utils.data.Dataset[T]):
             A sample from the wrapped dataset.
         """
         return self.dataset[index]
-
-
-class Batch(Struct):
-    """Padded image tensor and ordered ragged sample targets."""
-
-    images: _Images
-    image_sizes: _ImageSizes
-    samples: _Samples[Sample]
-
-
-def collate(samples: list[Sample]) -> Batch:
-    """Pad images to the batch size and keep ragged targets in sample order.
-
-    Args:
-        samples: Samples in the order consumed by the operation.
-
-    Returns:
-        A padded batch with the samples' ragged targets in original order.
-
-    Raises:
-        ValueError: The input does not include any samples.
-    """
-    if not samples:
-        raise ValueError("Cannot collate an empty batch")
-    sizes = [(sample.image.shape[0], sample.image.shape[1]) for sample in samples]
-    height = max(size[0] for size in sizes)
-    width = max(size[1] for size in sizes)
-    images = torch.zeros((len(samples), 3, height, width), dtype=torch.uint8)
-    for index, (sample, (h, w)) in enumerate(zip(samples, sizes, strict=True)):
-        images[index, :, :h, :w] = torch.tensor(sample.image).permute(2, 0, 1)
-    return Batch(images, torch.tensor(sizes, dtype=torch.int64), samples)
 
 
 class EpochSampler(torch.utils.data.Sampler[int]):

@@ -1,10 +1,12 @@
 # PyTorch adapter
 
-Start with the adapter exports in `__init__.py`. Keep the optional import boundary and check the sampler and tensor conversion with the torch extra.
+Use `collate` for the existing image-only adapter and `collate_targets` for dense and localization supervision. Verify finite masked loss and pinning with the torch extra.
 
 | Module | Responsibility |
 | --- | --- |
 | [`torch/__init__.py`](../../../../../src/synth_plot/torch/__init__.py) | Optional PyTorch adapter. Import this module after installing the torch extra. |
+| [`torch/batch.py`](../../../../../src/synth_plot/torch/batch.py) | Image-only collation and custom batch pinning. |
+| [`torch/targets.py`](../../../../../src/synth_plot/torch/targets.py) | Dense and ragged target collation with supervision masks. |
 | [`torch/types.py`](../../../../../src/synth_plot/torch/types.py) | Field types for padded PyTorch batches. |
 
 Focused checks: [`tests/test_torch.py`](../../../../../tests/test_torch.py).
@@ -14,6 +16,8 @@ Focused checks: [`tests/test_torch.py`](../../../../../tests/test_torch.py).
 prefixes = ["src/synth_plot/torch/"]
 files = [
     "notebooks/05-pytorch-training.ipynb",
+    "docs/usage.md",
+    "src/synth_plot/sample/localization.py",
     "tests/test_torch.py",
 ]
 ```

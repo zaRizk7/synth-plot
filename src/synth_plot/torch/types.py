@@ -4,6 +4,7 @@ from typing import Annotated
 
 import torch
 
+from ..sample.types import LandmarkKind
 from ..utils.metadata import describe_field
 
 type _Images = Annotated[
@@ -17,4 +18,41 @@ type _ImageSizes = Annotated[
 type _Samples[T] = Annotated[
     list[T],
     describe_field("Unpadded samples and their aligned ragged targets."),
+]
+
+type _ImageValid = Annotated[
+    torch.Tensor,
+    describe_field("Boolean (batch, height, width) mask of original image pixels."),
+]
+type _Dense = Annotated[
+    dict[str, torch.Tensor],
+    describe_field("Padded map tensors with their original spatial and channel order."),
+]
+type _Supervision = Annotated[
+    dict[str, torch.Tensor],
+    describe_field("Boolean eligibility tensor for each dense target."),
+]
+type _Boxes = Annotated[
+    torch.Tensor, describe_field("Float32 image-edge boxes in (batch, slot, 4) order.")
+]
+type _BoxPresent = Annotated[
+    torch.Tensor, describe_field("Boolean (batch, slot) mask of present box records.")
+]
+type _BoxLabels = Annotated[
+    list[list[str]], describe_field("Artist labels in occupied box slot order.")
+]
+type _Keypoints = Annotated[
+    torch.Tensor,
+    describe_field("Float32 image-edge keypoints in (batch, slot, 2) order."),
+]
+type _KeypointPresent = Annotated[
+    torch.Tensor,
+    describe_field("Boolean (batch, slot) mask of present keypoint records."),
+]
+type _KeypointVisible = Annotated[
+    torch.Tensor, describe_field("Boolean (batch, slot) mask of visible keypoints.")
+]
+type _KeypointLabels = Annotated[
+    list[list[tuple[int, LandmarkKind]]],
+    describe_field("One-based series IDs and landmark kinds in occupied slot order."),
 ]

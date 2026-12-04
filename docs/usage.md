@@ -183,6 +183,33 @@ Each returns `None` when the target is absent. Anatomy has boxes in
 Both use continuous pixel edges from the top left. Boxes can extend
 beyond the canvas. A landmark record can be present while invisible.
 
+## Train with padded targets
+
+Install the `torch` extra. Pass `partial(collate_targets, fields=("binary",
+"distance"))` as the `DataLoader` collation function. Read dense maps from
+`batch.dense`. Select eligible entries with `batch.supervision[name]`
+before calculating the loss. `batch.image_valid` identifies pixels
+inside each original image. Use `batch.image_sizes` for the unpadded
+`(height, width)` pairs. The source samples retain their coordinate frames.
+
+| Tensor | Layout |
+| --- | --- |
+| Images | `N × 3 × H × W`, uint8 |
+| Scalar maps | `N × H × W` |
+| Vectors and affinity | `N × H × W × C` |
+| Per-series maps | `N × S × H × W` |
+| Landmark heatmaps | `N × S × 4 × H × W` |
+| Boxes and keypoints | `N × A × 4` boxes and `N × K × 2` keypoints, float32 |
+
+Map tensors use bool for Boolean maps, int64 for integer labels, and
+float32 for continuous fields. Invalid entries contain zero. Missing maps
+and series slots have no supervision. Distance must be finite. Offset
+and tangent require nearest-path support. Affinity requires an in-bounds
+neighbor and the same ordered offsets across the batch. Heatmap channels
+require a visible peak. For localization, use `box_present`,
+`keypoint_present`, and `keypoint_visible` with the corresponding
+labels. Use `collate` for an image-only batch with unpadded samples.
+
 ## Replay and evaluate
 
 - Resolve a spec with `Generator.spec(index)`. Replay it with `make_sample(spec)`.

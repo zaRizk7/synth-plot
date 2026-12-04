@@ -95,3 +95,127 @@ def test_pytorch_loads_indexed_targets_in_spawned_worker(tmp_path: Path) -> None
     for index, item in enumerate(batch.samples):
         assert item.metadata["sample_id"] == source.spec(index).sample_id
         assert item.maps["distance"].shape == item.image.shape[:2]
+
+
+_TRAINING_FIELDS = ("distance", "offset", "amodal", "panoptic", "instance")
+
+
+@pytest.fixture
+def training_source() -> synth_plot.Generator:
+    """Supply the chart used to test supervised collation.
+
+    Returns:
+        A small single-series generator with dense and localization targets.
+    """
+    return synth_plot.Generator(
+        "notebook-training",
+        space=synth_plot.SplitSpace(sizes=((192, 128),), instances=(1, 1)),
+        profile=synth_plot.Profile(targets=(*_TRAINING_FIELDS, "anatomy", "landmark")),
+    )
+
+
+def test_training_collation_matches_indexed_replay(
+    tmp_path: Path,
+    training_source: synth_plot.Generator,
+) -> None:
+    """Collate equivalent online and materialized samples through the loader."""
+    torch = pytest.importorskip("torch")
+    from functools import partial
+
+    from torch.utils.data import DataLoader
+
+    from synth_plot.storage.shards.writer import write_shards
+    from synth_plot.torch import TorchDataset, collate_targets
+
+    write_shards(training_source, tmp_path, 1)
+    offline = synth_plot.Dataset.offline(tmp_path)
+    online = synth_plot.Dataset.online(training_source, 1)
+    make_batch = partial(collate_targets, fields=_TRAINING_FIELDS)
+    (saved,) = DataLoader(TorchDataset(offline), collate_fn=make_batch)
+    (live,) = DataLoader(TorchDataset(online), collate_fn=make_batch)
+    for name in _TRAINING_FIELDS:
+        assert torch.equal(saved.dense[name], live.dense[name])
+        assert torch.equal(saved.supervision[name], live.supervision[name])
+
+
+def test_training_target_collation_keeps_validity_and_coordinates(
+    training_source: synth_plot.Generator,
+) -> None:
+    """Use padded targets and supervision masks for a finite training step."""
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import collate_targets
+
+    second = synth_plot.Generator(
+        "notebook-training-wide",
+        space=synth_plot.SplitSpace(sizes=((224, 160),), instances=(3, 3)),
+        profile=synth_plot.Profile(targets=("amodal",)),
+    )
+    one, many = training_source[0], second[0]
+    landmarks = one.metadata["landmarks"]
+    assert isinstance(landmarks, list) and isinstance(landmarks[0], dict)
+    landmarks[0]["visible"] = False
+    batch = collate_targets([one, many], fields=_TRAINING_FIELDS)
+    assert batch.image_sizes.tolist() == [[128, 192], [160, 224]]
+    assert batch.image_valid.sum(dim=(1, 2)).tolist() == [128 * 192, 160 * 224]
+    assert batch.dense["amodal"].shape == (2, 3, 160, 224)
+    assert not batch.supervision["amodal"][0, 1:].any()
+    assert batch.dense["panoptic"].dtype == batch.dense["instance"].dtype == torch.int64
+    assert (batch.dense["panoptic"] + 1).max() > 0
+    assert not batch.supervision["distance"][1].any()
+    assert 0 < batch.supervision["distance"][0].sum() < 128 * 192
+    assert torch.isfinite(batch.dense["distance"]).all()
+    assert batch.keypoint_present[0, 0] and not batch.keypoint_visible[0, 0]
+    assert not batch.keypoint_present[1].any()
+    assert not batch.box_present[1].any()
+    assert one.landmarks is not None and one.anatomy is not None
+    torch.testing.assert_close(
+        batch.keypoints[0, 0], torch.tensor(one.landmarks[0].image)
+    )
+    torch.testing.assert_close(batch.boxes[0, 0], torch.tensor(one.anatomy.axes))
+    model = torch.nn.Conv2d(3, 1, 1)
+    output = model(batch.images.float() / 255).squeeze(1)
+    valid = batch.supervision["distance"]
+    loss = torch.nn.functional.mse_loss(output[valid], batch.dense["distance"][valid])
+    assert torch.isfinite(loss)
+    loss.backward()
+    for parameter in model.parameters():
+        assert parameter.grad is not None and torch.isfinite(parameter.grad).all()
+
+
+def test_target_batches_use_pytorch_memory_pinning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expose pinned tensors through the data loader's custom batch protocol."""
+    from collections.abc import Callable
+
+    torch = pytest.importorskip("torch")
+    from torch.utils.data._utils.pin_memory import pin_memory
+
+    from synth_plot.torch import collate, collate_targets
+
+    requested = synth_plot.Profile(targets=("binary",))
+    sample = synth_plot.Generator("pinning", profile=requested)[0]
+    pin: Callable[[object], object] = pin_memory
+    pinned: list[object] = []
+
+    def remember(tensor: object) -> object:
+        pinned.append(tensor)
+        return tensor
+
+    monkeypatch.setattr(torch.Tensor, "pin_memory", remember)
+    batch = collate([sample])
+    assert pin(batch) is batch
+    assert len(pinned) == 2
+    targets = collate_targets([sample], fields=("binary",))
+    assert pin(targets) is targets
+    for tensor in (
+        targets.images,
+        targets.image_valid,
+        targets.dense["binary"],
+        targets.supervision["binary"],
+        targets.boxes,
+        targets.keypoints,
+        targets.keypoint_present,
+        targets.keypoint_visible,
+    ):
+        assert any(item is tensor for item in pinned)
