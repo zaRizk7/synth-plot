@@ -11,6 +11,7 @@ from abc import ABCMeta
 from collections.abc import Iterator, Mapping
 from itertools import chain
 from math import prod
+from typing import Any
 
 import numpy as np
 from msgspec import Struct, StructMeta, field
@@ -108,22 +109,7 @@ class ArrayRecord(Struct, frozen=True, forbid_unknown_fields=True):
         ):
             raise ValueError("Invalid array type or shape")
         cells = prod(self.shape)
-        if self.codec == "bits-v1":
-            if dtype != np.bool_:
-                raise ValueError("Packed bits require a Boolean array")
-            size = (cells + 7) // 8
-        elif self.codec == "alpha8-v1":
-            if dtype != np.float32:
-                raise ValueError("Packed coverage requires a float32 array")
-            size = cells
-        else:
-            size = cells * dtype.itemsize
-        if size > 512 * 1024 * 1024:
-            raise ValueError("Stored field exceeds the decoder limit")
-        inflater = zlib.decompressobj()
-        decoded = inflater.decompress(self.payload, size + 1)
-        if len(decoded) != size or not inflater.eof or inflater.unused_data:
-            raise ValueError("Invalid compressed field length")
+        decoded = self._decoded_bytes(dtype, cells)
         if self.codec == "bits-v1":
             packed = np.frombuffer(decoded, dtype=np.uint8)
             return (
@@ -146,6 +132,30 @@ class ArrayRecord(Struct, frozen=True, forbid_unknown_fields=True):
             difference = np.frombuffer(decoded, dtype=np.uint32).reshape(self.shape)
             return (difference ^ base.view(np.uint32)).view(np.float32)
         return np.frombuffer(decoded, dtype=dtype).copy().reshape(self.shape)
+
+    def _decoded_bytes(self, dtype: np.dtype[Any], cells: int) -> bytes:
+        """Decompress a field within its validated byte count.
+
+        Returns:
+            The exact uncompressed payload.
+        """
+        if self.codec == "bits-v1":
+            if dtype != np.bool_:
+                raise ValueError("Packed bits require a Boolean array")
+            size = (cells + 7) // 8
+        elif self.codec == "alpha8-v1":
+            if dtype != np.float32:
+                raise ValueError("Packed coverage requires a float32 array")
+            size = cells
+        else:
+            size = cells * dtype.itemsize
+        if size > 512 * 1024 * 1024:
+            raise ValueError("Stored field exceeds the decoder limit")
+        inflater = zlib.decompressobj()
+        decoded = inflater.decompress(self.payload, size + 1)
+        if len(decoded) != size or not inflater.eof or inflater.unused_data:
+            raise ValueError("Invalid compressed field length")
+        return decoded
 
 
 class InstanceRecord(Struct, frozen=True, forbid_unknown_fields=True):
