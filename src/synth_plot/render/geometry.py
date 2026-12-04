@@ -141,7 +141,7 @@ def _anatomy(
         "text": {
             name: {"text": artist.get_text(), "box": _box(artist, renderer, height)}
             for name, artist in labels.items()
-            if ax.axison and artist.get_text()
+            if ax.axison and artist.get_visible() and artist.get_text()
         },
         "x_limits": [float(value) for value in ax.get_xlim()],
         "y_limits": [float(value) for value in ax.get_ylim()],

@@ -18,7 +18,8 @@ ZIP and indexed storage versions.
 | [0.7](sample-0.7.json) | `7bc9012` | Advance the render semantics default to 0.4. Retain the last 0.7 snapshot. |
 | [0.8](sample-0.8.json) | `6b2e1fb` | Require a format identifier and constrain the supported version pair. |
 | [0.9](sample-0.9.json) | `6209137` | Default to 0.9 and also accept 0.8. |
-| [0.10](sample-0.10.json) | Active schema | Accept only the current layout. Require explicit schema and render semantics versions. Retire 0.8 and 0.9 inputs. Keep render semantics at 0.6. |
+| [0.10](history/sample-0.10-551a943.json) | `551a943` | Require explicit schema and render semantics versions. Retire 0.8 and 0.9 inputs. |
+| [0.10](sample-0.10.json) | Active schema | Render semantics 0.7 describes drawn chart elements and exposes the source landmarks for heatmaps. The specification layout stays the same. |
 
 When the schema changes, save the new CLI output as `sample-MAJOR.MINOR.json`.
 Add a row for the change. Record the introducing commit for the prior active

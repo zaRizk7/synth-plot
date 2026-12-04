@@ -182,6 +182,9 @@ Each returns `None` when the target is absent. Anatomy has boxes in
 `(left, top, right, bottom)` order. Keypoints have `(x, y)` coordinates.
 Both use continuous pixel edges from the top left. Boxes can extend
 beyond the canvas. A landmark record can be present while invisible.
+The heatmap peak is at the center of the containing pixel. It can
+differ from the continuous position by up to half a pixel on each axis.
+The heatmap channels are start, end, minimum, and maximum.
 
 ## Train with padded targets
 

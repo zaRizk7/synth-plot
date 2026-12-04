@@ -55,7 +55,7 @@ def make_sample(
         centerline="centerline" in requested,
         unclipped="unclipped" in requested,
         geometric="geometric_coverage" in requested,
-        anatomy="anatomy" in requested,
+        anatomy=bool(requested.intersection(("anatomy", "mathematics"))),
         font_assets=font_assets,
     )
     instances, maps, metadata = derive_targets(

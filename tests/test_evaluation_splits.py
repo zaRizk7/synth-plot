@@ -210,6 +210,10 @@ def test_structure_partition_reserves_dates_and_vertical_time() -> None:
     assert sparkline.metadata["presentation"] == "sparkline"
     assert isinstance(native, dict) and native["text"] == {}
     assert sparkline.instances
+    graph = sparkline.metadata["scene_graph"]
+    assert isinstance(graph, list)
+    assert all(isinstance(edge, dict) and edge["kind"] != "has_label" for edge in graph)
+    assert sparkline.anatomy is not None and not sparkline.anatomy.text
 
 
 def test_mixed_partition_has_two_and_three_shift_axes() -> None:

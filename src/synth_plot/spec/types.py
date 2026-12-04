@@ -243,7 +243,7 @@ type _SchemaVersion = Annotated[
     describe_field("Version of the sample specification fields."),
 ]
 type _SemanticsVersion = Annotated[
-    Literal["0.6"],
+    Literal["0.7"],
     describe_field("Version of rendering and target generation behavior."),
 ]
 type _FontAsset[T] = Annotated[

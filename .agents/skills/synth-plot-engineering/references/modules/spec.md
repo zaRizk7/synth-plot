@@ -23,6 +23,7 @@ files = [
     "tests/fixtures/axis-encoding-schema-0.10.msgpack",
     "notebooks/03-replay-and-archives.ipynb",
     "schemas/README.md",
+    "schemas/history/sample-0.10-551a943.json",
     "schemas/history/sample-0.7-3be2a1f.json",
     "schemas/history/sample-0.7-5ac9daf.json",
     "schemas/sample-0.1.json",

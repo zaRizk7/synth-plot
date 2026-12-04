@@ -537,6 +537,15 @@ def test_soft_mask_and_landmark_heatmap_are_selectable() -> None:
     assert heatmaps.shape == (len(full.instances), 4, 128, 192)
     assert np.all((heatmaps >= 0) & (heatmaps <= 1))
     assert np.any(heatmaps > 0.7)
+    assert chosen.landmarks is not None
+    kinds = ("start", "end", "minimum", "maximum")
+    for point in chosen.landmarks:
+        x, y = point.image
+        if point.visible and 0 <= x < 192 and 0 <= y < 128:
+            layer = heatmaps[point.instance - 1, kinds.index(point.kind)]
+            row, column = np.unravel_index(layer.argmax(), layer.shape)
+            assert abs(x - (column + 0.5)) <= 0.5
+            assert abs(y - (row + 0.5)) <= 0.5
 
 
 def test_field_dependency_cycle_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

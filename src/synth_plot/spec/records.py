@@ -26,7 +26,7 @@ from . import types as field_types
 
 SPEC_FORMAT: Literal["synth-plot/sample"] = "synth-plot/sample"
 SPEC_SCHEMA_VERSION: Literal["0.10"] = "0.10"
-SEMANTICS_VERSION: Literal["0.6"] = "0.6"
+SEMANTICS_VERSION: Literal["0.7"] = "0.7"
 ARCHIVE_SCHEMA: Literal["0.8"] = "0.8"
 
 

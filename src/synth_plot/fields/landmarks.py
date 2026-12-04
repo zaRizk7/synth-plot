@@ -40,8 +40,9 @@ def update_landmarks(
     if not instances and not LANDMARK_TARGETS.isdisjoint(maps):
         raise ValueError("Landmark transforms require retained instance paths")
     labels, raster = landmark_fields(instances, shape)
+    metadata["landmarks"] = labels
     if "landmark" in requested:
-        metadata["landmarks"], maps["landmark"] = labels, raster
+        maps["landmark"] = raster
     if "landmark_heatmap" in requested:
         maps["landmark_heatmap"] = landmark_heatmaps(raster, shape, sigma)
 
@@ -87,7 +88,10 @@ def landmark_fields(
 
 
 def landmark_heatmaps(raster: Array, shape: tuple[int, int], sigma: float) -> Array:
-    """Encode a Gaussian heatmap for each landmark class.
+    """Center each Gaussian on the center of the containing landmark pixel.
+
+    A continuous keypoint can differ from that pixel center by half a pixel
+    on each axis. The four channels are start, end, minimum, and maximum.
 
     Args:
         raster: Landmark class positions used to place heatmap responses.

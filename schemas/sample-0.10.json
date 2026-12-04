@@ -677,7 +677,7 @@
         },
         "semantics_version": {
           "enum": [
-            "0.6"
+            "0.7"
           ]
         },
         "spec_format": {

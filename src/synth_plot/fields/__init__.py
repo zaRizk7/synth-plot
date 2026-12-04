@@ -9,7 +9,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
+from msgspec import convert
 
+from ..sample.localization import Anatomy
 from ..sample.records import Instance, Profile
 from ..sample.types import JSON, Array, Tier
 from .instances import derive_instance
@@ -207,23 +209,25 @@ def _describe_scene(
         {"source": "axes", "target": f"series:{item.id}", "kind": "contains"}
         for item in instances
     ]
-    graph.extend(
-        {"source": "axes", "target": label, "kind": "has_label"}
-        for label in ("title", "x_label", "y_label")
-    )
-    if paint.legend_location is not None and spec.content.presentation != "sparkline":
+    raw = render.metadata.get("anatomy")
+    if raw is not None:
+        anatomy = convert(raw, Anatomy)
         graph.extend(
-            {
-                "source": f"legend:{place}",
-                "target": f"series:{identifier}",
-                "kind": "labels",
-            }
-            for place, identifier in enumerate(
-                paint.legend_order or tuple(item.id for item in instances), 1
-            )
+            {"source": "axes", "target": label, "kind": "has_label"}
+            for label in ("title", "x_label", "y_label")
+            if label in anatomy.text
         )
-    if paint.annotation is not None and spec.content.presentation != "sparkline":
-        graph.append({"source": "axes", "target": "annotation", "kind": "contains"})
+        if anatomy.legend is not None:
+            graph.extend(
+                {
+                    "source": f"legend:{place}",
+                    "target": f"series:{entry.instance}",
+                    "kind": "labels",
+                }
+                for place, entry in enumerate(anatomy.legend.entries, 1)
+            )
+        if "annotation" in anatomy.text:
+            graph.append({"source": "axes", "target": "annotation", "kind": "contains"})
     metadata["scene_graph"] = graph
 
 
@@ -250,6 +254,8 @@ def derive_targets(
         A tuple of instances, target maps keyed by name, and chart metadata.
     """
     metadata = dict(render.metadata)
+    if "anatomy" not in requested:
+        metadata.pop("anatomy", None)
     metadata["field_tiers"] = {name: FIELD_TIERS[name] for name in sorted(requested)}
     ink, front = render.ink, render.front
     if ink is None or front is None:

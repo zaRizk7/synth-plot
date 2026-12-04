@@ -13,7 +13,7 @@ Apply these rules to implementation commits in this checkout. Use a Git message 
 The retained development history starts at package 0.1.0 and advances
 the minor for each feature commit. The first wire and render contracts
 start at 0.1. The current milestone uses package 0.20.0, sample
-schema 0.10, render semantics 0.6, ZIP schema 0.8, and indexed
+schema 0.10, render semantics 0.7, ZIP schema 0.8, and indexed
 archive schema 0.7. The sequences advance independently. Increment only the minor during
 pre-release development. Tie a schema bump to a wire-contract change.
 Tie a render semantics bump to a change in pixels or targets.

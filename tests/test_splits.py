@@ -674,8 +674,8 @@ def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
         Path(__file__).parent / "fixtures/axis-encoding-schema-0.10.msgpack"
     ).read_bytes()
     original = decode_msgpack(packed, type=SampleSpec)
-    assert (original.schema_version, original.semantics_version) == ("0.10", "0.6")
-    assert original.sample_id == "b23a36b68266ab1615591a5b954df15a25875738"
+    assert (original.schema_version, original.semantics_version) == ("0.10", "0.7")
+    assert original.sample_id == "3beba6655df36a6694eeabb08394993c3329b060"
     assert original.encode() == packed
 
 
@@ -818,6 +818,7 @@ def test_spec_decoder_requires_format_and_versions(field: str) -> None:
         ("schema_version", "1.0"),
         ("semantics_version", 0),
         ("semantics_version", "0.2"),
+        ("semantics_version", "0.6"),
     ],
 )
 def test_spec_decoder_rejects_retired_versions(field: str, value: str | int) -> None:
@@ -830,7 +831,7 @@ def test_spec_decoder_rejects_retired_versions(field: str, value: str | int) -> 
     document = Generator("version-check").spec(0).document()
     assert (document["schema_version"], document["semantics_version"]) == (
         "0.10",
-        "0.6",
+        "0.7",
     )
     document[field] = value
     with pytest.raises(ValidationError, match=field):
