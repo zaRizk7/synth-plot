@@ -25,14 +25,14 @@ from ..utils.serialization import deterministic_msgpack
 from . import types as field_types
 
 SPEC_FORMAT: Literal["synth-plot/sample"] = "synth-plot/sample"
-SPEC_SCHEMA_VERSION: Literal["0.9"] = "0.9"
+SPEC_SCHEMA_VERSION: Literal["0.10"] = "0.10"
 SEMANTICS_VERSION: Literal["0.6"] = "0.6"
-ARCHIVE_SCHEMA = 1
+ARCHIVE_SCHEMA: Literal["0.8"] = "0.8"
 
 
 def validate_versions(schema: object, semantics: object) -> None:
     """Reject retired sample layouts and render semantics."""
-    if schema not in ("0.8", SPEC_SCHEMA_VERSION) or semantics != SEMANTICS_VERSION:
+    if schema != SPEC_SCHEMA_VERSION or semantics != SEMANTICS_VERSION:
         raise ValueError(
             f"Unsupported sample specification versions {schema}/{semantics}"
         )
@@ -210,9 +210,9 @@ class SampleSpec(Struct, frozen=True, forbid_unknown_fields=True):
     effects: field_types._Effects[Effects]
     sample_step: SampleStep
     spec_format: field_types._SpecFormat
+    schema_version: field_types._SchemaVersion
+    semantics_version: field_types._SemanticsVersion
     chart_type: field_types._ChartType = "line"
-    schema_version: field_types._SchemaVersion = SPEC_SCHEMA_VERSION
-    semantics_version: field_types._SemanticsVersion = SEMANTICS_VERSION
     font_asset: field_types._FontAsset[FontAsset] = None
 
     def document(self) -> dict[str, object]:

@@ -608,6 +608,50 @@ def test_overlap_retry_respects_the_template_holdout() -> None:
     assert result.selected_attempt == 0
 
 
+def test_distinct_colors_ignore_embedded_opacity(tmp_path: Path) -> None:
+    """Reject color pools whose entries differ only in overwritten opacity."""
+    from synth_plot.render.agg import line_color_identity
+
+    settings = (
+        'seed="review-paint"',
+        "dataset.count=1",
+        "space.instances=[2,2]",
+        'dataset.appearance=[{distinct_colors=true,palette=["#ff000080","#ff0000ff"],alpha=[1,1]}]',
+    )
+    destination = tmp_path / "archive"
+    with pytest.raises(ValueError, match="too few distinct colors"):
+        write_dataset(load_config(settings=settings).generator(), destination)
+    assert not destination.exists()
+
+    valid_rule = settings[-1].replace('"#ff0000ff"]', '"#ff0000ff","blue"]')
+    source = load_config(settings=(*settings[:-1], valid_rule)).generator()
+    colors = {
+        line_color_identity(stroke.color)
+        for stroke in source.spec(0).appearance.strokes
+    }
+    assert colors == {line_color_identity("red"), line_color_identity("blue")}
+
+
+def test_distinct_colors_resolve_cycle_aliases_with_renderer_defaults() -> None:
+    """Ignore caller color cycles in capacity checks and palette draws."""
+    from matplotlib import rc_context
+
+    settings = (
+        "dataset.count=1",
+        "space.instances=[2,2]",
+        'dataset.appearance=[{distinct_colors=true,palette=["C0","#1f77b4"]}]',
+    )
+    with rc_context({"axes.prop_cycle": "cycler('color', ['red'])"}):
+        with pytest.raises(ValueError, match="too few distinct colors"):
+            load_config(settings=settings).generator()
+        valid_rule = settings[-1].replace("#1f77b4", "red")
+        generator = load_config(settings=(*settings[:-1], valid_rule)).generator()
+        assert {stroke.color for stroke in generator.spec(0).appearance.strokes} == {
+            "C0",
+            "red",
+        }
+
+
 def test_variable_count_paint_fails_before_archive_creation(tmp_path: Path) -> None:
     config = load_config(
         settings=(

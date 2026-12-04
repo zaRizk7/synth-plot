@@ -95,7 +95,8 @@ Inline settings override the preset file.
 Later matching appearance rules override earlier fields. Width, opacity,
 and marker suppression apply per chart. Line style and marker draws apply
 per curve. Use `distinct_colors` or `distinct_pairs` to select without
-replacement. The palette or pair pool must cover the curve count.
+replacement. The palette or pair pool must cover the curve count. Colors
+that differ only by opacity in the palette count as one line color.
 With `distinct_pairs`, each available pair has the same chance of selection.
 The pair pool controls markers in this mode, independently of the marker
 probabilities and style filter. Use `"None"` as a marker to include pairs
@@ -145,10 +146,11 @@ or class folders.
 
 Resume a write with the same configuration and an equal or larger count.
 A finite dataset requires the same total. The writer checks existing
-samples and repairs corrupt entries. Schema 0.8 image archives remain readable.
-Spec-only archives still require their original renderer environment.
-Use a new directory to generate an archive with schema 0.9. Use `synth-plot audit ARCHIVE` to
-check a completed archive.
+samples and repairs corrupt entries. Generate a new archive if its schema
+version is from an older package. Spec-only archives require their original
+renderer environment. The [archive history](../schemas/archives.md) lists each
+storage version.
+Use `synth-plot audit ARCHIVE` to check a completed archive.
 
 Pass a `transform` to either dataset constructor to modify each `Sample`.
 Keep pixels, coordinates, and targets aligned. Use an importable callable
@@ -186,7 +188,9 @@ nearest eligible path segment within `field_radius` pixels.
   and exact assignment.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to
   freeze the selection and `manifest verify --regenerate` to compare it
-  with regenerated samples. Pass the original configuration.
+  with regenerated samples. Pass the original configuration. Use the package
+  that wrote older manifests and releases, or generate them again with the
+  current package.
 
 ### Local fonts
 

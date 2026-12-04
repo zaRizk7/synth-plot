@@ -35,9 +35,13 @@ files = [
     ".agents/skills/synth-plot-review/SKILL.md",
     "src/synth_plot/config/records.py",
     "src/synth_plot/sample/fingerprints.py",
+    "src/synth_plot/spec/records.py",
+    "src/synth_plot/spec/types.py",
+    "src/synth_plot/storage/shards/types.py",
     "src/synth_plot/storage/shards/validation.py",
     "tests/test_release.py",
     "tests/test_shards.py",
+    "uv.lock",
 ]
 symbols = [
     "src/synth_plot/release/verify.py:verify_release",

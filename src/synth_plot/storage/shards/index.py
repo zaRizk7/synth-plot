@@ -6,7 +6,7 @@ member digest.
 
 import tarfile
 from pathlib import Path
-from typing import BinaryIO, Literal
+from typing import BinaryIO
 
 from msgspec import Struct
 
@@ -27,8 +27,6 @@ from .types import (
     _ShardSize,
     _Size,
 )
-
-SHARD_SCHEMA: Literal[2] = 2
 
 
 class Member(Struct, frozen=True):

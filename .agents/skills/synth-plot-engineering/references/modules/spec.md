@@ -1,6 +1,6 @@
 # Specifications and replay
 
-Start with `resolve` in `resolution.py` for generation or `make_sample` in `replay.py` for saved specs. Check canonical encoding, rendering semantics, and the current schema against the replay fixture.
+Start with `resolve` in `resolution.py` for generation or `make_sample` in `replay.py` for saved specs. Check canonical encoding, rendering semantics, and the current schema against the replay fixture. See the [schema history](../../../../../schemas/README.md) for the wire changes and archived snapshots.
 
 | Module | Responsibility |
 | --- | --- |
@@ -20,8 +20,19 @@ prefixes = ["src/synth_plot/spec/"]
 files = [
     "tests/test_dataset_config.py",
     "src/synth_plot/config/overlap.py",
-    "tests/fixtures/axis-encoding-schema-0.8.msgpack",
+    "tests/fixtures/axis-encoding-schema-0.10.msgpack",
     "notebooks/03-replay-and-archives.ipynb",
+    "schemas/README.md",
+    "schemas/history/sample-0.7-3be2a1f.json",
+    "schemas/history/sample-0.7-5ac9daf.json",
+    "schemas/sample-0.1.json",
+    "schemas/sample-0.10.json",
+    "schemas/sample-0.2.json",
+    "schemas/sample-0.3.json",
+    "schemas/sample-0.4.json",
+    "schemas/sample-0.5.json",
+    "schemas/sample-0.6.json",
+    "schemas/sample-0.7.json",
     "schemas/sample-0.8.json",
     "schemas/sample-0.9.json",
     "tests/test_geometry.py",

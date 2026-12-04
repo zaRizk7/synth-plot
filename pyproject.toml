@@ -1,6 +1,6 @@
 [project]
 name = "synth-plot"
-version = "0.19.0"
+version = "0.20.0"
 description = "Deterministic scientific line plots with aligned training annotations"
 readme = "README.md"
 license = "MIT"
@@ -38,6 +38,7 @@ include = [
     "/py.typed",
     "/README.md",
     "/docs/usage.md",
+    "/schemas",
     "/CONTRIBUTING.md",
     "/LICENSE",
     "/notebooks/README.md",

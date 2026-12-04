@@ -239,7 +239,7 @@ type _SpecFormat = Annotated[
     describe_field("Identifies the current sample specification layout."),
 ]
 type _SchemaVersion = Annotated[
-    Literal["0.8", "0.9"],
+    Literal["0.10"],
     describe_field("Version of the sample specification fields."),
 ]
 type _SemanticsVersion = Annotated[

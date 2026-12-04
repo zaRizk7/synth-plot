@@ -22,7 +22,7 @@ from ...sample.coordinates import Coordinates
 from ...sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
 from ...sample.types import Array, SeriesId
 from . import types as field_types
-from .types import Codec
+from .types import SHARD_SCHEMA, Codec
 
 DERIVED_MASKS = frozenset(
     (
@@ -208,12 +208,12 @@ class Record(Struct, frozen=True, forbid_unknown_fields=True):
 
     spec: field_types._Spec
     profile: field_types._RecordProfile[Profile]
+    version: field_types._Version
     metadata: field_types._Metadata = None
     coordinates: field_types._Coordinates[Coordinates] = None
     instances: field_types._RecordInstances[InstanceRecord] = ()
     maps: field_types._Maps[ArrayRecord] = field(default_factory=dict)
     dense: field_types._RecordDense = ()
-    version: field_types._Version = 2
     deferred_masks: field_types._RecordDeferredMasks = ()
 
 
@@ -322,6 +322,7 @@ def pack_sample(encoded_spec: bytes, profile: Profile, sample: Sample) -> Record
     return Record(
         encoded_spec,
         profile,
+        SHARD_SCHEMA,
         sample.metadata,
         sample.coordinates,
         tuple(InstanceRecord.from_instance(item) for item in instances),

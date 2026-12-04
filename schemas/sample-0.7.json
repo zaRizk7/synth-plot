@@ -1,0 +1,756 @@
+{
+  "$defs": {
+    "Appearance": {
+      "additionalProperties": false,
+      "description": "Resolved layout and artist settings for one chart.",
+      "properties": {
+        "annotation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "annotation_position": {
+          "items": false,
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        "axes": {
+          "items": false,
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        "background": {
+          "type": "string"
+        },
+        "band_alpha": {
+          "type": "number"
+        },
+        "dpi": {
+          "type": "number"
+        },
+        "draw_order": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "errorbar_alpha": {
+          "type": "number"
+        },
+        "errorbar_cap_size": {
+          "type": "number"
+        },
+        "errorbar_stride": {
+          "type": "integer"
+        },
+        "errorbar_width": {
+          "type": "number"
+        },
+        "font": {
+          "type": "string"
+        },
+        "font_size": {
+          "type": "number"
+        },
+        "frame": {
+          "type": "boolean"
+        },
+        "grid_axis": {
+          "enum": [
+            "both",
+            "none",
+            "x",
+            "y"
+          ]
+        },
+        "grid_color": {
+          "type": "string"
+        },
+        "grid_style": {
+          "type": "string"
+        },
+        "grid_width": {
+          "type": "number"
+        },
+        "ink": {
+          "type": "string"
+        },
+        "labels": {
+          "items": false,
+          "maxItems": 5,
+          "minItems": 5,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "type": "array"
+        },
+        "legend_alpha": {
+          "type": "number"
+        },
+        "legend_location": {
+          "anyOf": [
+            {
+              "enum": [
+                "best",
+                "center",
+                "center left",
+                "center right",
+                "lower center",
+                "lower left",
+                "lower right",
+                "right",
+                "upper center",
+                "upper left",
+                "upper right"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legend_order": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "log_uncertainty_limit": {
+          "type": "number"
+        },
+        "occluder": {
+          "anyOf": [
+            {
+              "items": false,
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "occluder_alpha": {
+          "type": "number"
+        },
+        "panel": {
+          "type": "string"
+        },
+        "strokes": {
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          },
+          "type": "array"
+        },
+        "style": {
+          "type": "string"
+        },
+        "x_limits": {
+          "anyOf": [
+            {
+              "items": false,
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "style",
+        "dpi",
+        "axes",
+        "background",
+        "panel",
+        "ink",
+        "frame",
+        "font",
+        "font_size",
+        "labels",
+        "grid_axis",
+        "grid_color",
+        "grid_style",
+        "grid_width",
+        "strokes",
+        "band_alpha",
+        "errorbar_alpha",
+        "errorbar_width",
+        "errorbar_stride",
+        "errorbar_cap_size",
+        "log_uncertainty_limit",
+        "x_limits",
+        "legend_location",
+        "legend_alpha",
+        "occluder",
+        "occluder_alpha",
+        "annotation_position",
+        "annotation"
+      ],
+      "title": "Appearance",
+      "type": "object"
+    },
+    "AxisScale": {
+      "description": "An invertible axis transform for sampling, rendering, and replay.",
+      "properties": {
+        "kind": {
+          "default": "linear",
+          "enum": [
+            "custom",
+            "date",
+            "exponential",
+            "linear",
+            "log",
+            "logit",
+            "power",
+            "symlog"
+          ]
+        },
+        "knots": {
+          "default": [],
+          "items": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "linthresh": {
+          "default": 0.2,
+          "type": "number"
+        },
+        "power": {
+          "default": 1.5,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "title": "AxisScale",
+      "type": "object"
+    },
+    "ContentSpec": {
+      "additionalProperties": false,
+      "description": "Resolved series, scale settings, and chart presentation.",
+      "properties": {
+        "curves": {
+          "items": {
+            "$ref": "#/$defs/CurveSpec"
+          },
+          "type": "array"
+        },
+        "draw_trace": {
+          "default": [],
+          "items": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "presentation": {
+          "default": "standard",
+          "enum": [
+            "sparkline",
+            "standard",
+            "vertical_time"
+          ]
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "enum": [
+                "high",
+                "low",
+                "medium"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rejections": {
+          "default": [],
+          "items": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "reverse_x": {
+          "default": false,
+          "type": "boolean"
+        },
+        "reverse_y": {
+          "default": false,
+          "type": "boolean"
+        },
+        "scene_case": {
+          "default": "random",
+          "type": "string"
+        },
+        "size": {
+          "items": false,
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "x_scale": {
+          "$ref": "#/$defs/AxisScale"
+        },
+        "y_scale": {
+          "$ref": "#/$defs/AxisScale"
+        }
+      },
+      "required": [
+        "size",
+        "x_scale",
+        "y_scale",
+        "curves"
+      ],
+      "title": "ContentSpec",
+      "type": "object"
+    },
+    "CurveSpec": {
+      "additionalProperties": false,
+      "description": "Resolved curve settings and observations stored for replay.",
+      "properties": {
+        "amplitude": {
+          "type": "number"
+        },
+        "band": {
+          "type": "boolean"
+        },
+        "breaks": {
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "domain": {
+          "items": false,
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        "errorbar": {
+          "type": "boolean"
+        },
+        "expression": {
+          "$ref": "#/$defs/Expression"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "items": false,
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "noise": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "observed": {
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "offset": {
+          "type": "number"
+        },
+        "sampling": {
+          "type": "string"
+        },
+        "uncertainty": {
+          "type": "number"
+        },
+        "uncertainty_upper": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "x": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "expression",
+        "sampling",
+        "x",
+        "amplitude",
+        "offset",
+        "observed",
+        "breaks",
+        "gap",
+        "uncertainty",
+        "errorbar",
+        "band",
+        "domain"
+      ],
+      "title": "CurveSpec",
+      "type": "object"
+    },
+    "Effects": {
+      "additionalProperties": false,
+      "description": "Resolved blur, channel noise, and JPEG settings.",
+      "properties": {
+        "blur": {
+          "type": "number"
+        },
+        "jpeg_quality": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "noise": {
+          "type": "number"
+        },
+        "noise_seed": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "blur",
+        "noise",
+        "noise_seed",
+        "jpeg_quality"
+      ],
+      "title": "Effects",
+      "type": "object"
+    },
+    "Expression": {
+      "description": "An expression tree with ordered numeric parameters at each leaf.",
+      "properties": {
+        "children": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Expression"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Expression",
+      "type": "object"
+    },
+    "FontAsset": {
+      "additionalProperties": false,
+      "description": "Identify a custom font by name and content.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "title": "FontAsset",
+      "type": "object"
+    },
+    "SampleSpec": {
+      "additionalProperties": false,
+      "description": "Resolved settings that replay one chart without the generation config.",
+      "properties": {
+        "appearance": {
+          "$ref": "#/$defs/Appearance"
+        },
+        "chart_type": {
+          "default": "line",
+          "enum": [
+            "line"
+          ]
+        },
+        "config_hash": {
+          "type": "string"
+        },
+        "content": {
+          "$ref": "#/$defs/ContentSpec"
+        },
+        "effects": {
+          "$ref": "#/$defs/Effects"
+        },
+        "font_asset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontAsset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "index": {
+          "type": "integer"
+        },
+        "sample_step": {
+          "type": "number"
+        },
+        "schema_version": {
+          "default": "0.6",
+          "enum": [
+            "0.1",
+            "0.2",
+            "0.3",
+            "0.4",
+            "0.5",
+            "0.6",
+            "0.7"
+          ]
+        },
+        "semantics_version": {
+          "default": "0.4",
+          "type": "string"
+        },
+        "split": {
+          "type": "string"
+        },
+        "subset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "split",
+        "index",
+        "subset",
+        "config_hash",
+        "content",
+        "appearance",
+        "effects",
+        "sample_step"
+      ],
+      "title": "SampleSpec",
+      "type": "object"
+    },
+    "Stroke": {
+      "additionalProperties": false,
+      "description": "Resolved series color, line, marker, and opacity settings.",
+      "properties": {
+        "alpha": {
+          "type": "number"
+        },
+        "antialias": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": "string"
+        },
+        "marker": {
+          "type": "string"
+        },
+        "marker_size": {
+          "type": "number"
+        },
+        "style": {
+          "type": "string"
+        },
+        "width": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "style",
+        "marker",
+        "marker_size",
+        "width",
+        "alpha",
+        "antialias"
+      ],
+      "title": "Stroke",
+      "type": "object"
+    }
+  },
+  "$ref": "#/$defs/SampleSpec"
+}

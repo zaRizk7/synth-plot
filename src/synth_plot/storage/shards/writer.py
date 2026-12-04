@@ -26,7 +26,6 @@ from ...utils.workers import ordered_spawn
 from ..files import atomic_json, atomic_write, lock_writer
 from ..metadata import RENDERER
 from .index import (
-    SHARD_SCHEMA,
     Entry,
     Member,
     ShardIndex,
@@ -35,6 +34,7 @@ from .index import (
     shard_paths,
 )
 from .records import Record, pack_sample
+from .types import SHARD_SCHEMA
 from .validation import read_entry
 
 
@@ -119,7 +119,7 @@ def _write_entry(
     encoded_spec = spec.encode()
     image = None
     if spec_only:
-        record = Record(encoded_spec, generator.profile)
+        record = Record(encoded_spec, generator.profile, SHARD_SCHEMA)
     else:
         sample = make_sample(
             spec,

@@ -138,11 +138,15 @@ files = [
     "src/synth_plot/config/records.py",
     "src/synth_plot/release/verify.py",
     "src/synth_plot/sample/fingerprints.py",
+    "src/synth_plot/spec/records.py",
+    "src/synth_plot/spec/types.py",
     "src/synth_plot/split/manifest.py",
     "src/synth_plot/storage/shards/reader.py",
+    "src/synth_plot/storage/shards/types.py",
     "src/synth_plot/storage/shards/validation.py",
     "tests/test_release.py",
     "tests/test_shards.py",
+    "uv.lock",
 ]
 symbols = ["src/synth_plot/release/verify.py:verify_release", "src/synth_plot/split/manifest.py:verify_manifest", "src/synth_plot/storage/shards/reader.py:ShardArchive"]
 
@@ -175,7 +179,6 @@ files = [
     "assets/fonts/LICENSE_DEJAVU",
     "assets/fonts/fontlist-v3.11.0.json",
     "py.typed",
-    "uv.lock",
 ]
 
 [sample]
@@ -215,6 +218,17 @@ files = [
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/spec.md",
     "notebooks/03-replay-and-archives.ipynb",
+    "schemas/README.md",
+    "schemas/history/sample-0.7-3be2a1f.json",
+    "schemas/history/sample-0.7-5ac9daf.json",
+    "schemas/sample-0.1.json",
+    "schemas/sample-0.10.json",
+    "schemas/sample-0.2.json",
+    "schemas/sample-0.3.json",
+    "schemas/sample-0.4.json",
+    "schemas/sample-0.5.json",
+    "schemas/sample-0.6.json",
+    "schemas/sample-0.7.json",
     "schemas/sample-0.8.json",
     "schemas/sample-0.9.json",
     "src/synth_plot/config/overlap.py",
@@ -225,7 +239,7 @@ files = [
     "src/synth_plot/spec/resolution.py",
     "src/synth_plot/spec/selection.py",
     "src/synth_plot/spec/types.py",
-    "tests/fixtures/axis-encoding-schema-0.8.msgpack",
+    "tests/fixtures/axis-encoding-schema-0.10.msgpack",
     "tests/test_dataset_config.py",
     "tests/test_geometry.py",
     "tests/test_splits.py",
@@ -257,9 +271,11 @@ files = [
     "README.md",
     "docs/usage.md",
     "notebooks/03-replay-and-archives.ipynb",
+    "schemas/archives.md",
     "src/synth_plot/cli/diagnostics.py",
     "src/synth_plot/config/fonts.py",
     "src/synth_plot/config/records.py",
+    "src/synth_plot/spec/records.py",
     "src/synth_plot/storage/__init__.py",
     "src/synth_plot/storage/archive.py",
     "src/synth_plot/storage/bundles.py",

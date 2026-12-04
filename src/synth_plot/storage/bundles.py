@@ -87,11 +87,17 @@ def _write_bundle(path: Path, sample: Sample, configuration: str) -> None:
         with ZipFile(temp, "w") as bundle, BytesIO() as packed:
             archive_fields_and_options = dict[str, Any](arrays, allow_pickle=False)
             np.savez_compressed(packed, **archive_fields_and_options)
+            payload = packed.getvalue()
+            metadata["arrays_digest"] = byte_sha256(payload)
             bundle.writestr(
                 ZipInfo("rgb.png"), encode_png(Image.fromarray(sample.image))
             )
-            bundle.writestr(ZipInfo("arrays.npz"), packed.getvalue())
-            bundle.writestr(ZipInfo("sample.json"), encode_standard_json(metadata))
+            bundle.writestr(ZipInfo("arrays.npz"), payload)
+            header = encode_standard_json(metadata)
+            bundle.writestr(ZipInfo("sample.json"), header)
+            bundle.writestr(
+                ZipInfo("sample.sha256"), byte_sha256(header).encode("ascii")
+            )
         os.replace(temp, path)
 
 
@@ -118,9 +124,16 @@ def _header(bundle: ZipFile) -> Any:
         The decoded archive header.
 
     Raises:
-        ValueError: The ZIP bundle has unsupported schema settings.
+        ValueError: The ZIP bundle has an invalid checksum or schema.
     """
-    info = decode_json(bundle.read("sample.json"))
+    header = bundle.read("sample.json")
+    try:
+        expected_digest = bundle.read("sample.sha256")
+    except KeyError as exc:
+        raise ValueError("Sample header checksum is missing") from exc
+    if byte_sha256(header).encode("ascii") != expected_digest:
+        raise ValueError("Sample header checksum mismatch")
+    info = decode_json(header)
     if info["sample"]["schema"] != SCHEMA:
         raise ValueError(f"Unsupported sample schema {info['sample']['schema']}")
     if info["sample"].get("spec_format") != SPEC_FORMAT:
@@ -160,7 +173,23 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
         image = decode_rgb(bundle.read("rgb.png"))
         if byte_sha256(image.tobytes()) != info["image_digest"]:
             raise ValueError(f"Image checksum mismatch in {path}")
-        with np.load(BytesIO(bundle.read("arrays.npz")), allow_pickle=False) as arrays:
+        payload = bundle.read("arrays.npz")
+        if byte_sha256(payload) != info.get("arrays_digest"):
+            raise ValueError(f"Target array checksum mismatch in {path}")
+        records = info["instances"]
+        if len({record["id"] for record in records}) != len(records):
+            raise ValueError(f"Duplicate series ID in {path}")
+        with np.load(BytesIO(payload), allow_pickle=False) as arrays:
+            expected_names = set(info["maps"])
+            expected_names.update(
+                f"instance_{record['id']}_{name}"
+                for record in records
+                for name in INSTANCE_ARRAYS
+            )
+            if set(arrays.files) - {"_target_coverage"} != expected_names:
+                raise ValueError(
+                    f"Target array names do not match the header in {path}"
+                )
             maps = {name: arrays[name] for name in info["maps"]}
             retained_coverage = arrays.get("_target_coverage")
             instances = [
@@ -171,7 +200,7 @@ def _read_bundle(path: Path, configuration: str, split: str, index: int) -> Samp
                         for name in INSTANCE_ARRAYS
                     },
                 )
-                for record in info["instances"]
+                for record in records
             ]
     params = info["coordinates"]
     for axis in ("x", "y"):

@@ -1,5 +1,6 @@
 """Check configuration, deterministic sampling, and specification replay."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -515,18 +516,69 @@ def test_sample_cli_uses_resolved_spec(tmp_path: Path) -> None:
             assert "distance" not in targets
 
 
-def test_spec_schema_matches_published_file() -> None:
-
+def test_spec_schema_matches_published_file(capsys: pytest.CaptureFixture[str]) -> None:
+    """Compare the CLI schema with the active snapshot and check the history index."""
     from synth_plot.spec import SPEC_SCHEMA_VERSION, SampleSpec
 
-    schema = (
-        Path(__file__).resolve().parents[1]
-        / "schemas"
-        / f"sample-{SPEC_SCHEMA_VERSION}.json"
-    )
-    assert decode_json(schema.read_text(encoding="utf-8")) == decode_json(
+    directory = Path(__file__).resolve().parents[1] / "schemas"
+    active = directory / f"sample-{SPEC_SCHEMA_VERSION}.json"
+    assert main(["schema"]) == 0
+    assert capsys.readouterr().out == active.read_text(encoding="utf-8")
+    assert decode_json(active.read_bytes()) == decode_json(
         encode_json(json_schema(SampleSpec))
     )
+    index = (directory / "README.md").read_text(encoding="utf-8")
+    snapshots = {
+        path.relative_to(directory).as_posix()
+        for path in directory.rglob("sample-*.json")
+    }
+    links = {
+        row.split("](", 1)[1].split(")", 1)[0]
+        for row in index.splitlines()
+        if row.startswith("| [")
+    }
+    assert links == snapshots
+
+
+def test_schema_history_preserves_git_snapshots() -> None:
+    """Compare the snapshot files with all committed sample schema blobs."""
+    root = Path(__file__).resolve().parents[1]
+    if not (root / ".git").exists():
+        pytest.skip("Schema history verification requires the Git checkout")
+    history = subprocess.check_output(
+        [
+            "git",
+            "log",
+            "--first-parent",
+            "--format=",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--diff-filter=AM",
+            "HEAD",
+            "--",
+            "schemas/",
+        ],
+        cwd=root,
+        text=True,
+    )
+    committed = {
+        entry.split()[3]
+        for entry in history.splitlines()
+        if entry.startswith(":") and entry.endswith(".json")
+    }
+    snapshots = sorted(
+        path.relative_to(root).as_posix()
+        for path in (root / "schemas").rglob("sample-*.json")
+    )
+    present = subprocess.check_output(
+        ["git", "hash-object", "--stdin-paths"],
+        cwd=root,
+        input="\n".join(snapshots) + "\n",
+        text=True,
+    ).splitlines()
+    assert committed
+    assert committed <= set(present)
 
 
 def test_quality_tiers_resolve_size_and_dpi() -> None:
@@ -619,11 +671,11 @@ def test_default_resolved_axis_encoding_preserves_archived_identity() -> None:
     from synth_plot import SampleSpec
 
     packed = (
-        Path(__file__).parent / "fixtures/axis-encoding-schema-0.8.msgpack"
+        Path(__file__).parent / "fixtures/axis-encoding-schema-0.10.msgpack"
     ).read_bytes()
     original = decode_msgpack(packed, type=SampleSpec)
-    assert (original.schema_version, original.semantics_version) == ("0.8", "0.6")
-    assert original.sample_id == "e5a13140c94229256091c76647a4e1372e67c955"
+    assert (original.schema_version, original.semantics_version) == ("0.10", "0.6")
+    assert original.sample_id == "b23a36b68266ab1615591a5b954df15a25875738"
     assert original.encode() == packed
 
 
@@ -743,8 +795,26 @@ def test_split_can_clear_inherited_font_table(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "field", ["spec_format", "schema_version", "semantics_version"]
+)
+def test_spec_decoder_requires_format_and_versions(field: str) -> None:
+    """Reject saved specs that do not identify their contract."""
+    from msgspec import ValidationError
+    from msgspec.msgpack import encode as encode_msgpack
+
+    from synth_plot import SampleSpec
+
+    document = Generator("version-check").spec(0).document()
+    del document[field]
+    with pytest.raises(ValidationError, match=f"missing required field `{field}`"):
+        decode_msgpack(encode_msgpack(document), type=SampleSpec)
+
+
+@pytest.mark.parametrize(
     ("field", "value"),
     [
+        ("schema_version", "0.8"),
+        ("schema_version", "0.9"),
         ("schema_version", "1.0"),
         ("semantics_version", 0),
         ("semantics_version", "0.2"),
@@ -758,10 +828,10 @@ def test_spec_decoder_rejects_retired_versions(field: str, value: str | int) -> 
     from synth_plot import SampleSpec
 
     document = Generator("version-check").spec(0).document()
-    assert (document["schema_version"], document["semantics_version"]) == ("0.9", "0.6")
-    unmarked = {name: data for name, data in document.items() if name != "spec_format"}
-    with pytest.raises(ValidationError, match="spec_format"):
-        decode_msgpack(encode_msgpack(unmarked), type=SampleSpec)
+    assert (document["schema_version"], document["semantics_version"]) == (
+        "0.10",
+        "0.6",
+    )
     document[field] = value
     with pytest.raises(ValidationError, match=field):
         decode_msgpack(encode_msgpack(document), type=SampleSpec)

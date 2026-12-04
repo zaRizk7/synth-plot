@@ -96,6 +96,141 @@ def test_resume_repairs_bundle_with_corrupt_deflate_data(tmp_path: Path) -> None
     assert synth_plot.Dataset.offline(tmp_path)[0].metadata == source[0].metadata
 
 
+def test_zip_resume_repairs_arrays_from_another_sample(tmp_path: Path) -> None:
+    """Reject and replace target arrays from a different chart."""
+    from zipfile import ZipFile
+
+    import pytest
+
+    source = synth_plot.Generator(
+        "review-zip-targets",
+        space=synth_plot.SplitSpace(sizes=((240, 160),), quality=()),
+        profile=synth_plot.Profile(targets=("binary",)),
+    )
+    synth_plot.write_dataset(source, tmp_path, 2)
+    dataset = synth_plot.Dataset.offline(tmp_path)
+    expected = dataset[0]
+    assert not np.array_equal(expected.maps["binary"], dataset[1].maps["binary"])
+
+    path = tmp_path / "000000000.zip"
+    with ZipFile(path) as bundle:
+        members = {name: bundle.read(name) for name in bundle.namelist()}
+    with ZipFile(tmp_path / "000000001.zip") as bundle:
+        members["arrays.npz"] = bundle.read("arrays.npz")
+    with ZipFile(path, "w") as bundle:
+        for name, payload in members.items():
+            bundle.writestr(name, payload)
+
+    with pytest.raises(ValueError, match="Target array checksum mismatch"):
+        dataset[0]
+    synth_plot.write_dataset(source, tmp_path, 2)
+    actual = dataset[0]
+    assert actual.metadata == expected.metadata
+    np.testing.assert_array_equal(actual.image, expected.image)
+    np.testing.assert_array_equal(actual.maps["binary"], expected.maps["binary"])
+
+
+def test_zip_resume_repairs_missing_map_in_header(tmp_path: Path) -> None:
+    """Reject a header that hides a stored target array."""
+    from zipfile import ZipFile
+
+    import pytest
+    from msgspec.json import decode, encode
+
+    from synth_plot.utils.digest import byte_sha256
+
+    source = synth_plot.Generator(
+        "review-cycle2",
+        space=synth_plot.SplitSpace(sizes=((240, 160),)),
+        profile=synth_plot.Profile(targets=("binary",)),
+    )
+    synth_plot.write_dataset(source, tmp_path, 1)
+    path = tmp_path / "000000000.zip"
+    with ZipFile(path) as bundle:
+        members = {name: bundle.read(name) for name in bundle.namelist()}
+    header = decode(members["sample.json"])
+    assert header["maps"] == ["binary"]
+    header["maps"] = []
+    members["sample.json"] = encode(header)
+    members["sample.sha256"] = byte_sha256(members["sample.json"]).encode("ascii")
+    with ZipFile(path, "w") as bundle:
+        for name, payload in members.items():
+            bundle.writestr(name, payload)
+
+    dataset = synth_plot.Dataset.offline(tmp_path)
+    with pytest.raises(ValueError, match="Target array names"):
+        dataset[0]
+    synth_plot.write_dataset(source, tmp_path, 1)
+    np.testing.assert_array_equal(dataset[0].maps["binary"], source[0].maps["binary"])
+
+
+def test_zip_resume_repairs_duplicate_instance_records(tmp_path: Path) -> None:
+    """Reject two ZIP header records that refer to one series."""
+    from zipfile import ZipFile
+
+    import pytest
+    from msgspec.json import decode, encode
+
+    from synth_plot.sample.fingerprints import annotation_digest
+    from synth_plot.utils.digest import byte_sha256
+
+    source = synth_plot.Generator(
+        "cycle3-inventory-review",
+        space=synth_plot.SplitSpace(sizes=((192, 128),), instances=(1, 1)),
+        profile=synth_plot.Profile(targets=("binary", "points")),
+    )
+    synth_plot.write_dataset(source, tmp_path, 1)
+    path = tmp_path / "000000000.zip"
+    with ZipFile(path) as bundle:
+        members = {name: bundle.read(name) for name in bundle.namelist()}
+    header = decode(members["sample.json"])
+    (record,) = header["instances"]
+    header["instances"].append(record)
+    members["sample.json"] = encode(header)
+    members["sample.sha256"] = byte_sha256(members["sample.json"]).encode("ascii")
+    with ZipFile(path, "w") as bundle:
+        for name, payload in members.items():
+            bundle.writestr(name, payload)
+
+    dataset = synth_plot.Dataset.offline(tmp_path)
+    with pytest.raises(ValueError, match="Duplicate series ID"):
+        dataset[0]
+    synth_plot.write_dataset(source, tmp_path, 1)
+    assert annotation_digest(dataset[0]) == annotation_digest(source[0])
+
+
+def test_zip_resume_repairs_changed_coordinates(tmp_path: Path) -> None:
+    """Reject and replace a bundle whose coordinate metadata changed."""
+    from zipfile import ZipFile
+
+    import pytest
+    from msgspec.json import decode, encode
+
+    from synth_plot.sample.fingerprints import annotation_digest
+
+    source = synth_plot.Generator(
+        "exact-tree-header",
+        space=synth_plot.SplitSpace(sizes=((192, 128),)),
+        profile=synth_plot.Profile(targets=("binary", "points")),
+    )
+    synth_plot.write_dataset(source, tmp_path, 1)
+    path = tmp_path / "000000000.zip"
+    with ZipFile(path) as bundle:
+        members = {name: bundle.read(name) for name in bundle.namelist()}
+    header = decode(members["sample.json"])
+    header["coordinates"]["offset"][0] += 20
+    members["sample.json"] = encode(header)
+    with ZipFile(path, "w") as bundle:
+        for name, payload in members.items():
+            bundle.writestr(name, payload)
+
+    dataset = synth_plot.Dataset.offline(tmp_path)
+    with pytest.raises(ValueError, match="Sample header checksum mismatch"):
+        dataset[0]
+    synth_plot.write_dataset(source, tmp_path, 1)
+    assert annotation_digest(dataset[0]) == annotation_digest(source[0])
+
+
 def test_narrow_domain_derivatives_write_to_zip(tmp_path: Path) -> None:
     space = synth_plot.SplitSpace(
         families=("exponential",),
@@ -129,6 +264,8 @@ def test_zip_rejects_prototype_header_with_reused_versions(tmp_path: Path) -> No
     import pytest
     from msgspec.json import decode, encode
 
+    from synth_plot.utils.digest import byte_sha256
+
     profile = synth_plot.Profile(targets=("binary",))
     synth_plot.write_dataset(
         synth_plot.Generator("format-check", profile=profile), tmp_path, 1
@@ -139,6 +276,7 @@ def test_zip_rejects_prototype_header_with_reused_versions(tmp_path: Path) -> No
     header = decode(members["sample.json"])
     del header["sample"]["spec_format"]
     members["sample.json"] = encode(header)
+    members["sample.sha256"] = byte_sha256(members["sample.json"]).encode("ascii")
     with ZipFile(path, "w") as bundle:
         for name, payload in members.items():
             bundle.writestr(name, payload)

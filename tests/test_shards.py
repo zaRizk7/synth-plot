@@ -12,6 +12,39 @@ from msgspec.msgpack import decode as decode_msgpack
 from synth_plot import Dataset, Generator, SplitSpace
 
 
+@pytest.mark.parametrize(
+    ("format_name", "version", "retired"),
+    [("zip", "0.8", 1), ("shard", "0.7", 2), ("spec", "0.7", 2)],
+)
+def test_archive_versions_require_current_minor(
+    tmp_path: Path, format_name: str, version: str, retired: int
+) -> None:
+    """Publish minor versions and reject retired archive manifests."""
+    from synth_plot import write_dataset
+    from synth_plot.storage.shards.writer import write_shards
+
+    source = Generator("archive-version", space=SplitSpace(sizes=((160, 120),)))
+
+    def write() -> None:
+        if format_name == "zip":
+            write_dataset(source, tmp_path, count=1)
+        else:
+            write_shards(source, tmp_path, count=1, spec_only=format_name == "spec")
+
+    write()
+    path = tmp_path / "manifest.json"
+    manifest = decode_json(path.read_bytes())
+    assert manifest["schema"] == version
+    assert Dataset.offline(tmp_path)[0].metadata["schema"] == "0.8"
+    manifest["schema"] = retired
+    path.write_bytes(encode_json(manifest))
+    with pytest.raises(ValueError, match="schema"):
+        Dataset.offline(tmp_path)
+    with pytest.raises(ValueError, match="schema"):
+        write()
+    assert path.read_bytes() == encode_json(manifest)
+
+
 def test_shard_formats_match_online_and_resume(tmp_path: Path) -> None:
     from synth_plot.storage.shards.writer import write_shards
 
@@ -124,7 +157,7 @@ def test_compact_record_recovers_exact_paths_and_masks(tmp_path: Path) -> None:
         stream = bundle.extractfile(member)
         assert stream is not None
         record = decode_msgpack(stream.read(), type=Record)
-    assert record.version == 2
+    assert record.version == "0.7"
     assert "instance" in record.deferred_masks and "instance" not in record.maps
     assert all("path_data" not in item.arrays for item in record.instances)
     expected, actual = generator[0], Dataset.offline(tmp_path)[0]

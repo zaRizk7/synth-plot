@@ -8,7 +8,7 @@ from msgspec.structs import asdict, replace
 from ..config.appearance import AppearanceRule
 from ..config.dataset import matches_labels
 from ..config.settings import SplitSpace
-from ..render.agg import color_identity, stroke_identity
+from ..render.agg import line_color_identity, stroke_identity
 from ..sampling.keys import SampleKey
 from .records import THEMES, SampleSpec, Stroke
 
@@ -30,6 +30,14 @@ def appearance_for(
     return AppearanceRule(**changes)
 
 
+def _palette(space: SplitSpace, rule: AppearanceRule, style: str) -> tuple[str, ...]:
+    """Return the active palette, collapsed by effective line color when required."""
+    palette = rule.palette or space.drawing.palette or THEMES[style].palette
+    if rule.distinct_colors:
+        return tuple({line_color_identity(color): color for color in palette}.values())
+    return palette
+
+
 def _colors(
     key: SampleKey, spec: SampleSpec, space: SplitSpace, rule: AppearanceRule
 ) -> tuple[str, ...]:
@@ -37,13 +45,9 @@ def _colors(
     strokes = spec.appearance.strokes
     if rule.palette is None and not rule.distinct_colors:
         return tuple(stroke.color for stroke in strokes)
-    palette = (
-        rule.palette or space.drawing.palette or THEMES[spec.appearance.style].palette
-    )
-    if rule.distinct_colors:
-        palette = tuple({color_identity(color): color for color in palette}.values())
-        if len(palette) < len(strokes):
-            raise ValueError("Dataset appearance has too few distinct colors")
+    palette = _palette(space, rule, spec.appearance.style)
+    if rule.distinct_colors and len(palette) < len(strokes):
+        raise ValueError("Dataset appearance has too few distinct colors")
     selected = key.rng("dataset", "color").choice(
         len(palette), size=len(strokes), replace=not rule.distinct_colors
     )
@@ -73,8 +77,7 @@ def validate_capacity(
         )
     if rule.distinct_colors:
         for name in (style,) if style is not None else space.styles:
-            palette = rule.palette or space.drawing.palette or THEMES[name].palette
-            if len({color_identity(color) for color in palette}) < count:
+            if len(_palette(space, rule, name)) < count:
                 raise ValueError("Dataset appearance has too few distinct colors")
 
 

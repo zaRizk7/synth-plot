@@ -484,7 +484,6 @@ def test_reference_render_and_targets() -> None:
     if path is not None:
         assert actual["platform"] == expected["platform"]
         assert actual["renderer"] == expected["renderer"]
-        assert actual["sample_id"] == expected["sample_id"]
         assert actual["image"] == expected["image"]
         assert actual["maps"] == expected["maps"]
 

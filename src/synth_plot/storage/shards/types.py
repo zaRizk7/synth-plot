@@ -5,6 +5,10 @@ from typing import Annotated, Any, Literal
 from ...sample.types import Array
 from ...utils.metadata import describe_field
 
+type _ShardSchema = Literal["0.7"]
+
+SHARD_SCHEMA: _ShardSchema = "0.7"
+
 type _Offset = Annotated[
     int,
     describe_field("Byte offset of the member payload in the tar file."),
@@ -33,8 +37,8 @@ type _Entries[T] = Annotated[
     describe_field("Sample entries in index order."),
 ]
 type _Schema = Annotated[
-    Literal[2],
-    describe_field("Schema version of the serialized record."),
+    _ShardSchema,
+    describe_field("Schema version of the indexed archive layout."),
 ]
 type _Format = Annotated[
     Literal["shard", "spec"],
@@ -108,8 +112,8 @@ type _RecordDense = Annotated[
     describe_field("Configuration for reconstructing dense geometric targets."),
 ]
 type _Version = Annotated[
-    Literal[2],
-    describe_field("Version of this record or reference format."),
+    _ShardSchema,
+    describe_field("Indexed archive schema that defines this record."),
 ]
 type _RecordDeferredMasks = Annotated[
     tuple[str, ...],

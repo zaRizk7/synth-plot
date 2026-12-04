@@ -13,7 +13,9 @@ from ..sampling import Scene, sample_scene
 from ..sampling.keys import SampleKey
 from ..utils.digest import identity_digest
 from .records import (
+    SEMANTICS_VERSION,
     SPEC_FORMAT,
+    SPEC_SCHEMA_VERSION,
     THEMES,
     Appearance,
     ContentSpec,
@@ -270,6 +272,8 @@ def resolve(
         effects,
         space.sample_step,
         spec_format=SPEC_FORMAT,
+        schema_version=SPEC_SCHEMA_VERSION,
+        semantics_version=SEMANTICS_VERSION,
         font_asset=font_asset,
     )
 

@@ -8,6 +8,7 @@ import and restore the caller's environment afterward.
 
 import atexit
 import os
+import re
 import sys
 from collections.abc import Iterable
 from functools import cache
@@ -196,17 +197,26 @@ def validate_paint(
 ) -> None:
     """Check that Agg can interpret the requested color, style, and marker names."""
     for color in palette or ():
-        mpl.colors.to_rgba(color)
+        line_color_identity(color)
     for style in styles or ():
         stroke_identity(style, "None")
     for marker in markers or ():
         stroke_identity("-", marker)
 
 
-@cache
-def color_identity(color: str) -> tuple[float, float, float, float]:
-    """Return the canonical rgba channels of a Matplotlib color."""
-    return mpl.colors.to_rgba(color)
+def line_color_identity(color: str) -> tuple[float, float, float, float]:
+    """Resolve line color with the Agg default cycle and opacity override.
+
+    Args:
+        color: Matplotlib color name, value, or cycle alias.
+
+    Returns:
+        The normalized RGBA channels.
+    """
+    if re.fullmatch(r"C[0-9]+", color):
+        cycle = mpl.rcParamsDefault["axes.prop_cycle"].by_key().get("color", ["k"])
+        color = cycle[int(color[1:]) % len(cycle)]
+    return mpl.colors.to_rgba(color, alpha=1)
 
 
 @cache

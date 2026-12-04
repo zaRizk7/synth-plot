@@ -12,9 +12,9 @@ Apply these rules to implementation commits in this checkout. Use a Git message 
 
 The retained development history starts at package 0.1.0 and advances
 the minor for each feature commit. The first wire and render contracts
-start at 0.1. The current milestone uses package 0.19.0, sample
-schema 0.9, and render semantics 0.6. The three sequences advance
-independently. Increment only the minor during
+start at 0.1. The current milestone uses package 0.20.0, sample
+schema 0.10, render semantics 0.6, ZIP schema 0.8, and indexed
+archive schema 0.7. The sequences advance independently. Increment only the minor during
 pre-release development. Tie a schema bump to a wire-contract change.
 Tie a render semantics bump to a change in pixels or targets.
 Record the contract and evidence in the commit.
@@ -24,6 +24,7 @@ Record the contract and evidence in the commit.
 | Package | Use Commitizen from the last `vX.Y.Z` tag with `uv run cz bump --yes` at release. Before 1.0, features and breaking changes bump minor. Include fixes and performance changes in the next minor. From 1.0, fixes and performance changes bump patch, features bump minor, and breaking changes bump major. Verify this mapping with representative commit histories, including `perf` and the release to 1.0.0. Package version lives only in `pyproject.toml`. Read `__version__` from package metadata. Generate the changelog from commits. |
 | Schema | Use `MAJOR.MINOR`. Adding an optional field bumps minor with `feat(spec)`. Removing or retyping a field uses `feat(spec)!`. Bump minor before 1.0 and major from 1.0. Check the version against the generated JSON Schema diff. Keep field encoding versions independent. |
 | Render and target semantics | Use an independent `MAJOR.MINOR` version. Increase its minor number by one when a supported spec changes pixels or targets. Update its reference fixtures through a verified `poe golden-update` task. Make the change a `feat` or `fix` with `Semantics-Change:`. |
+| Archive schemas | Use independent `MAJOR.MINOR` versions for ZIP and indexed layouts. Bump the minor before 1.0 when a stored layout, encoding, or validation contract changes. Update the [archive history](../../../../schemas/archives.md) and check write, read, and resume. |
 | Dataset release | Take the package version, effective config hash, and manifest Merkle root on clean `main`. Publish 1.0.0 for the v1 dataset release. Use the tag commit time as `SOURCE_DATE_EPOCH` for release builds. |
 
 The history audit checks the version in both historical module layouts.

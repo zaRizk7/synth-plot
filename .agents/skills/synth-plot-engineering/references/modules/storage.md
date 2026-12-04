@@ -1,6 +1,6 @@
 # Archive readers and writers
 
-Start with `open_archive` for format selection. Use `write_dataset` for ZIP and `write_shards` for tar or spec-only storage. Check publication, interrupted first writes, and parity through `Dataset.offline`. The writer publishes the configuration marker atomically before creating shards.
+Start with `open_archive` for format selection. Use `write_dataset` for ZIP and `write_shards` for tar or spec-only storage. Check publication, interrupted first writes, and parity through `Dataset.offline`. The writer publishes the configuration marker atomically before creating shards. See the [archive history](../../../../../schemas/archives.md) for the separate ZIP and indexed schema versions.
 
 | Module | Responsibility |
 | --- | --- |
@@ -28,6 +28,8 @@ files = [
     "tools/check_shard_publication.py",
     "tools/verify_installed_replay.py",
     "README.md",
+    "schemas/archives.md",
+    "src/synth_plot/spec/records.py",
     "docs/usage.md",
     "notebooks/03-replay-and-archives.ipynb",
     "tests/test_acceptance.py",
