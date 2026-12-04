@@ -451,6 +451,7 @@ def robustness_report(
     stress = _scenario_stress(settings, groups, results)
     return {
         "count": count,
+        "protocol_version": settings.version,
         "split": source.split,
         "subset": source.subset,
         "conditions": summaries,

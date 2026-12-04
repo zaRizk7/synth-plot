@@ -1,6 +1,6 @@
 # Views and corruptions
 
-Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Check image and annotation alignment, retained paths, and view identity. Read the configured corruption protocol with `catalog()`. Follow metrics into `eval/`.
+Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Check image and annotation alignment, retained paths, and view identity. Read the configured corruption protocol with `catalog()`. Check that matched stochastic steps share draws. Follow metrics into `eval/`.
 
 | Module | Responsibility |
 | --- | --- |

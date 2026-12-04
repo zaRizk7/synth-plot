@@ -1,4 +1,4 @@
-version = 1
+version = 2
 
 # Levels run from mild to severe. Blur uses pixels. Noise uses RGB levels.
 [family.blur]

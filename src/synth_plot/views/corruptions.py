@@ -184,9 +184,19 @@ def view_pair(
     view_id = byte_sha256(deterministic_msgpack(payload))
     view = sample
     active = profile or sample.target_profile or Profile()
-    for index, step in enumerate(steps):
+    occurrences: dict[Step, int] = {}
+    for step in steps:
         magnitude = configuration.family[step.kind].levels[step.severity - 1]
-        entropy = int(byte_sha256(deterministic_msgpack([payload, index])), 16)
+        occurrence = occurrences.get(step, 0)
+        occurrences[step] = occurrence + 1
+        entropy = int(
+            byte_sha256(
+                deterministic_msgpack(
+                    [identifier, epoch, configuration.version, step, occurrence]
+                )
+            ),
+            16,
+        )
         if step.kind == "occlusion":
             view = _occlude(
                 view,
@@ -229,6 +239,7 @@ def view_pair(
         {
             "sample_id": view_id,
             "base_sample_id": identifier,
+            "view_protocol_version": configuration.version,
             "epoch": epoch,
             "view": [{"kind": step.kind, "severity": step.severity} for step in steps],
             "image_digest": byte_sha256(view.image.tobytes()),

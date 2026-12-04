@@ -478,3 +478,22 @@ def test_robustness_compares_same_eligible_samples() -> None:
     assert isinstance(pair, dict)
     assert pair["order_difference"] == pytest.approx(0)
     assert pair["order_pair_count"] == 1
+
+
+def test_matched_stochastic_steps_keep_the_same_seed() -> None:
+    """Share stochastic draws between matched occurrences in a protocol."""
+    from synth_plot import Profile
+    from synth_plot.views import Step, view_pair
+
+    base = Generator(
+        "notebook-training",
+        space=SplitSpace(sizes=((192, 128),)),
+        profile=Profile(targets=("binary",)),
+    )[0]
+    occlusion, brightness = Step("occlusion", 5), Step("brightness", 3)
+    _, single = view_pair(base, (occlusion,))
+    for steps in ((occlusion, brightness), (brightness, occlusion)):
+        _, added = view_pair(base, steps)
+        np.testing.assert_array_equal(single.maps["binary"], added.maps["binary"])
+        assert single.metadata["sample_id"] != added.metadata["sample_id"]
+        assert added.metadata["view_protocol_version"] == 2
