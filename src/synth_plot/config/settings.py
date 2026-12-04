@@ -155,6 +155,12 @@ class Drawing(Struct, frozen=True):
             ValueError: The drawing ranges, rates, layout, or style options are
                 invalid.
         """
+        self._validate_ranges()
+        self._validate_fonts_and_options()
+        self._validate_layout()
+
+    def _validate_ranges(self) -> None:
+        """Check numeric stroke, rate, and size settings."""
         for key in ("font_size", "marker_size", "line_width"):
             low, high = getattr(self, key)
             if not 0 < low <= high < float("inf"):
@@ -187,6 +193,9 @@ class Drawing(Struct, frozen=True):
         for key in ("dpi", "grid_width", "errorbar_width", "errorbar_cap_size"):
             if not 0 < getattr(self, key) < float("inf"):
                 raise ValueError(f"{key} must be positive and finite")
+
+    def _validate_fonts_and_options(self) -> None:
+        """Check font references and supported artist options."""
         for key in ("fonts", "labels", "line_styles", "markers", "legend_locations"):
             if not getattr(self, key):
                 raise ValueError(f"{key} must have at least one value")
@@ -197,10 +206,14 @@ class Drawing(Struct, frozen=True):
         for font in self.fonts:
             if font and font not in DEFAULT_FONTS and font not in self.font_files:
                 raise ValueError(f"Register a local file for custom font {font!r}")
+
         if not self.line_alpha or any(not 0 <= alpha <= 1 for alpha in self.line_alpha):
             raise ValueError("line_alpha must contain values between zero and one")
         if self.errorbar_stride < 1:
             raise ValueError("errorbar_stride must be positive")
+
+    def _validate_layout(self) -> None:
+        """Check relationships between layout edges and annotation positions."""
         if not self.left_margin[1] < self.right_edge <= 1:
             raise ValueError("right_edge must be greater than the left margin")
         if not self.bottom_margin[1] < self.top_edge <= 1:
@@ -318,6 +331,11 @@ class SamplingDistributions(Struct, frozen=True, forbid_unknown_fields=True):
             for name, (low, high) in bounds.items():
                 if not (isfinite(low) and isfinite(high - low) and low <= high):
                     raise ValueError(f"{family}.{name} requires ordered finite bounds")
+        self._validate_expression_domains()
+        self._validate_observation_ranges()
+
+    def _validate_expression_domains(self) -> None:
+        """Reject parameter ranges outside the expression evaluation domain."""
         rate = self.parameters["exponential"]["rate"]
         if rate[0] <= 0 <= rate[1] or any(bound / 2 == 0 for bound in rate):
             raise ValueError("exponential.rate bounds must keep rate / 2 nonzero")
@@ -338,7 +356,6 @@ class SamplingDistributions(Struct, frozen=True, forbid_unknown_fields=True):
             raise ValueError(
                 "chaotic.rate must be in (0, 4] and initial_state in (0, 1)"
             )
-        self._validate_observation_ranges()
 
     def _validate_observation_ranges(self) -> None:
         """Check numeric ranges for curve transforms and observation draws.
@@ -585,6 +602,10 @@ class SplitSpace(Struct, frozen=True):
         ):
             if not 0 <= rate <= 1:
                 raise ValueError("Rates must be between zero and one")
+        self._validate_encoding_and_provenance()
+
+    def _validate_encoding_and_provenance(self) -> None:
+        """Validate the output encoding range and provenance interval."""
         if self.jpeg_quality is not None and (
             len(self.jpeg_quality) != 2
             or any(type(value) is not int for value in self.jpeg_quality)

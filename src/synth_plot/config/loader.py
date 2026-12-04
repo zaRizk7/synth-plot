@@ -132,20 +132,8 @@ def decode_record[T](record: type[T], value: object, path: str) -> T:
         raise ValueError(f"{path}: {exc}") from exc
 
 
-def decode_space(table: Table, path: str) -> SplitSpace:
-    """Validate split options, including nested scale and holdout records.
-
-    Args:
-        table: Generation options for one split.
-        path: Dotted location of this split in the configuration.
-
-    Returns:
-        Typed settings with packaged defaults for omitted fields.
-
-    Raises:
-        ValueError: The table contains unsupported or invalid split settings.
-    """
-    values = table.copy()
+def _adapt_joint_choices(values: Table, path: str) -> None:
+    """Merge legacy joint entries into the typed choice input table."""
     joint = values.pop("joint", None)
     if joint is not None:
         if not isinstance(joint, list):
@@ -163,6 +151,10 @@ def decode_space(table: Table, path: str) -> SplitSpace:
                     option[name] = list(option[name].items())
             adapted.append(option)
         values["choices"] = [*choices, *adapted]
+
+
+def _decode_record_lists(values: Table, path: str) -> None:
+    """Decode lists of nested scale, selection, and quality records."""
     for key, record in (
         ("x_scales", AxisScale),
         ("y_scales", AxisScale),
@@ -181,6 +173,24 @@ def decode_space(table: Table, path: str) -> SplitSpace:
             decode_record(record, item, f"{path}.{key}[{index}]")
             for index, item in enumerate(items)
         ]
+
+
+def decode_space(table: Table, path: str) -> SplitSpace:
+    """Validate split options, including nested scale and holdout records.
+
+    Args:
+        table: Generation options for one split.
+        path: Dotted location of this split in the configuration.
+
+    Returns:
+        Typed settings with packaged defaults for omitted fields.
+
+    Raises:
+        ValueError: The table contains unsupported or invalid split settings.
+    """
+    values = table.copy()
+    _adapt_joint_choices(values, path)
+    _decode_record_lists(values, path)
     for key, settings_type in (("drawing", Drawing), ("observation", Observation)):
         if key not in values:
             continue
@@ -294,6 +304,48 @@ def preset_space(base: SplitSpace, overlay: Table, path: str) -> SplitSpace:
     return decode_space(merged, path)
 
 
+def _command_line_overlay(setting: str) -> Table:
+    """Expand one dotted command-line setting into an overlay.
+
+    Returns:
+        A nested table containing the setting.
+    """
+    key, equals, raw = setting.partition("=")
+    keys = key.split(".")
+    if not equals or any(not name or name == "replace" for name in keys):
+        raise ValueError(f"Expected a dotted key=value setting, got {setting!r}")
+    if raw == "null":
+        value: object = None
+    else:
+        try:
+            value = tomllib.loads(f"value = {raw}")["value"]
+        except tomllib.TOMLDecodeError:
+            value = raw
+    option: Table = {keys[-1]: value}
+    for name in reversed(keys[:-1]):
+        option = {name: option}
+    _resolve_overlay_paths(option, Path.cwd())
+    return option
+
+
+def _decode_quotas(quotas: object) -> dict[str, int]:
+    """Check counts and resolve the names of reserved subsets.
+
+    Returns:
+        The validated subset counts.
+    """
+    if not isinstance(quotas, dict) or any(
+        type(value) is not int or value < 0 for value in quotas.values()
+    ):
+        raise ValueError("quotas must map subset names to nonnegative integers")
+    if quotas:
+        from ..split.quotas import get_subset
+
+        for name in quotas:
+            get_subset(name.split("/", 1)[0], name)
+    return quotas
+
+
 def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     """Read ordered configuration overlays on top of the packaged defaults.
 
@@ -317,21 +369,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
         _resolve_overlay_paths(overlay, path.absolute().parent)
         document = merge_tables(document, overlay, str(path), defer_splits=True)
     for setting in settings:
-        key, equals, raw = setting.partition("=")
-        keys = key.split(".")
-        if not equals or any(not name or name == "replace" for name in keys):
-            raise ValueError(f"Expected a dotted key=value setting, got {setting!r}")
-        if raw == "null":
-            value: object = None
-        else:
-            try:
-                value = tomllib.loads(f"value = {raw}")["value"]
-            except tomllib.TOMLDecodeError:
-                value = raw
-        option: Table = {keys[-1]: value}
-        for name in reversed(keys[:-1]):
-            option = {name: option}
-        _resolve_overlay_paths(option, Path.cwd())
+        option = _command_line_overlay(setting)
         document = merge_tables(document, option, "--set", defer_splits=True)
     if extra := document.keys() - {
         "space",
@@ -345,16 +383,7 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     seed = document.get("seed", GENERATION_DEFAULTS["seed"])
     if not isinstance(seed, str):
         raise ValueError("seed must be a string")
-    quotas = document.get("quotas", {})
-    if not isinstance(quotas, dict) or any(
-        type(value) is not int or value < 0 for value in quotas.values()
-    ):
-        raise ValueError("quotas must map subset names to nonnegative integers")
-    if quotas:
-        from ..split.quotas import get_subset
-
-        for name in quotas:
-            get_subset(name.split("/", 1)[0], name)
+    quotas = _decode_quotas(document.get("quotas", {}))
     common = document.get("space", {})
     if not isinstance(common, dict):
         raise ValueError("space must be a table")
