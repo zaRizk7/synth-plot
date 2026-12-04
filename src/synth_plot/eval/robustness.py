@@ -12,7 +12,7 @@ import numpy as np
 from msgspec import Struct, convert, field
 
 from ..fields.masks import mask_iou
-from ..sample.records import Sample
+from ..sample.records import Profile, Sample
 from ..sample.types import JSON
 from ..sampling.keys import SampleKey
 from ..utils.workers import ordered_spawn
@@ -126,6 +126,30 @@ def _report_conditions(
     return family_names, conditions, scenario_subsets
 
 
+def _visible_points(sample: Sample) -> int:
+    """Count eligible path points across all plotted series.
+
+    Returns:
+        The number of visible path points.
+    """
+    return sum(int(np.count_nonzero(item.visible)) for item in sample.paths_for_targets)
+
+
+def _warp_consistency(base: Sample, derived: Sample, profile: Profile) -> float | None:
+    """Compare the binary masks after mapping a derived view back to its base.
+
+    Returns:
+        Mask agreement, or None if unavailable.
+    """
+    value = derived.metadata.get("warp")
+    if isinstance(value, dict) and "binary" in base.maps and "binary" in derived.maps:
+        warp = convert(value, type=Warp)
+        old_size = (base.image.shape[1], base.image.shape[0])
+        restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
+        return mask_iou(base.maps["binary"], restored.maps["binary"])
+    return None
+
+
 def _measure_sample(
     index: int,
     *,
@@ -148,23 +172,19 @@ def _measure_sample(
     Returns:
         Measurements keyed by condition.
     """
-    profile = source.profile
     base = source.sample(index, retain_paths=True)
     results = {name: _ConditionStats() for name in conditions}
     identifier = base.metadata.get("sample_id")
     if not isinstance(identifier, str):
         raise ValueError("Robustness measurements require a sample ID")
     initial = score(base)
-    visible = sum(np.count_nonzero(item.visible) for item in base.paths_for_targets)
+    visible = _visible_points(base)
     for name, steps in conditions.items():
-        _, derived = view_pair(base, steps, profile=profile)
+        _, derived = view_pair(base, steps, profile=source.profile)
         ssim = measure_similarity(base, derived)
         final = score(derived)
-        remaining = sum(
-            np.count_nonzero(item.visible) for item in derived.paths_for_targets
-        )
         weak = ssim < settings.image_floor or (
-            visible and remaining / visible < settings.visibility_floor
+            visible and _visible_points(derived) / visible < settings.visibility_floor
         )
         stats = results[name]
         stats.pairs.append(
@@ -187,19 +207,12 @@ def _measure_sample(
         elif final == 0:
             stats.relative[identifier] = 1.0
         stats.flips += int((initial >= 0.5) != (final >= 0.5))
-        value = derived.metadata.get("warp")
         if (
-            isinstance(value, dict)
-            and len(steps) == 1
-            and "binary" in base.maps
-            and "binary" in derived.maps
+            len(steps) == 1
+            and (consistency := _warp_consistency(base, derived, source.profile))
+            is not None
         ):
-            warp = convert(value, type=Warp)
-            old_size = (base.image.shape[1], base.image.shape[0])
-            restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
-            stats.consistency.append(
-                mask_iou(base.maps["binary"], restored.maps["binary"])
-            )
+            stats.consistency.append(consistency)
     return results
 
 
