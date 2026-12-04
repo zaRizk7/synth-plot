@@ -15,6 +15,39 @@ from ..sample.records import Sample
 from ..utils.images import encode_png
 
 
+def _gallery_card(sample: Sample) -> str:
+    """Draw native path annotations and encode a standalone image card.
+
+    Returns:
+        HTML for the image and its caption.
+    """
+    metadata = sample.metadata
+    image = Image.fromarray(sample.image).convert("RGB")
+    overlay = ImageDraw.Draw(image)
+    chart = metadata.get("anatomy")
+    if (
+        isinstance(chart, dict)
+        and isinstance(bounds := chart.get("axes"), list)
+        and len(bounds) == 4
+    ):
+        overlay.rectangle(
+            tuple(float(str(value)) for value in bounds), outline="#00e0ff"
+        )
+    for instance in sample.instances:
+        for start, stop in instance.edges:
+            if instance.visible[start] and instance.visible[stop]:
+                ends = [
+                    tuple(float(value) for value in instance.path_image[index])
+                    for index in (start, stop)
+                ]
+                overlay.line(ends, fill="#ff00bb", width=1)
+    encoded = base64.b64encode(encode_png(image)).decode("ascii")
+    label = escape(
+        f"{metadata.get('split')} · {metadata.get('style')} · {metadata.get('index')}"
+    )
+    return f'<figure><img alt="{label}" src="data:image/png;base64,{encoded}"><figcaption>{label}</figcaption></figure>'
+
+
 def inspect_samples(
     samples: Iterable[Sample],
     output: Path,
@@ -63,32 +96,7 @@ def inspect_samples(
             not isinstance(reasons, dict) or reason not in reasons
         ):
             continue
-        image = Image.fromarray(sample.image).convert("RGB")
-        overlay = ImageDraw.Draw(image)
-        chart = metadata.get("anatomy")
-        if (
-            isinstance(chart, dict)
-            and isinstance(bounds := chart.get("axes"), list)
-            and len(bounds) == 4
-        ):
-            overlay.rectangle(
-                tuple(float(str(value)) for value in bounds), outline="#00e0ff"
-            )
-        for instance in sample.instances:
-            for start, stop in instance.edges:
-                if instance.visible[start] and instance.visible[stop]:
-                    ends = [
-                        tuple(float(value) for value in instance.path_image[index])
-                        for index in (start, stop)
-                    ]
-                    overlay.line(ends, fill="#ff00bb", width=1)
-        encoded = base64.b64encode(encode_png(image)).decode("ascii")
-        label = escape(
-            f"{metadata.get('split')} · {metadata.get('style')} · {metadata.get('index')}"
-        )
-        cards.append(
-            f'<figure><img alt="{label}" src="data:image/png;base64,{encoded}"><figcaption>{label}</figcaption></figure>'
-        )
+        cards.append(_gallery_card(sample))
         if len(cards) >= limit:
             break
     with output.open("x", encoding="utf-8") as stream:
