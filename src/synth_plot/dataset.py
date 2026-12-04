@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, overload
 
 from msgspec import Struct, field, to_builtins
 from msgspec.msgpack import decode
-from msgspec.structs import force_setattr, replace
+from msgspec.structs import asdict, force_setattr, replace
 
 from .config.dataset import DatasetSettings, allocate, decode_dataset_snapshot
 from .config.fonts import identify_font
@@ -45,6 +45,14 @@ if TYPE_CHECKING:
 SCHEMA = ARCHIVE_SCHEMA
 
 
+class _FiniteSpaceSnapshot(Struct, frozen=True):
+    """Encoded space and inputs used to validate it on construction."""
+
+    source: SplitSpace
+    encoded: bytes
+    context: tuple[str, str, bytes]
+
+
 class Generator(Struct, frozen=True, dict=True):
     """Deterministic source of chart specs and rendered samples by index."""
 
@@ -55,7 +63,7 @@ class Generator(Struct, frozen=True, dict=True):
     subset: SubsetName = None
 
     dataset_snapshot: _DatasetSnapshot = None
-    _space_snapshot: _DatasetSnapshot = None
+    _space_snapshot: _FiniteSpaceSnapshot | None = None
 
     def __post_init__(self) -> None:
         """Validate the seed, split name, and sampling rules.
@@ -69,26 +77,61 @@ class Generator(Struct, frozen=True, dict=True):
             or not self.split
         ):
             raise ValueError("Use a string seed and a nonempty split name")
-        if self._dataset is None:
+        if self.dataset_snapshot is None:
+            force_setattr(self, "_space_snapshot", None)
             validate_rules(self.space)
         else:
             if self.subset is not None:
                 raise ValueError(
                     "Finite datasets cannot be combined with an evaluation subset"
                 )
-            if self._space_snapshot is None:
-                force_setattr(
-                    self, "_space_snapshot", deterministic_msgpack(self.space)
-                )
-                for space in self._presets.values() or (self._finite_space,):
-                    self._dataset.validate_space(space)
-                    validate_rules(space, assigned_instances=self._has_instance_quota)
-                self._validate_overlap_placement()
-                self._validate_dataset_appearance()
+            self._initialize_finite_space(self.dataset_snapshot)
         if self.subset is not None:
             from .split.quotas import get_subset
 
             force_setattr(self, "subset", get_subset(self.split, self.subset).name)
+
+    def __reduce__(self) -> tuple[type[Generator], tuple[object, ...]]:
+        """Serialize the validated space for worker processes.
+
+        Returns:
+            The constructor and its arguments in field order.
+        """
+        fields = asdict(self)
+        if self._space_snapshot is not None:
+            space = self._finite_space
+            fields["space"] = space
+            fields["_space_snapshot"] = replace(self._space_snapshot, source=space)
+        return type(self), tuple(fields.values())
+
+    def _initialize_finite_space(self, dataset_snapshot: bytes) -> None:
+        """Validate a new finite space or reuse its worker snapshot.
+
+        Apply current recipe validation to legacy pickle arguments.
+
+        Args:
+            dataset_snapshot: Encoded recipe for this generator.
+        """
+        previous = self._space_snapshot
+        context = (self.seed, self.split, dataset_snapshot)
+        if isinstance(previous, bytes):
+            # Pickles from the first finite generator store the encoded space.
+            encoded = previous
+        elif previous is not None and previous.source is self.space:
+            if previous.context == context:
+                return
+            encoded = previous.encoded
+        else:
+            encoded = deterministic_msgpack(self.space)
+        force_setattr(
+            self, "_space_snapshot", _FiniteSpaceSnapshot(self.space, encoded, context)
+        )
+        dataset = decode_dataset_snapshot(dataset_snapshot)
+        for space in self._presets.values() or (self._finite_space,):
+            dataset.validate_space(space)
+            validate_rules(space, assigned_instances=self._has_instance_quota)
+        self._validate_overlap_placement()
+        self._validate_dataset_appearance()
 
     @cached_property
     def _reservation(self) -> Subset | None:
@@ -182,14 +225,14 @@ class Generator(Struct, frozen=True, dict=True):
         """Read the same immutable split input in the parent and workers."""
         if self._space_snapshot is None:
             return self.space
-        return decode(self._space_snapshot, type=SplitSpace)
+        return decode(self._space_snapshot.encoded, type=SplitSpace)
 
     @cached_property
     def _presets(self) -> dict[str, SplitSpace]:
         """Return compiled preset spaces shared within a worker."""
         if self._space_snapshot is None or self.dataset_snapshot is None:
             return {}
-        return _preset_spaces(self._space_snapshot, self.dataset_snapshot)
+        return _preset_spaces(self._space_snapshot.encoded, self.dataset_snapshot)
 
     def _validate_overlap_placement(self) -> None:
         """Check the selected scenes that can violate placement constraints."""
@@ -469,9 +512,12 @@ class Generator(Struct, frozen=True, dict=True):
         Returns:
             Archive settings with custom font digests in place of paths.
         """
-        settings: dict[str, Any] = to_builtins(self)
-        del settings["dataset_snapshot"]
-        del settings["_space_snapshot"]
+        settings: dict[str, Any] = {
+            "seed": self.seed,
+            "split": self.split,
+            "profile": to_builtins(self.profile),
+            "subset": self.subset,
+        }
         if self._dataset is not None:
             settings["dataset"] = to_builtins(self._dataset)
             settings["dataset_version"] = 2

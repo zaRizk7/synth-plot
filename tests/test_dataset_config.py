@@ -343,8 +343,13 @@ def test_overlap_miss_is_explicit_and_replays() -> None:
     assert 0 <= result.measurement.score <= 1
 
 
-def test_finite_split_snapshot_is_stable_after_public_space_mutation() -> None:
+def test_finite_split_snapshot_is_stable_after_public_space_mutation(
+    tmp_path: Path,
+) -> None:
+    """Send the original valid space to a worker after public inputs change."""
     import pickle
+
+    from synth_plot import Dataset
 
     source = load_config(
         settings=(
@@ -354,10 +359,81 @@ def test_finite_split_snapshot_is_stable_after_public_space_mutation() -> None:
     ).generator()
     before = source.spec(0)
     source.space.draws[0].when.clear()
+    source.space.distributions.parameters["linear"].clear()
     assert source.spec(0) == before
     restored = pickle.loads(pickle.dumps(source))
     assert restored.settings() == source.settings()
     assert restored.spec(0) == before
+    write_dataset(source, tmp_path, workers=2)
+    assert Dataset.offline(tmp_path)[0].metadata["sample_id"] == before.sample_id
+
+
+@pytest.mark.parametrize("valid_recipe", (True, False))
+def test_finite_generator_loads_legacy_pickle_arguments(valid_recipe: bool) -> None:
+    """Apply current recipe validation to the original pickle format."""
+    import pickle
+
+    from synth_plot import Generator
+    from synth_plot.utils.serialization import deterministic_msgpack
+
+    palette = '["red","blue"]' if valid_recipe else '["#ff000080","#ff0000ff"]'
+    config = load_config(
+        settings=(
+            "dataset.count=1",
+            "space.instances=[2,2]",
+            "space.sizes=[[240,160]]",
+            "space.quality=[]",
+            f"dataset.appearance=[{{distinct_colors=true,palette={palette}}}]",
+        )
+    )
+    assert config.dataset is not None
+
+    class LegacyPickle:
+        def __reduce__(self) -> tuple[type[Generator], tuple[object, ...]]:
+            return Generator, (
+                config.seed,
+                "train",
+                config.space,
+                config.profile,
+                None,
+                deterministic_msgpack(config.dataset),
+                deterministic_msgpack(config.space),
+            )
+
+    payload = pickle.dumps(LegacyPickle())
+    if not valid_recipe:
+        with pytest.raises(ValueError, match="too few distinct colors"):
+            pickle.loads(payload)
+        return
+    restored = pickle.loads(payload)
+    source = config.generator()
+    assert restored.settings() == source.settings()
+    assert restored.spec(0) == source.spec(0)
+
+
+def test_replacing_finite_space_refreshes_snapshot() -> None:
+    """Resolve a new finite space without changing the original generator."""
+    import pickle
+
+    from msgspec.structs import replace
+
+    source = load_config(
+        settings=(
+            "dataset.count=1",
+            "space.sizes=[[240,160]]",
+            "space.quality=[]",
+            "space.instances=[2,2]",
+            'dataset.appearance=[{distinct_colors=true,palette=["red","blue"]}]',
+        )
+    ).generator()
+    before = source.spec(0)
+    updated = replace(source, space=replace(source.space, sizes=((320, 200),)))
+    assert updated.spec(0).content.size == (320, 200)
+    assert pickle.loads(pickle.dumps(updated)).spec(0) == updated.spec(0)
+    assert updated.settings() != source.settings()
+    assert source.spec(0) == before
+    with pytest.raises(ValueError, match="too few distinct colors"):
+        replace(source, space=replace(source.space, instances=(3, 3)))
 
 
 def test_overlap_measurement_counts_proximity_and_pair_regions() -> None:

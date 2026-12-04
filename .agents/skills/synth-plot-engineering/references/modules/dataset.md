@@ -4,7 +4,10 @@ Start with `Generator` for deterministic indexing and `Dataset` for online or of
 
 Changing the annotation profile keeps the finite sample ID. Archive
 settings still include the profile. The finite dataset settings version
-also binds resume to the sample identity rule.
+also binds resume to the sample identity rule. A finite generator keeps its
+validated space snapshot when pickled. Copying it with a replacement space
+validates and captures the replacement. The generator restores legacy
+pickles when their saved recipes pass current validation.
 
 Check the first matching overlap rule before placement. A chart with
 one curve skips placement. For a chart with two or more curves, place
