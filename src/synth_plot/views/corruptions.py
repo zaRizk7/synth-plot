@@ -98,7 +98,7 @@ def _occlude(
         sample: Chart image and its aligned annotations.
         fraction: Requested fraction of the image area covered by the occlusion.
         rng: Random generator reserved for this operation.
-        profile: Controls which targets to compute and return.
+        profile: Field settings for rebuilding existing targets.
 
     Returns:
         The modified sample with an updated visibility layer.
@@ -166,7 +166,7 @@ def view_pair(
         sample: Chart image and its aligned annotations.
         steps: Ordered corruption steps applied to the derived view.
         epoch: Nonnegative epoch number used in deterministic ordering.
-        profile: Controls which targets to compute and return.
+        profile: Field settings for rebuilding existing targets.
 
     Returns:
         The base chart and an independently identified derived view.
@@ -184,6 +184,7 @@ def view_pair(
     view_id = byte_sha256(deterministic_msgpack(payload))
     view = sample
     active = profile or sample.target_profile or Profile()
+    composed: Warp | None = None
     occurrences: dict[Step, int] = {}
     for step in steps:
         magnitude = configuration.family[step.kind].levels[step.severity - 1]
@@ -220,6 +221,7 @@ def view_pair(
                     ),
                 )
             view = warp_sample(view, warp, profile=active)
+            composed = warp if composed is None else composed.then(warp)
         elif step.kind == "brightness":
             image = np.clip(np.rint(view.image * magnitude), 0, 255).astype(np.uint8)
             view = replace(view, image=image)
@@ -235,6 +237,10 @@ def view_pair(
                 ),
             )
     metadata = dict(view.metadata)
+    if composed is None:
+        metadata.pop("warp", None)
+    else:
+        metadata["warp"] = {**composed.document()}
     metadata.update(
         {
             "sample_id": view_id,

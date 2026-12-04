@@ -54,6 +54,33 @@ class Warp(Struct, frozen=True):
         """
         return coords * self.scale + self.offset
 
+    def then(self, following: Warp) -> Warp:
+        """Compose this transform with the next source-to-output transform.
+
+        Args:
+            following: Transform from this output to the final image.
+
+        Returns:
+            A mapping from the first input frame to the final output frame.
+        """
+        sx, sy = self.scale
+        dx, dy = self.offset
+        fx, fy = following.scale
+        ox, oy = following.offset
+        return Warp((sx * fx, sy * fy), (dx * fx + ox, dy * fy + oy), following.size)
+
+    def document(self) -> dict[str, JSON]:
+        """Encode this mapping for a sample's metadata.
+
+        Returns:
+            Affine scale, offset, and output size in axis order.
+        """
+        return {
+            "scale": list(self.scale),
+            "offset": list(self.offset),
+            "size": list(self.size),
+        }
+
     def inverse(self, size: tuple[int, int]) -> Warp:
         """Return the output-to-source transform for a source canvas.
 
@@ -138,7 +165,8 @@ def _rebuild_dense_fields(
         targets: Available target names on the source sample.
         instances: Transformed instance paths and visibility.
         shape: Raster height and width, in array order.
-        profile: Controls which targets to compute and return.
+        profile: Overrides field radius, affinity steps, and landmark sigma.
+            The warp preserves the source target set.
 
     Returns:
         Dense fields on the output grid.
@@ -190,7 +218,8 @@ def warp_sample(
     Args:
         sample: Chart image and its aligned annotations.
         warp: Affine source-to-output mapping and output dimensions.
-        profile: Controls which targets to compute and return.
+        profile: Overrides field radius, affinity steps, and landmark sigma.
+            The warp preserves the source target set.
 
     Returns:
         A chart whose image and annotations share the new coordinate system.
@@ -288,11 +317,8 @@ def warp_sample(
         chart.update(
             {"pixel_scale": list(frame.scale), "pixel_offset": list(frame.offset)}
         )
-    metadata["warp"] = {
-        "scale": list(warp.scale),
-        "offset": list(warp.offset),
-        "size": list(warp.size),
-    }
+    warp_document: JSON = {**warp.document()}
+    metadata["warp"] = warp_document
     if "image_digest" in metadata:
         metadata["image_digest"] = byte_sha256(warped.tobytes())
     if isinstance(source_id := sample.metadata.get("sample_id"), str):

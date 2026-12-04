@@ -227,6 +227,9 @@ The evaluation ranks can have different batch counts.
   and exact assignment. Robustness protocol 2 uses shared stochastic
   draws for matching steps. Order and interaction estimates use sample IDs
   that are eligible in every condition used by that estimate.
+- Read `view.metadata["warp"]` as the affine mapping from the chart named by
+  `base_sample_id` to the view. A composed view records the combined
+  geometry. Pass a `profile` to change how a warp rebuilds its existing maps.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to
   freeze the selection and `manifest verify --regenerate` to compare it
   with regenerated samples. Pass the original configuration. Use the package

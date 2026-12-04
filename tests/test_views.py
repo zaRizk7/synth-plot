@@ -497,3 +497,33 @@ def test_matched_stochastic_steps_keep_the_same_seed() -> None:
         np.testing.assert_array_equal(single.maps["binary"], added.maps["binary"])
         assert single.metadata["sample_id"] != added.metadata["sample_id"]
         assert added.metadata["view_protocol_version"] == 2
+
+
+def test_view_warp_maps_base_to_final_and_profile_keeps_targets() -> None:
+    """Compose geometry once from the declared base to the final frame."""
+    from msgspec import convert
+
+    from synth_plot import Profile
+    from synth_plot.views import Step, Warp, view_pair, warp_sample
+
+    base = Generator(
+        "composed-warp",
+        space=SplitSpace(sizes=((192, 128),)),
+        profile=Profile(targets=("points", "distance")),
+    )[0]
+    _, view = view_pair(base, (Step("shift", 5), Step("thumbnail", 3)))
+    assert view.metadata["base_sample_id"] == base.metadata["sample_id"]
+    warp = convert(view.metadata["warp"], Warp)
+    np.testing.assert_allclose(
+        warp.points(base.instances[0].path_image), view.instances[0].path_image
+    )
+    changed = warp_sample(
+        base, warp, profile=Profile(targets=("binary",), field_radius=1)
+    )
+    assert set(changed.maps) == {"distance"}
+    assert (
+        changed.target_profile is not None and changed.target_profile.field_radius == 1
+    )
+    _, bright = view_pair(view, (Step("brightness", 3),))
+    assert bright.metadata["base_sample_id"] == view.metadata["sample_id"]
+    assert "warp" not in bright.metadata
