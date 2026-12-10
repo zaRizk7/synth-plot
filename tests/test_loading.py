@@ -1011,14 +1011,38 @@ def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
 
 def test_missing_stored_data_names_the_setting() -> None:
     bare = Generator("bare", profile=Profile(targets=("binary",)))[0]
-    with pytest.raises(ValueError, match="distance.*profile.fields"):
+    with pytest.raises(ValueError, match="distance.*profile.fields.*profile.targets"):
         loading(fields=["distance"]).prepare(bare, split="train")
-    with pytest.raises(ValueError, match="boxes.*anatomy.*profile.anatomy"):
+    with pytest.raises(ValueError, match="boxes.*anatomy.*profile.anatomy.*targets"):
         loading(fields=["boxes"]).prepare(bare, split="train")
     paths = Generator("bare", profile=Profile(targets=("distance",)))[0]
-    with pytest.raises(ValueError, match="amodal.*coverage.*profile.masks"):
+    with pytest.raises(ValueError, match="amodal.*coverage.*profile.masks.*targets"):
         loading(fields=["amodal"]).prepare(paths, split="train")
     assert loading(fields=["distance"]).prepare(bare, split="predict").maps == {}
+
+
+def test_fields_need_a_series_slot_source() -> None:
+    anatomy = Generator("slots", profile=Profile(targets=("anatomy",)))[0]
+    with pytest.raises(ValueError, match="series_present.*profile.masks.*targets"):
+        loading(fields=["boxes"]).prepare(anatomy, split="train")
+    stored = Generator("slots", profile=Profile(targets=("anatomy", "coverage")))[0]
+    item = loading(fields=["boxes"]).prepare(stored, split="train")
+    slots = len(stored.maps["coverage"])
+    assert slots > 0 and item.series_present.tolist() == [True] * slots
+    sample = chart()
+    fewer = replace(
+        sample, maps={**sample.maps, "coverage": sample.maps["coverage"][:1]}
+    )
+    with pytest.raises(ValueError, match=r"id \d+, but the chart has 1 series slots"):
+        loading(fields=["boxes"]).prepare(fewer, split="train")
+
+
+def test_size_index_must_name_a_split_size() -> None:
+    sizes = [{"width": 64, "height": 64}]
+    defn = loading(fields=["centerline"], geometry={"mode": "letterbox", "size": sizes})
+    for size in (1, -1):
+        with pytest.raises(ValueError, match=r"train split's geometry\.size, which"):
+            defn.prepare(chart(), split="train", size=size)
 
 
 FIELDS = ["binary", "amodal", "centerline", "keypoints", "points", "boxes"]

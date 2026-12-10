@@ -72,12 +72,24 @@ if TYPE_CHECKING:
 
 _INK_MAPS = ("coverage", "visible_coverage")
 _PATH_TIERS = frozenset({"points", *RETAINED_PATH_FIELDS})
-_INK_NEED = ("the coverage and visible_coverage maps", "profile.masks = true")
+_INK_NEED = (
+    "the coverage and visible_coverage maps",
+    "profile.masks = true, or with both maps in profile.targets",
+)
 _PATH_NEED = (
     "the retained series paths (instances or target_paths)",
-    "profile.fields = true or profile.points = true",
+    "profile.fields = true or profile.points = true, "
+    "or with a path field such as distance in profile.targets",
 )
-_BOX_NEED = ('the chart anatomy in metadata["anatomy"]', "profile.anatomy = true")
+_BOX_NEED = (
+    'the chart anatomy in metadata["anatomy"]',
+    "profile.anatomy = true, or with anatomy in profile.targets",
+)
+_SLOT_NEED = (
+    "the series paths or the coverage map",
+    "profile.points, profile.fields, or profile.masks = true, "
+    "or with coverage or a path field in profile.targets",
+)
 
 
 class FieldMap(Struct):
@@ -96,7 +108,12 @@ class SourceRef(Struct, frozen=True):
 
 
 class Item(Struct):
-    """One placed chart with the fields that its split loads, in output pixels."""
+    """One placed chart with the fields that its split loads, in output pixels.
+
+    At an identity placement, `image` and the stride-1 coverage fields may
+    share memory with the source chart. Copy an array before editing it in
+    place.
+    """
 
     image: _ItemImage
     valid: _ItemValid
@@ -116,7 +133,8 @@ def requirements(sample: Sample, fields: Collection[str]) -> None:
 
     Ink fields need the coverage and visible coverage maps. Path fields,
     keypoints, and points need the retained series paths. Boxes need the chart
-    anatomy.
+    anatomy. Every split with fields loads `series_present`, which counts the
+    series from the paths or the coverage map.
 
     Args:
         sample: Chart to load.
@@ -134,6 +152,12 @@ def requirements(sample: Sample, fields: Collection[str]) -> None:
                 f"{name} needs {data}, which this chart does not store. "
                 f"Generate the charts with {setting}"
             )
+    if fields and not (_has_paths(sample) or "coverage" in sample.maps):
+        data, setting = _SLOT_NEED
+        raise ValueError(
+            f"series_present needs {data}, which this chart does not store. "
+            f"Generate the charts with {setting}"
+        )
 
 
 def _missing(sample: Sample, name: str) -> tuple[str, str] | None:
@@ -193,7 +217,9 @@ def prepare(
         series slots, and the records in output pixels.
 
     Raises:
-        ValueError: The chart lacks the stored data of a requested field.
+        ValueError: The chart lacks the stored data of a requested field, a
+            series path has no coverage slot, or `size` is not an index into
+            the split's sizes.
     """
     fields = loading.split_fields(split)
     requirements(sample, fields)
@@ -203,9 +229,9 @@ def prepare(
     )
     if not fields:
         return item
-    paths = placed.paths_for_targets
+    coverage = sample.maps.get("coverage")
     present = _series_present(
-        paths, len(placed.maps["coverage"]) if ink else len(paths)
+        placed.paths_for_targets, None if coverage is None else len(coverage)
     )
     keypoints, points, boxes = _records(loading, placed, item.transform, fields)
     return replace(
@@ -242,6 +268,11 @@ def _placed(
         size = size_for(
             geometry, source=(width, height), sample_id=sample_id, batch_key=None
         )
+    elif not 0 <= size < len(geometry.size):
+        raise ValueError(
+            f"size {size} is not an index into the {split} split's "
+            f"geometry.size, which lists {len(geometry.size)} sizes"
+        )
     transform = place((width, height), geometry.size[size], geometry)
     placed, valid = apply_geometry(
         sample, transform, geometry, maps=_INK_MAPS if ink else ()
@@ -254,17 +285,34 @@ def _placed(
     return item, placed
 
 
-def _series_present(paths: list[Instance], slots: int) -> Array:
+def _series_present(paths: list[Instance], coverage: int | None) -> Array:
     """Mark the series slots whose instance exists.
 
-    A chart without retained paths has a series in every coverage slot.
+    The coverage map sets the slot count when the chart stores it, and the
+    largest series id sets it otherwise. A chart without retained paths has a
+    series in every coverage slot.
+
+    Args:
+        paths: Retained series paths, with one-based series ids.
+        coverage: Number of coverage slots, or None without a coverage map.
 
     Returns:
         A `(slots,)` bool array.
+
+    Raises:
+        ValueError: A series id exceeds the coverage slots.
     """
-    if not paths:
-        return np.ones(slots, dtype=bool)
-    return np.isin(np.arange(1, slots + 1), [item.id for item in paths])
+    ids = [item.id for item in paths]
+    if coverage is None:
+        return np.isin(np.arange(1, max(ids, default=0) + 1), ids)
+    if not ids:
+        return np.ones(coverage, dtype=bool)
+    if max(ids) > coverage:
+        raise ValueError(
+            f"A series path has id {max(ids)}, but the chart has "
+            f"{coverage} series slots in its coverage map"
+        )
+    return np.isin(np.arange(1, coverage + 1), ids)
 
 
 def _dense_fields(

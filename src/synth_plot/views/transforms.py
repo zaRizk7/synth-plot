@@ -480,12 +480,12 @@ def _warp_raster(
 def valid_region(sample: Sample) -> Array:
     """Mark the pixels whose centre maps inside the chart that was warped.
 
-    Args:
-        sample: A chart, with or without a recorded warp.
-
     The region comes from the composed warp of a chain. Intermediate
     canvases are not clipped, so a crop followed by a shift back reads as
     valid where the crop removed content.
+
+    Args:
+        sample: A chart, with or without a recorded warp.
 
     Returns:
         A boolean array in image shape. A chart without a recorded source is

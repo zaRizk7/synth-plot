@@ -124,7 +124,8 @@ def apply_geometry(
         sample: Source chart.
         transform: Placement from `place`.
         geometry: Fill color for the pixels outside the chart.
-        maps: Names of the maps to resample. Other maps are dropped.
+        maps: Names of the maps to resample when the chart is warped. A
+            warp drops the other maps; an identity placement keeps them all.
 
     Returns:
         The warped chart and a boolean `(H, W)` mask that is true where the
