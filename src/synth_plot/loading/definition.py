@@ -74,6 +74,9 @@ INK_FIELDS: tuple[str, ...] = (
     "soft",
     "ambiguous",
 )
+FLOAT_INK_FIELDS = frozenset(
+    {"coverage", "visible_coverage", "occluded_coverage", "soft"}
+)
 PATH_FIELDS: tuple[str, ...] = (
     "centerline",
     "distance",
@@ -262,6 +265,7 @@ class SplitOverride(Struct, frozen=True):
 
 _MAP_KEYS: dict[str, frozenset[str]] = {
     **dict.fromkeys(INK_FIELDS, frozenset({"strides", "threshold"})),
+    **dict.fromkeys(FLOAT_INK_FIELDS, frozenset({"strides"})),
     "centerline": frozenset({"strides"}),
     **dict.fromkeys(
         ("distance", "offset", "tangent", "field_instance"),

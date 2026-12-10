@@ -21,9 +21,7 @@ from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..render.layers import stroke_segments
 from ..sample.records import Instance, Sample
 from ..sample.types import Array, Box
-from .definition import SERIES_MAPS, MapOptions, Options, option_of
-
-_FLOAT_FIELDS = frozenset({"coverage", "visible_coverage", "occluded_coverage", "soft"})
+from .definition import FLOAT_INK_FIELDS, SERIES_MAPS, MapOptions, Options, option_of
 
 
 def downsample(values: Array, stride: int, *, reduce: Literal["mean", "any"]) -> Array:
@@ -112,7 +110,7 @@ def ink_maps(
     """
     requested = set(names)
     maps: dict[str, Array] = {}
-    soft = requested & _FLOAT_FIELDS
+    soft = requested & FLOAT_INK_FIELDS
     if soft:
         maps.update(
             segmentation(
@@ -122,7 +120,7 @@ def ink_maps(
                 order,
             )
         )
-    hard = requested - _FLOAT_FIELDS
+    hard = requested - FLOAT_INK_FIELDS
     if hard:
         inked = [
             np.where(array > threshold, array, 0).astype(array.dtype)

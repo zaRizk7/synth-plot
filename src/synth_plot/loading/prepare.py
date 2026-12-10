@@ -20,6 +20,7 @@ from ..sample.coordinates import Coordinates
 from ..sample.records import Instance, Sample
 from ..sample.types import Array, Box
 from .definition import (
+    FLOAT_INK_FIELDS,
     INK_FIELDS,
     PATH_FIELDS,
     RECORD_FIELDS,
@@ -361,10 +362,15 @@ def _ink_grid(
     """
     coverage, visible = (sample.maps[key] for key in _INK_MAPS)
     order = draw_order(sample, len(coverage))
+    # Float fields ignore the threshold, so they join any threshold's group.
     by_threshold: dict[float, list[str]] = {}
     for name in names:
         threshold = option_of(loading.options, name, MapOptions).threshold
-        key = required_option(threshold, name, "threshold")
+        key = (
+            0.0
+            if name in FLOAT_INK_FIELDS
+            else required_option(threshold, name, "threshold")
+        )
         by_threshold.setdefault(key, []).append(name)
     fields: dict[str, FieldMap] = {}
     for threshold, group in by_threshold.items():

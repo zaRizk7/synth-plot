@@ -24,6 +24,7 @@ fill = [255, 255, 255]   # RGB padding colour.
 
 # Map options. Strides are output strides: stride s gives ceil(H/s) x ceil(W/s).
 # Threshold: a Boolean or label pixel is ink where coverage exceeds it.
+# The float fields, such as coverage and soft, take no threshold.
 # Radius, sigma, and steps are in pixels of each stride's own grid.
 
 [options.binary]
@@ -56,19 +57,15 @@ threshold = 0.0
 
 [options.coverage]
 strides = [1]
-threshold = 0.0
 
 [options.visible_coverage]
 strides = [1]
-threshold = 0.0
 
 [options.occluded_coverage]
 strides = [1]
-threshold = 0.0
 
 [options.soft]
 strides = [1]
-threshold = 0.0
 
 [options.ambiguous]
 strides = [1]

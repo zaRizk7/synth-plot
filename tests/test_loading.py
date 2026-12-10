@@ -118,6 +118,7 @@ def test_loading_rejects_unknown_and_irrelevant_keys() -> None:
     cases: tuple[tuple[Table, str], ...] = (
         ({"fields": ["geometric_coverage"]}, "geometric_coverage"),
         ({"options": {"binary": {"radius": 2.0}}}, "options.binary.radius"),
+        ({"options": {"soft": {"threshold": 0.3}}}, "options.soft.threshold"),
         ({"cache": {"path": "x"}}, "cache"),
     )
     for table, key in cases:
