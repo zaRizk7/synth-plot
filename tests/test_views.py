@@ -699,6 +699,32 @@ def test_warp_drops_contacts_outside_the_canvas() -> None:
     assert not _relationships(warped, "crosses")
 
 
+def test_warp_keeps_contacts_inside_the_canvas_and_recounts() -> None:
+    """Keep only in-view contact points, recount them, and compose warps."""
+    from synth_plot.views import Warp
+    from synth_plot.views.transforms import _warp_relationships
+
+    records: list[dict[str, JSON]] = [
+        {
+            "kind": "touches",
+            "count": 3,
+            "locations_image": [[10.0, 10.0], [60.0, 20.0], [50.0, 120.0]],
+        },
+        {"kind": "crosses", "count": 1, "locations_image": [[180.0, 5.0]]},
+        {"kind": "ink_overlap", "pixels": 40},
+    ]
+    _warp_relationships(records, Warp((2, 2), (-100, 0), (192, 128)))
+    assert records == [
+        {"kind": "touches", "count": 1, "locations_image": [[20.0, 40.0]]},
+        {"kind": "ink_overlap", "pixels": 160},
+    ]
+    _warp_relationships(records, Warp((0.5, 0.5), (0, 0), (96, 64)))
+    assert records == [
+        {"kind": "touches", "count": 1, "locations_image": [[10.0, 20.0]]},
+        {"kind": "ink_overlap", "pixels": 40},
+    ]
+
+
 def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
     """Clip stored landmark visibility when no landmark map rebuilds it."""
     from msgspec.structs import replace
