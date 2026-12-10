@@ -6,6 +6,7 @@ Pass `Collate(loading, split)` to a `DataLoader` as the collation function of `P
 | --- | --- |
 | [`torch/__init__.py`](../../../../../src/synth_plot/torch/__init__.py) | Optional PyTorch adapter with `Collate`, `Batch`, `Chart`, `SeriesView`, and `EpochSampler`. Import this module after installing the torch extra. |
 | [`torch/collate.py`](../../../../../src/synth_plot/torch/collate.py) | Pad prepared charts of one split into a batch of dense fields, records, and series slots, and select charts and series from it. |
+| [`torch/sampler.py`](../../../../../src/synth_plot/torch/sampler.py) | Order charts for an epoch across distributed replicas. |
 | [`torch/types.py`](../../../../../src/synth_plot/torch/types.py) | Field types for padded PyTorch batches. |
 
 Focused checks: [`tests/test_torch.py`](../../../../../tests/test_torch.py). It prepares charts with the shared helpers in [`tests/loading_support.py`](../../../../../tests/loading_support.py).

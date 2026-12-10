@@ -377,6 +377,7 @@ files = [
     "src/synth_plot/loading/prepare.py",
     "src/synth_plot/torch/__init__.py",
     "src/synth_plot/torch/collate.py",
+    "src/synth_plot/torch/sampler.py",
     "src/synth_plot/torch/types.py",
     "tests/loading_support.py",
     "tests/test_torch.py",
