@@ -241,8 +241,18 @@ def _resolve_overlay_paths(document: Table, directory: Path) -> None:
                 preset["path"] = str((directory / preset["path"]).resolve())
 
 
-def _read_overlay(path: Path) -> Table:
-    """Read a TOML or JSON table from disk."""
+def read_overlay(path: Path) -> Table:
+    """Read a TOML or JSON table from disk.
+
+    Args:
+        path: File to read. A `.toml` suffix selects TOML, any other JSON.
+
+    Returns:
+        The top-level table of the file.
+
+    Raises:
+        ValueError: The file does not contain a table.
+    """
     raw = (
         tomllib.loads(path.read_text(encoding="utf-8"))
         if path.suffix.lower() == ".toml"
@@ -273,7 +283,7 @@ def _decode_dataset(raw: object) -> DatasetSettings | None:
         if filename is not None:
             if not isinstance(filename, str) or not filename:
                 raise ValueError(f"{location}.path must be a file path")
-            overlay = _read_overlay(Path(filename))
+            overlay = read_overlay(Path(filename))
             if overlay.keys() != {"space"} or not isinstance(overlay["space"], dict):
                 raise ValueError(
                     f"{location}.path must name an overlay with one space table"
@@ -304,11 +314,21 @@ def preset_space(base: SplitSpace, overlay: Table, path: str) -> SplitSpace:
     return decode_space(merged, path)
 
 
-def _command_line_overlay(setting: str) -> Table:
+def command_line_overlay(setting: str) -> Table:
     """Expand one dotted command-line setting into an overlay.
+
+    The value is parsed as a TOML value, `null` becomes None, and any other
+    text is kept as a string.
+
+    Args:
+        setting: Text in the form `dotted.key=value`.
 
     Returns:
         A nested table containing the setting.
+
+    Raises:
+        ValueError: The setting has no `=`, an empty key part, or a key
+            named `replace`.
     """
     key, equals, raw = setting.partition("=")
     keys = key.split(".")
@@ -365,11 +385,11 @@ def load_config(*overlays: str | Path, settings: Sequence[str] = ()) -> Config:
     document: Table = {}
     for filename in overlays:
         path = Path(filename)
-        overlay = _read_overlay(path)
+        overlay = read_overlay(path)
         _resolve_overlay_paths(overlay, path.absolute().parent)
         document = merge_tables(document, overlay, str(path), defer_splits=True)
     for setting in settings:
-        option = _command_line_overlay(setting)
+        option = command_line_overlay(setting)
         document = merge_tables(document, option, "--set", defer_splits=True)
     if extra := document.keys() - {
         "space",
