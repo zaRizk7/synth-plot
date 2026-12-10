@@ -656,7 +656,8 @@ def test_dense_radius_is_in_grid_pixels() -> None:
         plot_box=tuple(np.asarray(_plot_box(sample)) / 4),
     )["distance"]
     finite = distance[np.isfinite(distance)]
-    assert finite.size and finite.max() <= 6.0
+    # Radius 6 is in stride-4 grid pixels: the field reaches beyond 6 / 4 grid px.
+    assert finite.size and 4.0 < finite.max() <= 6.0
 
 
 def test_path_supervision_follows_distance_valid_and_steps() -> None:

@@ -20,10 +20,8 @@ from ..fields.masks import segmentation
 from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..render.layers import stroke_segments
 from ..sample.records import Instance, Sample
-from ..sample.types import Array
+from ..sample.types import Array, Box
 from .definition import SERIES_MAPS, MapOptions, Options, option_of
-
-Box = tuple[float, float, float, float]
 
 _FLOAT_FIELDS = frozenset({"coverage", "visible_coverage", "occluded_coverage", "soft"})
 
