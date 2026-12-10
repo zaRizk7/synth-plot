@@ -117,6 +117,8 @@ files = [
     "src/synth_plot/config/loader.py",
     "src/synth_plot/loading/__init__.py",
     "src/synth_plot/loading/definition.py",
+    "src/synth_plot/loading/frames.py",
+    "src/synth_plot/loading/geometry.py",
     "src/synth_plot/loading/types.py",
     "tests/loading_support.py",
     "tests/test_loading.py",

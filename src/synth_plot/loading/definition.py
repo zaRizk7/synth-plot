@@ -109,6 +109,8 @@ BOX_CLASSES: tuple[str, ...] = (
     "legend_entry",
     "legend_sample",
 )
+NORMALIZED_FRAMES: tuple[str, ...] = ("image", "canvas", "plot_area", "centered")
+GRID_FRAMES: tuple[str, ...] = ("pixels", "source_pixels", "image", "canvas")
 _FIELDS = (*INK_FIELDS, *PATH_FIELDS, *RECORD_FIELDS)
 _DEFAULTS = bundled_toml("configs/default/loading.toml")
 _SHARED_DEFAULTS = {key: value for key, value in _DEFAULTS.items() if key != "options"}
@@ -213,6 +215,36 @@ def option_of[T](options: Mapping[str, Options], name: str, kind: type[T]) -> T:
             f"options.{name} is {type(value).__name__}, not {kind.__name__}"
         )
     return value
+
+
+def check_coordinates(options: CoordinateOptions, path: str, *, boxes: bool) -> None:
+    """Check that a frame takes the range, the pixel convention, and the record.
+
+    Only normalized frames take a signed range. Only frames that count pixels
+    take pixel centres. Boxes have no data frame.
+
+    Args:
+        options: Coordinate options of one record field.
+        path: Key of the field's options, used in messages.
+        boxes: The field holds boxes.
+
+    Raises:
+        ValueError: The frame does not take the range or the pixel convention,
+            or boxes use the data frame. The message names the key.
+    """
+    frame = options.frame
+    if options.range != "unit" and frame not in NORMALIZED_FRAMES:
+        raise ValueError(
+            f"{path}.range = {options.range!r} applies only to the "
+            f"{', '.join(NORMALIZED_FRAMES)} frames, not {frame!r}"
+        )
+    if options.pixel != "edges" and frame not in GRID_FRAMES:
+        raise ValueError(
+            f"{path}.pixel = {options.pixel!r} applies only to the "
+            f"{', '.join(GRID_FRAMES)} frames, not {frame!r}"
+        )
+    if boxes and frame == "data":
+        raise ValueError(f"{path}.frame = 'data' does not apply to boxes")
 
 
 class SplitOverride(Struct, frozen=True):
@@ -509,12 +541,15 @@ def _decode_options(name: str, values: object, path: str) -> Options:
         The typed options of the field.
 
     Raises:
-        ValueError: An option is missing or invalid.
+        ValueError: An option is missing or invalid, or the coordinate
+            options do not apply together.
     """
     table = _table(values, path)
     record = _RECORD_OPTIONS.get(name)
     if record is not None:
         options = decode_record(record, table, path)
+        boxes = isinstance(options, (BoxOptions, PlotBoxOptions))
+        check_coordinates(options, path, boxes=boxes)
         if isinstance(options, BoxOptions):
             _check_classes(options.classes, f"{path}.classes")
         return options

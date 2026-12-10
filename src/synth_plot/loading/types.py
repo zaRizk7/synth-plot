@@ -1,9 +1,10 @@
-"""Field types for the loader definition."""
+"""Field types for the loader definition, placement, and coordinate frames."""
 
 from typing import Annotated, Literal
 
 from msgspec import Meta
 
+from ..sample.types import Box
 from ..utils.metadata import describe_field
 
 type FrameName = Literal[
@@ -164,4 +165,30 @@ type _Splits[T] = Annotated[
 type _Preset = Annotated[
     str | None,
     describe_field("Name of the coordinate preset applied, or None."),
+]
+type _Warp[T] = Annotated[
+    T,
+    describe_field(
+        "Mapping from source pixels to output pixels, with the output size."
+    ),
+]
+type _SourceSize = Annotated[
+    tuple[int, int], describe_field("Source chart width and height in pixels.")
+]
+type _Transform[T] = Annotated[
+    T, describe_field("Placement of the chart in the output image.")
+]
+type _PlotBox = Annotated[
+    Box | None,
+    describe_field(
+        "Plot area edges in output pixels, in left, top, right, bottom order. "
+        "None if the chart has no plot area."
+    ),
+]
+type _FrameCoordinates[T] = Annotated[
+    T, describe_field("Mapping between data units and output pixels.")
+]
+type _Canvas = Annotated[
+    tuple[int, int] | None,
+    describe_field("Padded batch width and height in pixels. None outside a batch."),
 ]
