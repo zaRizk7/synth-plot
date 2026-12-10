@@ -225,10 +225,13 @@ contain zero. Keypoints outside the image are invisible. Use `collate` for
 an image-only batch with unpadded samples.
 
 `EpochSampler` pads the shuffled training order by repeating its prefix
-across ranks. Set `drop_last=True` on the sampler to drop the remainder.
+across ranks, so every training rank gets the same number of samples. Set
+`drop_last=True` on the sampler to drop the remainder instead.
 Use the same loader batch size and loader drop setting on each rank.
 Set `training=False` for evaluation. Each sample belongs to one rank.
 The evaluation ranks can have different batch counts.
+`EpochSampler(training=False, drop_last=True)` raises `ValueError`, because
+evaluation includes each sample exactly once.
 
 ## Replay and evaluate
 
@@ -245,9 +248,15 @@ The evaluation ranks can have different batch counts.
   `base_sample_id` to the view. A composed view records the combined
   geometry. Pass a `profile` to change how a warp rebuilds its existing maps.
   A warp maps the anatomy, landmark, and relationship geometry that
-  synth-plot writes. It copies other metadata unchanged.
+  synth-plot writes. It copies other metadata unchanged. After a warp,
+  `ink_overlap` pixel counts are area estimates, and crossing and touching
+  locations outside the view are dropped.
 - Pass `series_matches=[(true_id, predicted_id)]` to `evaluate_sample`
   for localization comparisons without amodal masks. Use one-based series IDs.
+  Without `series_matches`, and without amodal masks in both samples, series
+  pair by shared ID only when both samples carry the same
+  `metadata["sample_id"]`. Otherwise `curve_error_px` and
+  `landmark_error_px` are `None`.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to
   freeze the selection and `manifest verify --regenerate` to compare it
   with regenerated samples. Pass the original configuration. Use the package
