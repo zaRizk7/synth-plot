@@ -1,10 +1,11 @@
 """Place landmarks and rasterize their heatmaps.
 
-Use landmark_fields to identify endpoints and extrema. Pass its raster to
-landmark_heatmaps to obtain Gaussian responses.
+Use landmark_records to identify endpoints and extrema, or landmark_fields to
+also mark them on the pixel grid. Pass that raster to landmark_heatmaps to obtain
+Gaussian responses.
 """
 
-from collections.abc import Set
+from collections.abc import Iterator, Set
 
 import numpy as np
 
@@ -12,6 +13,7 @@ from ..sample.records import Instance
 from ..sample.types import JSON, Array
 
 LANDMARK_TARGETS = frozenset(("landmark", "landmark_heatmap"))
+_KIND_BITS = {"start": 1, "end": 2, "minimum": 4, "maximum": 8}
 
 
 def update_landmarks(
@@ -51,6 +53,51 @@ def update_landmarks(
         maps["landmark_heatmap"] = landmark_heatmaps(raster, shape, sigma)
 
 
+def _landmarks(instances: list[Instance]) -> Iterator[tuple[Instance, str, int]]:
+    """Walk the endpoints and global extrema of every series with a path.
+
+    Args:
+        instances: Chart series or the requested number of series.
+
+    Yields:
+        The series, landmark kind, and path index, in series order, then start,
+        end, minimum, and maximum.
+    """
+    for item in instances:
+        if not len(item.path_data):
+            continue
+        ys = item.path_data[:, 1]
+        yield item, "start", 0
+        yield item, "end", len(ys) - 1
+        yield item, "minimum", int(np.argmin(ys))
+        yield item, "maximum", int(np.argmax(ys))
+
+
+def landmark_records(instances: list[Instance]) -> list[JSON]:
+    """Describe the endpoints and global extrema of each series path.
+
+    Args:
+        instances: Chart series or the requested number of series.
+
+    Returns:
+        One record per landmark in series order, then start, end, minimum, and
+        maximum. A series without a path has none.
+    """
+    labels: list[JSON] = []
+    for item, kind, index in _landmarks(instances):
+        x, y = item.path_image[index]
+        labels.append(
+            {
+                "instance": item.id,
+                "kind": kind,
+                "index": index,
+                "image": [float(x), float(y)],
+                "visible": bool(item.visible[index]),
+            }
+        )
+    return labels
+
+
 def landmark_fields(
     instances: list[Instance], shape: tuple[int, int]
 ) -> tuple[list[JSON], np.ndarray]:
@@ -64,31 +111,12 @@ def landmark_fields(
         A tuple of landmark records and a raster of landmark class positions.
     """
     height, width = shape
-    labels: list[JSON] = []
     raster = np.zeros((len(instances), height, width), dtype=np.uint8)
-    for item in instances:
-        if not len(item.path_data):
-            continue
-        ys = item.path_data[:, 1]
-        for kind, index, bit in (
-            ("start", 0, 1),
-            ("end", len(ys) - 1, 2),
-            ("minimum", int(np.argmin(ys)), 4),
-            ("maximum", int(np.argmax(ys)), 8),
-        ):
-            x, y = item.path_image[index]
-            labels.append(
-                {
-                    "instance": item.id,
-                    "kind": kind,
-                    "index": index,
-                    "image": [float(x), float(y)],
-                    "visible": bool(item.visible[index]),
-                }
-            )
-            if item.visible[index] and 0 <= x < width and 0 <= y < height:
-                raster[item.id - 1, int(y), int(x)] |= bit
-    return labels, raster
+    for item, kind, index in _landmarks(instances):
+        x, y = item.path_image[index]
+        if item.visible[index] and 0 <= x < width and 0 <= y < height:
+            raster[item.id - 1, int(y), int(x)] |= _KIND_BITS[kind]
+    return landmark_records(instances), raster
 
 
 def landmark_heatmaps(raster: Array, shape: tuple[int, int], sigma: float) -> Array:
