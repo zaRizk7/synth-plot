@@ -506,6 +506,16 @@ def test_aspect_groups_pick_the_closest_ratio() -> None:
     assert aspect_group(g, (1920, 1080)) == 2 and aspect_group(g, (300, 310)) == 0
 
 
+def test_aspect_groups_split_tall_from_wide_and_break_ties_by_order() -> None:
+    g = sizes_geometry([(160, 96), (96, 160), (128, 128)], choose="aspect")
+    assert aspect_group(g, (400, 240)) == 0
+    assert aspect_group(g, (240, 400)) == 1
+    assert aspect_group(g, (300, 300)) == 2
+    for sizes in ([(200, 100), (100, 200)], [(100, 200), (200, 100)]):
+        tie = sizes_geometry(sizes, choose="aspect")
+        assert aspect_group(tie, (300, 300)) == 0
+
+
 def test_size_for_follows_the_choose_rule() -> None:
     sizes = [(64, 64), (96, 64), (64, 96)]
     chart_rule = sizes_geometry(sizes, choose="chart")

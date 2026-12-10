@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Unpack
 
 from msgspec import Struct, to_builtins
 from msgspec.structs import fields as struct_fields
@@ -57,7 +57,9 @@ from .types import (
 )
 
 if TYPE_CHECKING:
+    from ..dataset import Dataset
     from ..sample.records import Sample
+    from ..torch.loader import Loader, LoaderOptions
     from .prepare import Item
 
 INK_FIELDS: tuple[str, ...] = (
@@ -426,6 +428,29 @@ class Loading(Struct, frozen=True):
         from .prepare import encode
 
         return encode(self, item, split=split, canvas=canvas)
+
+    def loader(
+        self, dataset: Dataset[Sample], **options: Unpack[LoaderOptions]
+    ) -> Loader:
+        """Build a PyTorch loader of the dataset's split in one call.
+
+        It needs the torch extra, which only this method imports. The loader
+        shuffles only the `train` split and yields one padded `Batch` per
+        step.
+
+        Args:
+            dataset: Charts of one split. Its `split` selects the fields and
+                geometry.
+            **options: `batch_size`, then the options of
+                `synth_plot.torch.loader.build_loader`, such as `workers`,
+                `seed`, and `drop_last`.
+
+        Returns:
+            A `DataLoader` subclass with `set_epoch` and `describe`.
+        """
+        from ..torch.loader import build_loader
+
+        return build_loader(self, dataset, **options)
 
 
 def _first_size(geometry: Geometry) -> Geometry:

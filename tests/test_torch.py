@@ -18,9 +18,12 @@ from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 if TYPE_CHECKING:
     import torch
 
+    from synth_plot.loading import Loading
     from synth_plot.loading.prepare import Item
+    from synth_plot.sample.records import Sample
     from synth_plot.torch import Batch
     from synth_plot.torch.collate import Chart, FieldTensor
+    from synth_plot.torch.loader import Loader
 
 DENSE = frozenset((*INK_FIELDS, *PATH_FIELDS))
 FIELDS = [
@@ -71,6 +74,41 @@ def _record[T](batch: Batch, name: str, kind: type[T]) -> T:
     return field
 
 
+def _online(
+    count: int, *settings: str, split: str = "train"
+) -> synth_plot.Dataset[Sample]:
+    """Build a small online dataset of one split, without quality tiers.
+
+    Returns:
+        `count` charts of 192 by 128 pixels unless `settings` change the sizes.
+    """
+    config = synth_plot.load_config(
+        settings=("space.sizes=[[192,128]]", "space.quality=[]", *settings)
+    )
+    return synth_plot.Dataset.online(config, count, split=split)
+
+
+def _sized(choose: str) -> Loading:
+    """Letterbox binary masks into two sizes chosen by one rule.
+
+    Returns:
+        A definition with the sizes 128 by 128 and 160 by 96.
+    """
+    sizes = [{"width": 128, "height": 128}, {"width": 160, "height": 96}]
+    geometry = {"mode": "letterbox", "size": sizes, "choose": choose}
+    return loading(fields=["binary"], geometry=geometry)
+
+
+def _keys(loader: Loader, epoch: int = 0) -> list[list[tuple[int, int | None]]]:
+    """List the chart and size keys of one epoch without preparing any chart.
+
+    Returns:
+        Each batch's chart indices and size indices.
+    """
+    loader.set_epoch(epoch)
+    return list(loader.batch_sampler)
+
+
 def _tensors(batch: Batch) -> list[torch.Tensor]:
     """List every tensor of a batch in a fixed order.
 
@@ -102,6 +140,18 @@ def test_core_does_not_import_torch() -> None:
         ],
         check=True,
     )
+
+
+def test_loader_names_the_missing_torch_extra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hide torch in this process, as an environment without the extra has it."""
+    monkeypatch.setitem(sys.modules, "torch", None)
+    for name in [name for name in sys.modules if name.startswith("synth_plot.torch")]:
+        monkeypatch.delitem(sys.modules, name)
+    data = synth_plot.Dataset.online(synth_plot.Generator("extra"), 1)
+    with pytest.raises(ImportError, match=r"synth-plot\[torch\]"):
+        loading().loader(data, batch_size=1)
 
 
 def test_root_package_does_not_reexport_torch_names() -> None:
@@ -722,41 +772,6 @@ def test_batch_moves_and_pins(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [id(tensor) for tensor in _tensors(result)] == [id(t) for t in tensors]
 
 
-def test_collate_runs_in_a_spawned_worker() -> None:
-    from typing import cast
-
-    torch = pytest.importorskip("torch")
-    from torch.utils.data import DataLoader, Dataset
-
-    from synth_plot.config import load_config
-    from synth_plot.loading import Item, Prepared
-    from synth_plot.torch import Collate, EpochSampler
-
-    config = load_config(settings=("space.sizes=[[192,128]]", "space.quality=[]"))
-    charts = synth_plot.Dataset.online(config.generator(seed="torch"), 3)
-    defn = loading(fields=["binary", "keypoints", "boxes"])
-    data = Prepared(defn, charts, "train")
-    collate = Collate(defn, "train")
-    sampler = EpochSampler(data, seed="torch", training=False)
-    # PyTorch types DataLoader by the Dataset class, not the map-style protocol.
-    loader = DataLoader(
-        cast(Dataset[Item], data),
-        batch_size=3,
-        sampler=sampler,
-        num_workers=1,
-        multiprocessing_context="spawn",
-        collate_fn=collate,
-    )
-    batches: list[Batch] = list(loader)
-    (spawned,) = batches
-    local = collate([data[index] for index in range(3)])
-    assert spawned.source == local.source and spawned.transform == local.transform
-    for left, right in zip(_tensors(spawned), _tensors(local), strict=True):
-        assert torch.equal(left, right)
-    with pytest.raises(KeyError, match="train split does not load 'points'"):
-        _ = spawned.fields["points"]
-
-
 def test_epoch_sampler_partitions_training_and_freezes_evaluation() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import EpochSampler
@@ -810,3 +825,236 @@ def test_distributed_training_and_evaluation_batch_counts() -> None:
     with pytest.raises(ValueError, match="each sample exactly once"):
         EpochSampler(source, seed="ranks", training=False, drop_last=True)
     assert not list(EpochSampler([], seed="ranks", rank=1, num_replicas=2))
+
+
+def test_loader_trains_a_tiny_model() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot import Dataset, Loading, load_config
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "space.quality=[]"))
+    data = Dataset.online(config, 6, split="train")
+    defn = Loading.load(
+        table={
+            "fields": ["centerline", "boxes"],
+            "geometry": {"mode": "letterbox", "size": {"width": 128, "height": 128}},
+            "options": {
+                "centerline": {"strides": [1, 4]},
+                "boxes": {"format": "cxcywh", "frame": "image"},
+            },
+        }
+    )
+    batch = next(iter(defn.loader(data, batch_size=3)))
+    line = batch.fields["centerline"][4]
+    logits = torch.nn.Conv2d(3, 1, 4, stride=4)(batch.image.float() / 255)
+    supervised = line.supervised.any(1)
+    loss = torch.nn.functional.binary_cross_entropy_with_logits(
+        logits[:, 0][supervised], line.target.any(1)[supervised].float()
+    )
+    assert torch.isfinite(loss)
+    boxes = batch.fields["boxes"].boxes[batch.fields["boxes"].present]
+    assert len(boxes) and bool(((boxes >= 0) & (boxes <= 1)).all())
+
+
+def test_batch_sizes_are_shared_and_repeatable() -> None:
+    from itertools import islice
+
+    pytest.importorskip("torch")
+    from synth_plot.loading.geometry import choose_size
+
+    data = _online(16)
+    defn = _sized("batch")
+    loader = defn.loader(data, batch_size=2)
+    first = _keys(loader)
+    assert len(first) == len(loader) == 8
+    draws = [{size for _, size in batch} for batch in first]
+    assert all(len(sizes) == 1 for sizes in draws)
+    assert set.union(*draws) == {0, 1}
+    assert _keys(loader) == first
+    assert _keys(defn.loader(data, batch_size=2)) == first
+    assert [{s for _, s in batch} for batch in _keys(loader, 1)] != draws
+    assert _keys(defn.loader(data, batch_size=2, seed="other")) != first
+    loader.set_epoch(0)
+    for batch, keys in zip(islice(loader, 2), first, strict=False):
+        size = defn.geometry.size[next(s for _, s in keys if s is not None)]
+        assert tuple(batch.image.shape[-2:]) == (size.height, size.width)
+        assert [source.index for source in batch.source] == [i for i, _ in keys]
+    chart_rule = _sized("chart")
+    charts = chart_rule.loader(data, batch_size=2)
+    assert {size for batch in _keys(charts) for _, size in batch} == {None}
+    mixed = next(iter(charts))
+    for transform, source in zip(mixed.transform, mixed.source, strict=True):
+        own = choose_size(chart_rule.geometry, key=source.sample_id)
+        size = chart_rule.geometry.size[own]
+        assert transform.warp.size == (size.width, size.height)
+
+
+def test_evaluation_uses_the_first_size_and_no_shuffle() -> None:
+    pytest.importorskip("torch")
+    data = _online(5, split="validation")
+    defn = _sized("batch")
+    loader = defn.loader(data, batch_size=2)
+    expected = [[(0, 0), (1, 0)], [(2, 0), (3, 0)], [(4, 0)]]
+    assert _keys(loader, 3) == expected and len(loader) == 3
+    batch = next(iter(loader))
+    assert tuple(batch.image.shape[-2:]) == (128, 128)
+    assert batch.split == "validation"
+    with pytest.raises(ValueError, match="each sample exactly once"):
+        defn.loader(data, batch_size=2, drop_last=True)
+
+
+def test_aspect_batches_stay_within_one_group_in_epoch_order() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.loading.geometry import aspect_group
+    from synth_plot.torch import EpochSampler
+
+    data = _online(9, "space.sizes=[[192,128],[128,192],[200,120]]")
+    defn = _sized("aspect")
+    generator = data.source
+    assert isinstance(generator, synth_plot.Generator)
+    groups = [
+        aspect_group(defn.geometry, generator.spec(index).content.size)
+        for index in range(len(data))
+    ]
+    assert set(groups) == {0, 1}
+    loader = defn.loader(data, batch_size=2)
+    keys = _keys(loader, 2)
+    assert len(keys) == len(loader)
+    assert sorted(index for batch in keys for index, _ in batch) == list(range(9))
+    order = EpochSampler(data, seed=data.identity)
+    order.set_epoch(2)
+    epoch = list(order)
+    for batch in keys:
+        assert {size for _, size in batch} == {groups[batch[0][0]]}
+        assert all(groups[index] == size for index, size in batch)
+    for group in (0, 1):
+        mine = [index for batch in keys for index, size in batch if size == group]
+        assert mine == [index for index in epoch if groups[index] == group]
+    first = next(iter(defn.loader(data, batch_size=2)))
+    size = defn.geometry.size[groups[first.source[0].index]]
+    assert tuple(first.image.shape[-2:]) == (size.height, size.width)
+
+
+def test_aspect_batches_drop_and_deal_by_hand() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import EpochSampler, SizedBatchSampler
+
+    defn = _sized("aspect")
+
+    def sizes(index: int) -> tuple[int, int]:
+        return (200, 100) if index < 4 else (90, 100)
+
+    def batches(drop: bool, rank: int = 0, replicas: int = 1) -> list[list[int]]:
+        order = EpochSampler(
+            range(7), seed="hand", rank=rank, num_replicas=replicas, drop_last=drop
+        )
+        sampler = SizedBatchSampler(
+            order,
+            batch_size=2,
+            loading=defn,
+            split="train",
+            seed="hand",
+            drop_last=drop,
+            source_size=sizes,
+        )
+        keys = list(sampler)
+        assert len(keys) == len(sampler)
+        for batch in keys:
+            assert {size for _, size in batch} == {1 if batch[0][0] < 4 else 0}
+        return [[index for index, _ in batch] for batch in keys]
+
+    assert sorted(map(len, batches(False))) == [1, 2, 2, 2]
+    assert sorted(map(len, batches(True))) == [2, 2, 2]
+    assert [len(batches(False, rank, 2)) for rank in range(2)] == [2, 2]
+    assert [len(batches(True, rank, 2)) for rank in range(2)] == [1, 1]
+    order = EpochSampler(range(3), seed="hand")
+    with pytest.raises(ValueError, match="source size"):
+        list(
+            SizedBatchSampler(
+                order,
+                batch_size=2,
+                loading=defn,
+                split="train",
+                seed="s",
+                drop_last=False,
+            )
+        )
+    with pytest.raises(ValueError, match="positive integer"):
+        SizedBatchSampler(
+            order, batch_size=0, loading=defn, split="train", seed="s", drop_last=False
+        )
+
+
+def test_distributed_ranks_get_disjoint_charts() -> None:
+    pytest.importorskip("torch")
+    data = _online(6)
+    defn = loading(fields=["binary"])
+    parts = [
+        _keys(defn.loader(data, batch_size=2, rank=rank, world_size=2))
+        for rank in range(2)
+    ]
+    assert [len(part) for part in parts] == [2, 2]
+    first, second = ({index for batch in part for index, _ in batch} for part in parts)
+    assert not first & second and first | second == set(range(6))
+    data = _online(7, "space.sizes=[[192,128],[128,192]]")
+    aspect = [
+        _keys(_sized("aspect").loader(data, batch_size=2, rank=rank, world_size=2))
+        for rank in range(2)
+    ]
+    assert len(aspect[0]) == len(aspect[1])
+    seen = {index for part in aspect for batch in part for index, _ in batch}
+    assert seen == set(range(7))
+    assert all(len({size for _, size in batch}) == 1 for p in aspect for batch in p)
+
+
+def test_loader_reads_rank_from_torch_distributed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    torch = pytest.importorskip("torch")
+    distributed = torch.distributed
+    monkeypatch.setattr(distributed, "is_available", lambda: True)
+    monkeypatch.setattr(distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(distributed, "get_rank", lambda: 1)
+    monkeypatch.setattr(distributed, "get_world_size", lambda: 2)
+    data = _online(6)
+    loader = loading(fields=["binary"]).loader(data, batch_size=2)
+    order = loader.batch_sampler.order
+    assert (order.rank, order.num_replicas, order.seed) == (1, 2, data.identity)
+    assert loader.pin_memory == torch.cuda.is_available()
+    assert not loader.persistent_workers
+    other = loading(fields=["binary"]).loader(data, batch_size=2, rank=0)
+    assert (other.batch_sampler.order.rank, other.batch_sampler.order.num_replicas) == (
+        0,
+        2,
+    )
+
+
+def test_spawned_workers_match_in_process_batches() -> None:
+    torch = pytest.importorskip("torch")
+    data = _online(4)
+    defn = loading(fields=["binary", "keypoints", "boxes"])
+    local = list(defn.loader(data, batch_size=2))
+    loader = defn.loader(data, batch_size=2, workers=2, multiprocessing_context="spawn")
+    assert loader.persistent_workers
+    spawned = list(loader)
+    del loader
+    assert len(spawned) == len(local) == 2
+    for left, right in zip(spawned, local, strict=True):
+        assert left.source == right.source and left.transform == right.transform
+        for one, two in zip(_tensors(left), _tensors(right), strict=True):
+            assert torch.equal(one, two)
+    with pytest.raises(KeyError, match="train split does not load 'points'"):
+        _ = spawned[0].fields["points"]
+
+
+def test_describe_reports_fingerprints() -> None:
+    pytest.importorskip("torch")
+    data = _online(3)
+    defn = loading(fields=["binary"])
+    loader = defn.loader(data, batch_size=2)
+    assert loader.describe() == {
+        "loading": defn.fingerprint(),
+        "dataset": data.identity,
+        "split": "train",
+        "count": 3,
+        "synth_plot": synth_plot.__version__,
+    }

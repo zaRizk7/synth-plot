@@ -1,9 +1,10 @@
 """Optional PyTorch adapter. Import this module after installing the torch extra.
 
-Use Collate as the DataLoader collation function of Prepared charts. It pads
-the charts of one split into a Batch of the fields that the split loads, and
-select a Chart or its series from the batch. Use
-EpochSampler for a deterministic epoch order across replicas.
+Call `Loading.loader`, or build_loader, for a Loader of one split in one call.
+The parts stay public for custom loops. Collate pads Prepared charts of one
+split into a Batch of the fields that the split loads, and a Chart or its
+series can be selected from the batch. EpochSampler orders the charts of an
+epoch across replicas, and SizedBatchSampler batches them with their sizes.
 """
 
 from importlib.util import find_spec
@@ -15,4 +16,7 @@ from .collate import Batch as Batch
 from .collate import Chart as Chart
 from .collate import Collate as Collate
 from .collate import SeriesView as SeriesView
+from .loader import Loader as Loader
+from .loader import build_loader as build_loader
 from .sampler import EpochSampler as EpochSampler
+from .sampler import SizedBatchSampler as SizedBatchSampler

@@ -18,7 +18,7 @@ mapped group. Recheck the owning modules and linked contracts against the
 staged diff. Update module guidance and pointers when files or behavior
 change.
 
-Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. Import directly from the module that defines the symbol within the package. Keep documented package imports available. Update this map when ownership or entry points change.
+Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Dataset.online(config, count, split=...)` → `Config.generator` → `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. The training path is `Loading.loader` → `torch.loader.build_loader` → `Loader`, which batches with `EpochSampler` and `SizedBatchSampler` in `torch/sampler.py`, prepares each `(index, size)` key with `Prepared` → `loading.prepare`, and pads the items with `Collate` into a `Batch`. Import directly from the module that defines the symbol within the package. Keep documented package imports available. Update this map when ownership or entry points change.
 
 Keep runtime settings in `configs/default/` and benchmarks in
 `configs/development/`. Keep the frozen difficulty and evaluation data in

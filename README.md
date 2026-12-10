@@ -42,8 +42,21 @@ sample = Dataset.offline("data/train")[0]
 image, mask = sample.image, sample.maps["binary"]
 ```
 
-See the [usage guide](docs/usage.md) for archive formats and for instructions
-to run finite datasets from the checkout.
+### 5. Train with PyTorch
+
+Install the `torch` extra. Name the targets in a loader definition and build
+a PyTorch loader in one call.
+
+```python
+from synth_plot import Dataset, Loading
+
+loading = Loading.load(table={"fields": ["binary"]})
+for batch in loading.loader(Dataset.offline("data/train"), batch_size=2):
+    images, masks = batch.image, batch.fields["binary"][1].target
+```
+
+See the [usage guide](docs/usage.md) for archive formats, loader options,
+and instructions to run finite datasets from the checkout.
 
 ## Run a notebook
 

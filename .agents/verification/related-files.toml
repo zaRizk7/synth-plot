@@ -372,11 +372,15 @@ files = [
 [torch]
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/torch.md",
+    "README.md",
     "docs/usage.md",
     "notebooks/05-pytorch-training.ipynb",
+    "src/synth_plot/loading/definition.py",
+    "src/synth_plot/loading/geometry.py",
     "src/synth_plot/loading/prepare.py",
     "src/synth_plot/torch/__init__.py",
     "src/synth_plot/torch/collate.py",
+    "src/synth_plot/torch/loader.py",
     "src/synth_plot/torch/sampler.py",
     "src/synth_plot/torch/types.py",
     "tests/loading_support.py",

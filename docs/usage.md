@@ -200,44 +200,149 @@ The heatmap channels are start, end, minimum, and maximum.
 
 ## Train with padded targets
 
-Install the `torch` extra. Load a loader definition with `Loading.load`,
-wrap the charts in `Prepared(loading, dataset, split)`, and pass
-`Collate(loading, split)` to the `DataLoader` as its collation function.
-`Prepared` places each chart with the definition's geometry and builds the
-fields that its split loads. `Collate` pads the charts into one `Batch`.
+Install the `torch` extra. Describe the targets in a loader definition, then
+build a PyTorch loader of one split in one call.
 
 ```python
-from torch.utils.data import DataLoader
+from synth_plot import Dataset, Loading, load_config
 
-from synth_plot.loading import Loading, Prepared
-from synth_plot.torch import Collate
-
+config = load_config("plots.toml")
+train = Dataset.online(config, 64, split="train")  # or Dataset.offline("data/train")
 loading = Loading.load(
     table={
         "fields": ["centerline", "boxes"],
+        "geometry": {"mode": "letterbox", "size": {"width": 512, "height": 512}},
         "options": {"centerline": {"strides": [1, 8]}},
     }
 )
-loader = DataLoader(
-    Prepared(loading, charts, "train"),
-    batch_size=8,
-    collate_fn=Collate(loading, "train"),
-)
-batch = next(iter(loader))
-line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
-boxes = batch.fields["boxes"]  # .boxes, .labels, .present
+loader = loading.loader(train, batch_size=8, workers=4)
+for epoch in range(10):
+    loader.set_epoch(epoch)
+    for batch in loader:
+        images = batch.image.float() / 255  # N × 3 × H × W
+        line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
+        boxes = batch.fields["boxes"]  # .boxes, .labels, .present
 ```
 
+`Loading.loader` returns a `Loader`, a `DataLoader` subclass that yields one
+`Batch` per step. The dataset's `split` selects the fields and the geometry.
+
+- Only the `train` split shuffles. Other splits keep index order and use the
+  first geometry size, unless `[splits.<name>.geometry]` sets their sizes.
+- Call `loader.set_epoch(epoch)` before each pass. It sets the epoch of the
+  order and of the size draws.
+- `seed` seeds the order and the size draws. It defaults to
+  `dataset.identity`. A generator and the archive written from it have
+  different identities, so by default they order and size their batches
+  differently. Their charts and targets are identical. Pass the same `seed`
+  to batch them alike.
+- The loader reads `rank` and `world_size` from `torch.distributed` when it
+  is initialized, and uses 0 and 1 otherwise. Pass either to override it.
+- With `workers > 0`, the workers persist across epochs. Use
+  `multiprocessing_context="spawn"` to start them in fresh processes.
+- `pin_memory` defaults to `torch.cuda.is_available()`.
+- `drop_last=True` drops, in training, the charts that do not divide across
+  the replicas and the batches with fewer than `batch_size` charts. An
+  evaluation split raises `ValueError`, because it loads each chart once.
+- `loader.describe()` returns the run identity to log: `loading`, the
+  definition's fingerprint; `dataset`, the dataset's identity; `split`;
+  `count`, the number of charts; and `synth_plot`, the package version.
+
+A `Loading` holds dicts, so it is unhashable. Do not use it as a cache or
+dict key. Use `loading.fingerprint()` instead.
+
+### Output sizes
+
+With several geometry sizes, `geometry.choose` sets how charts get them. The
+loader draws only from the split's own sizes, `loading.split_geometry(split)`.
+
+| `choose` | Behaviour |
+| --- | --- |
+| `batch` (default) | One size per batch, drawn from the seed, epoch, rank, and batch number. The same seed and epoch repeat the sizes. |
+| `chart` | Each chart keeps one size, drawn from its sample ID. Batches mix sizes and pad to the largest. |
+| `aspect` | Each chart joins the size whose aspect ratio is closest to its own. Batches form within each group, in epoch order. In training, the replicas take the batches in turn, so they get equal batch counts. |
+
+`aspect` needs every chart's source size before it prepares any chart. The
+loader reads them once, on the first pass or `len(loader)`. A generator
+resolves each chart's spec without rendering it. An archive reads each chart
+once, and a spec-only archive renders each chart once. A dataset `transform`
+that resizes charts is not seen.
+
+### Targets
+
+The loader derives every field from the stored chart geometry and never
+reads a stored target map. It checks each chart first. A missing input
+raises an error that names the field, the missing data, and the profile
+setting that stores it.
+
+| Target | Stored in a chart | Derived by the loader |
+| --- | --- | --- |
+| Ink maps: `binary`, `semantic`, `instance`, `panoptic`, `amodal`, `multilabel`, `visible_multilabel`, `coverage`, `visible_coverage`, `occluded_coverage`, `soft`, `ambiguous` | `sample.maps`, when the profile requests them | From `coverage` and `visible_coverage` (`profile.masks = true`), at any stride |
+| Path maps: `centerline`, `distance`, `offset`, `tangent`, `field_instance`, `affinity`, `landmark_heatmap` | `sample.maps`, when the profile requests them | From the series paths (`profile.fields` or `profile.points`), at any stride |
+| `keypoints` | `sample.landmarks` | From the series paths, with no raster |
+| `points` | Observations in `instances` | From the series paths |
+| `boxes` | `sample.anatomy` | From the anatomy (`profile.anatomy = true`) |
+| `plot_box`, `coordinates` | `sample.coordinates` | From the chart coordinates |
+| `series_present` | No | In every split that loads fields |
+| `geometric_coverage`, `unclipped`, `landmark` | `sample.maps`, when the profile requests them | Not yet. Use `keypoints` or `landmark_heatmap` for landmarks |
+| Legend line-sample boxes, `legend` | Not yet | Not yet |
+
+Requesting a field that the loader cannot derive raises an error that lists
+the supported fields. The box class `legend_sample` is in the vocabulary,
+but charts do not store a legend line-sample box yet, so it yields no boxes.
+
+### Coordinate options
+
+The record fields `keypoints`, `points`, `boxes`, and `plot_box` take
+coordinate options under `[options.<name>]`.
+
+| Frame | Meaning |
+| --- | --- |
+| `pixels` | Output image pixels, with the origin at the top left. |
+| `source_pixels` | Pixels of the source chart, before placement. |
+| `image` | Normalized by the chart's own region in the output, without letterbox borders or batch padding. |
+| `canvas` | Normalized by the padded batch canvas. It depends on the other charts in the batch. |
+| `plot_area` | 0 to 1 over the axes box, with the origin at the bottom left and y up. |
+| `centered` | -0.5 to 0.5 around the centre of the axes box, with y up. |
+| `data` | Data units. Points and keypoints only. |
+
+- `range`: `unit` for 0 to 1, or `signed` for -1 to 1. Only the normalized
+  frames `image`, `canvas`, `plot_area`, and `centered` take `signed`.
+- `pixel`: `edges` counts from pixel edges. The top-left pixel centre is at
+  0.5 pixels, and a normalized frame spans the image from edge to edge.
+  `centers` counts from pixel centres. The top-left pixel centre is at 0,
+  and a normalized frame spans from the first to the last pixel centre, as
+  `grid_sample` does with `align_corners=True`. Only `pixels`,
+  `source_pixels`, `image`, and `canvas` take `centers`.
+- `format` (`boxes` and `plot_box`): `xyxy` for two corners, `xywh` for the
+  top-left corner and size, or `cxcywh` for the centre and size.
+- `boxes` also takes `classes`, an ordered subset of the class vocabulary
+  whose positions are the labels, and `clip`, which clips boxes to the
+  placed chart. `points` also takes `count`, `links`, and `source`.
+
+```python
+loading = Loading.load(
+    table={
+        "fields": ["boxes", "points"],
+        "options": {
+            "boxes": {"format": "cxcywh", "frame": "image"},
+            "points": {"frame": "canvas", "pixel": "centers"},
+        },
+    }
+)
+```
+
+### Batches
+
 The batch canvas is the largest chart, rounded up to a common multiple of
-`geometry.pad_multiple` and the largest requested stride. Each chart sits at the
-top left. Padding goes on the bottom and right, takes the `fill` colour, and
-is never supervised. `batch.valid` marks the pixels that show a chart.
+`geometry.pad_multiple` and the largest requested stride. Each chart sits at
+the top left. Padding goes on the bottom and right, takes the `fill` colour,
+and is never supervised. `batch.valid` marks the pixels that show a chart.
 `batch.transform` holds each placement, and `batch.source` holds the split,
 index, and `sample_id` that reload a chart. `batch.fields` holds only the
 fields that the split loads, then `series_present`, and a missing field
 raises a `KeyError` that names the split. A `predict` batch has no
-fields. Use `batch.to(device)` to move every tensor, and `pin_memory=True`
-on the `DataLoader` to pin them.
+fields. Use `batch.to(device)` to move every tensor.
 
 Select from a batch without copying. `batch[i]` is chart `i` with the same
 field access and no leading `N` axis, and `batch[a:b]` keeps the axis, like
@@ -263,7 +368,8 @@ series `s` has value `s + 1` with background 0. Padded slots have
 `series_present` false. Padded box labels, series, and keypoint kinds are
 `-1`, so use the `present` and `valid` masks, not the fill value. A Hungarian
 loss reads the batched arrays with `series_present`. The series view is for
-inspection and custom losses.
+inspection and custom losses. Its `fields` are views, but `series.keypoints`
+is a gathered copy, because a boolean selection cannot be a view.
 
 | Field | Layout |
 | --- | --- |
@@ -281,20 +387,32 @@ inspection and custom losses.
 | `coordinates` | One `Coordinates` per chart, in output pixels |
 
 A dense field is a table keyed by stride. Each stride holds a `target` and
-a bool `supervised` of the same shape. Select the supervised entries before
-reducing a loss. Boolean maps stay bool, labels become int64, and continuous
-maps become float32. Unsupervised and padded entries contain zero, so the
-distance beyond its radius is zero, not infinite. Slot `s` holds series ID
-`s + 1` in every per-series field. The series axis pads to the most series
-in the batch, and the extra slots are unsupervised.
+a bool `supervised` of the same shape. Select the supervised entries with
+boolean indexing before reducing a loss, as in
+`loss(logits[line.supervised], line.target[line.supervised].float())`.
+Boolean maps stay bool, labels become int64, and continuous maps become
+float32. Unsupervised and padded entries contain zero in a batch. A prepared
+`Item` keeps `+inf` in `distance` beyond its radius, and the batch holds zero
+there instead, so a loss that ignores `supervised` reads zero, not infinity.
+Slot `s` holds series ID `s + 1` in every per-series field. The series axis
+pads to the most series in the batch, and the extra slots are unsupervised.
 
 Record coordinates are float64 in each field's frame and format. Cast them
 for the model. Padded records have `present` or `valid` set to false, zero
 coordinates, and -1 in `labels`, `series`, and `kind`. Use `present` and
 `valid` to find padding: a real box outside any series also has series -1.
-`links` is
-`N × S × 0` when `options.points.links` is false. The `canvas` frame divides
-by the batch canvas, so it depends on the other charts in the batch.
+`links` is `N × S × 0` when `options.points.links` is false.
+
+### Custom loops
+
+The parts of the loader stay public. `Prepared(loading, dataset, split)` is
+a map-style dataset of prepared items. Its key is a chart index, or a chart
+index and a size index, where None lets the chart draw its own size.
+`Collate(loading, split)` pads the items into a `Batch`. `EpochSampler`
+orders the charts of each epoch across replicas, and `SizedBatchSampler`
+groups that order into batches of `(index, size)` keys. Pass its `source_size`
+for the `aspect` rule. `build_loader` in `synth_plot.torch.loader` wires them
+as `Loading.loader` does.
 
 `EpochSampler` pads the shuffled training order by repeating its prefix
 across ranks, so every training rank gets the same number of samples. Set

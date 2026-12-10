@@ -594,12 +594,13 @@ class Prepared:
         """
         return len(self.dataset)
 
-    def __getitem__(self, key: int | tuple[int, int]) -> Item:
+    def __getitem__(self, key: int | tuple[int, int | None]) -> Item:
         """Prepare one chart.
 
         Args:
             key: Chart index, or a chart index and an index into the split's
-                geometry sizes, as a batch sampler gives them.
+                geometry sizes, as a batch sampler gives them. A size of None
+                draws it by the chart's identity, as a plain index does.
 
         Returns:
             The prepared chart.
