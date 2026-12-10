@@ -74,11 +74,12 @@ from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp
 
 
-def test_loading_merges_defaults_preset_files_and_settings(tmp_path: Path) -> None:
+def test_loading_merges_defaults_files_and_settings(tmp_path: Path) -> None:
     path = tmp_path / "loading.toml"
     path.write_text(
-        'preset = "detr"\nfields = ["centerline", "boxes"]\n'
+        'fields = ["centerline", "boxes"]\n'
         "[options.centerline]\nstrides = [1, 8]\n"
+        '[options.boxes]\nformat = "cxcywh"\nframe = "image"\n'
         '[splits.test]\nadd = ["coordinates"]\n'
     )
     definition = Loading.load(path, settings=["options.boxes.format=xyxy"])
@@ -95,14 +96,13 @@ def test_loading_merges_defaults_preset_files_and_settings(tmp_path: Path) -> No
 def test_table_and_file_give_the_same_definition(tmp_path: Path) -> None:
     path = tmp_path / "loading.toml"
     path.write_text(
-        'preset = "unet"\nfields = ["distance", "points"]\n'
+        'fields = ["distance", "points"]\n'
         '[geometry]\nmode = "letterbox"\n'
         "size = [{ width = 64, height = 64 }, { width = 96, height = 64 }]\n"
         "[options.distance]\nradius = 4.0\n"
         '[splits.validation]\nremove = ["points"]\n'
     )
     table: Table = {
-        "preset": "unet",
         "fields": ["distance", "points"],
         "geometry": {
             "mode": "letterbox",
@@ -122,6 +122,8 @@ def test_loading_rejects_unknown_and_irrelevant_keys() -> None:
         ({"options": {"binary": {"radius": 2.0}}}, "options.binary.radius"),
         ({"options": {"soft": {"threshold": 0.3}}}, "options.soft.threshold"),
         ({"cache": {"path": "x"}}, "cache"),
+        ({"preset": "x"}, "preset"),
+        ({"presets": {"mine": {"points": {"count": 8}}}}, "presets"),
     )
     for table, key in cases:
         with pytest.raises(ValueError, match=key):
@@ -192,23 +194,25 @@ def test_overlays_apply_in_order_and_sizes_replace_whole(tmp_path: Path) -> None
     assert last.fields == ("amodal",) and last.geometry.size == (Size(48, 48),)
 
 
-def test_presets_set_coordinate_options_under_user_options() -> None:
-    plain = loading(preset="plain_detr")
+def test_options_set_coordinates_over_the_defaults() -> None:
+    plain = loading(
+        options={
+            "boxes": {"format": "cxcywh"},
+            "plot_box": {"format": "cxcywh"},
+            "points": {"frame": "image", "count": 16},
+            "keypoints": {"frame": "image"},
+        }
+    )
     boxes = option_of(plain.options, "boxes", BoxOptions)
     plot_box = option_of(plain.options, "plot_box", PlotBoxOptions)
+    points = option_of(plain.options, "points", PointOptions)
+    keypoints = option_of(plain.options, "keypoints", KeypointOptions)
     assert (boxes.frame, boxes.format) == ("pixels", "cxcywh")
     assert (plot_box.frame, plot_box.format) == ("pixels", "cxcywh")
-    mask = loading(preset="mask2former", options={"points": {"count": 16}})
-    points = option_of(mask.options, "points", PointOptions)
-    keypoints = option_of(mask.options, "keypoints", KeypointOptions)
-    plot_box = option_of(mask.options, "plot_box", PlotBoxOptions)
     assert (points.frame, points.pixel, points.count) == ("image", "edges", 16)
     assert keypoints.frame == "image"
-    assert (plot_box.frame, plot_box.format) == ("pixels", "xyxy")
-    unet = option_of(loading(preset="unet").options, "points", PointOptions)
-    assert unet.frame == "plot_area"
-    own = loading(presets={"mine": {"points": {"count": 8}}}, preset="mine")
-    assert option_of(own.options, "points", PointOptions).count == 8
+    default = option_of(Loading.load().options, "points", PointOptions)
+    assert (default.frame, default.count) == ("plot_area", 128)
 
 
 def test_splits_change_fields_and_geometry() -> None:
@@ -243,7 +247,6 @@ def test_splits_change_fields_and_geometry() -> None:
 def test_loading_rejects_invalid_values() -> None:
     choices = [{"width": 64, "height": 64}]
     cases: tuple[tuple[Table, str], ...] = (
-        ({"preset": "yolo"}, "preset"),
         ({"fields": ["distance", "distance"]}, "fields"),
         ({"fields": "distance"}, "fields"),
         ({"options": {"coordinates": {"frame": "image"}}}, "options.coordinates"),
@@ -259,10 +262,6 @@ def test_loading_rejects_invalid_values() -> None:
             "options.boxes.classes",
         ),
         ({"options": {"points": {"frame": "screen"}}}, "options.points.frame"),
-        (
-            {"presets": {"mine": {"binary": {"radius": 1.0}}}},
-            "presets.mine.binary.radius",
-        ),
         ({"splits": {"test": {"add": ["landmark"]}}}, "splits.test.add"),
         ({"splits": {"test": {"add": ["soft"], "remove": ["soft"]}}}, "splits.test"),
         ({"splits": {"test": {"cache": True}}}, "splits.test.cache"),
@@ -314,14 +313,15 @@ def test_placement_modes_scale_and_align() -> None:
     assert none.warp == Warp((1.0, 1.0), (0.0, 0.0), (384, 256))
 
 
-def test_detr_boxes_match_a_hand_conversion() -> None:
+def test_image_normalized_cxcywh_boxes_match_a_hand_conversion() -> None:
     context = frame_context((1437, 808))
     corners = np.array([[100.0, 50.0], [300.0, 150.0]])  # source pixels
     output_box = context.transform.to_output(corners).reshape(1, 4)
-    detr = option_of(loading(preset="detr").options, "boxes", BoxOptions)
+    options = loading(options={"boxes": {"format": "cxcywh", "frame": "image"}})
+    boxes = option_of(options.options, "boxes", BoxOptions)
     expected = [200 / 1437, 100 / 808, 200 / 1437, 100 / 808]
     np.testing.assert_allclose(
-        encode_boxes(output_box, detr, context)[0], expected, atol=1e-12
+        encode_boxes(output_box, boxes, context)[0], expected, atol=1e-12
     )
 
 
@@ -441,11 +441,8 @@ def test_range_is_rejected_on_pixel_frames() -> None:
 
 
 def test_coordinate_options_are_checked_at_load() -> None:
-    for name in ("unet", "detr", "plain_detr", "mask2former"):
-        loading(preset=name)
     data = loading(options={"keypoints": {"frame": "data"}})
     assert option_of(data.options, "keypoints", KeypointOptions).frame == "data"
-    mine = {"mine": {"keypoints": {"frame": "centered", "pixel": "centers"}}}
     cases: tuple[tuple[Table, str], ...] = (
         (
             {"options": {"keypoints": {"frame": "data", "range": "signed"}}},
@@ -454,7 +451,10 @@ def test_coordinate_options_are_checked_at_load() -> None:
         ({"options": {"points": {"pixel": "centers"}}}, "options.points.pixel"),
         ({"options": {"boxes": {"frame": "data"}}}, "options.boxes.frame"),
         ({"options": {"plot_box": {"frame": "data"}}}, "options.plot_box.frame"),
-        ({"presets": mine, "preset": "mine"}, "options.keypoints.pixel"),
+        (
+            {"options": {"keypoints": {"frame": "centered", "pixel": "centers"}}},
+            "options.keypoints.pixel",
+        ),
     )
     for table, key in cases:
         with pytest.raises(ValueError, match=key):
@@ -1155,9 +1155,13 @@ def test_zero_and_hidden_series_prepare() -> None:
 
 def test_letterboxed_records_map_back_to_source() -> None:
     defn = loading(
-        preset="detr",
         geometry={"mode": "letterbox"},
         fields=["keypoints", "points", "boxes"],
+        options={
+            "boxes": {"format": "cxcywh", "frame": "image"},
+            "keypoints": {"frame": "image"},
+            "points": {"frame": "image"},
+        },
     )
     box_options = option_of(defn.options, "boxes", BoxOptions)
     for size in ((384, 256), (320, 320), (512, 288), (1437, 808)):

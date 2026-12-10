@@ -162,10 +162,6 @@ type _Splits[T] = Annotated[
     dict[str, T],
     describe_field("Changes for named splits, keyed by split name."),
 ]
-type _Preset = Annotated[
-    str | None,
-    describe_field("Name of the coordinate preset applied, or None."),
-]
 type _Warp[T] = Annotated[
     T,
     describe_field(

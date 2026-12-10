@@ -1,12 +1,10 @@
 # Loader definition defaults. Load with synth_plot.loading.Loading.load(PATH).
 # Omitted keys use these values. Tables merge. Arrays and sizes replace.
-# Options merge in order: these defaults, the preset, then your [options.<name>].
+# Options merge in order: these defaults, then your [options.<name>].
 # Put split changes under [splits.<name>] with add, remove, and geometry.
 
 # Fields every split loads. The predict split loads none.
 fields = []
-# Coordinate preset: unet, detr, plain_detr, or mask2former. Omit for none.
-# preset = "detr"
 
 [geometry]
 # Use none, resize, letterbox, or shorter_side.
@@ -131,26 +129,3 @@ format = "xyxy"
 frame = "pixels"
 range = "unit"
 pixel = "edges"
-
-# Presets set coordinate options for one model family.
-
-[presets.unet]
-points = { frame = "plot_area" }
-keypoints = { frame = "pixels" }
-
-[presets.detr]
-boxes = { format = "cxcywh", frame = "image" }
-plot_box = { format = "cxcywh", frame = "image" }
-keypoints = { frame = "image" }
-points = { frame = "image" }
-
-[presets.plain_detr]
-boxes = { format = "cxcywh", frame = "pixels" }
-plot_box = { format = "cxcywh", frame = "pixels" }
-keypoints = { frame = "pixels" }
-points = { frame = "pixels" }
-
-[presets.mask2former]
-boxes = { format = "cxcywh", frame = "image" }
-keypoints = { frame = "image", pixel = "edges" }
-points = { frame = "image", pixel = "edges" }

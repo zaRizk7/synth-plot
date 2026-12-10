@@ -40,7 +40,6 @@ from .types import (
     _Options,
     _PadMultiple,
     _Pixel,
-    _Preset,
     _Radius,
     _Range,
     _Remove,
@@ -288,7 +287,7 @@ _OPTION_KEYS: dict[str, frozenset[str]] = _MAP_KEYS | {
     name: frozenset(field.name for field in struct_fields(record))
     for name, record in _RECORD_OPTIONS.items()
 }
-_TOP_KEYS = frozenset({"fields", "geometry", "options", "splits", "preset", "presets"})
+_TOP_KEYS = frozenset({"fields", "geometry", "options", "splits"})
 _GEOMETRY_KEYS = frozenset(field.name for field in struct_fields(Geometry)) - {
     "weights"
 }
@@ -305,7 +304,6 @@ class Loading(Struct, frozen=True):
     geometry: _Geometry[Geometry]
     options: _Options[Options]
     splits: _Splits[SplitOverride]
-    preset: _Preset
 
     @classmethod
     def load(
@@ -319,7 +317,7 @@ class Loading(Struct, frozen=True):
         Overlays merge in order: the packaged defaults, the files, `table`,
         then `settings`. Tables merge, while arrays and each geometry `size`
         replace the earlier value whole. Field options merge in order: the
-        packaged defaults, the preset, then the user's `options`.
+        packaged defaults, then the user's `options`.
 
         Args:
             *overlays: Paths of TOML or JSON overlays, from lowest to highest
@@ -524,11 +522,8 @@ def _resolve(user: Table) -> Loading:
         raise ValueError(f"Unknown loading key {sorted(extra)[0]}")
     shared = {key: value for key, value in user.items() if key != "options"}
     document = _merge(_SHARED_DEFAULTS, shared, "loading")
-    preset, preset_options = _preset(document)
     options = merge_tables(
-        merge_tables(_DEFAULTS["options"], preset_options, f"presets.{preset}"),
-        _table(user.get("options", {}), "options"),
-        "options",
+        _DEFAULTS["options"], _table(user.get("options", {}), "options"), "options"
     )
     _check_option_keys(options, "options")
     geometry = _table(document["geometry"], "geometry")
@@ -544,31 +539,9 @@ def _resolve(user: Table) -> Loading:
             name: _decode_split(name, values, geometry)
             for name, values in splits.items()
         },
-        preset,
     )
     require_finite(to_builtins(loading), "Loader settings must be finite numbers")
     return loading
-
-
-def _preset(document: Table) -> tuple[str | None, Table]:
-    """Check every preset and select the requested one.
-
-    Returns:
-        The preset name, or None, and the field options it sets.
-
-    Raises:
-        ValueError: A preset sets an option that does not apply, or the
-            requested preset does not exist.
-    """
-    presets = _table(document["presets"], "presets")
-    for name, values in presets.items():
-        _check_option_keys(values, f"presets.{name}")
-    preset = document.get("preset")
-    if preset is None:
-        return None, {}
-    if not isinstance(preset, str) or preset not in presets:
-        raise ValueError(f"preset must be one of {', '.join(presets)}, got {preset!r}")
-    return preset, _table(presets[preset], f"presets.{preset}")
 
 
 def _names(value: object, path: str) -> tuple[str, ...]:
