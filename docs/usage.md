@@ -181,6 +181,9 @@ Use `Profile(targets=("binary", "distance"))` to request specific maps.
 `coverage` and `visible_coverage` store per-series opacity before and after
 foreground occlusion. Dense fields such as `distance` and `offset` use the
 nearest eligible path segment within `field_radius` pixels.
+A `centerline` redrawn from the stored paths at identity differs from the
+stored map in at most 15 pixels of the default test chart, where Agg shades
+a pixel faintly.
 
 Read `sample.anatomy` and `sample.landmarks` for typed localization.
 Each returns `None` when the target is absent. Anatomy has boxes in

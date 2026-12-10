@@ -1,22 +1,29 @@
-"""Derive dense ink fields at an output stride.
+"""Derive dense ink and path fields at an output stride.
 
 Use `ink_maps` to turn per-series coverage into the requested ink fields on a
 `ceil(H / stride) × ceil(W / stride)` grid, and `ink_supervision` to mark the
-cells those fields may be trained on.
+cells those fields may be trained on. Use `scale_instances` and `path_maps` for
+the path fields, and `path_supervision` for their masks.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Literal
 
 import numpy as np
+from msgspec.structs import replace
 
+from ..fields.landmarks import landmark_fields, landmark_heatmaps
 from ..fields.masks import segmentation
-from ..sample.records import Sample
+from ..fields.paths import DENSE_FIELDS, nearest_segments
+from ..render.layers import stroke_segments
+from ..sample.records import Instance, Sample
 from ..sample.types import Array
-from .definition import SERIES_MAPS
+from .definition import SERIES_MAPS, MapOptions, Options, option_of
+
+Box = tuple[float, float, float, float]
 
 _FLOAT_FIELDS = frozenset({"coverage", "visible_coverage", "occluded_coverage", "soft"})
 
@@ -171,3 +178,214 @@ def ink_supervision(
             f"but present has {present.shape[0]} flags"
         )
     return present[:, None, None] & grid
+
+
+def scale_instances(instances: list[Instance], stride: int) -> list[Instance]:
+    """Express instance paths in the coordinates of a stride grid.
+
+    Args:
+        instances: Series with paths in output pixels.
+        stride: Output stride in pixels.
+
+    Returns:
+        New instances whose `path_image` and `observations_image` are divided by
+        `stride`. Other fields are shared with the inputs.
+    """
+    return [
+        replace(
+            item,
+            path_image=item.path_image / stride,
+            observations_image=item.observations_image / stride,
+        )
+        for item in instances
+    ]
+
+
+def centerline_raster(
+    instances: list[Instance], shape: tuple[int, int], clip: Box
+) -> Array:
+    """Draw each series' path as a one pixel Agg line.
+
+    Args:
+        instances: Series whose `edges` select the drawn segments of `path_image`.
+        shape: Raster height and width.
+        clip: Clip box `(left, top, right, bottom)` in the raster's pixels.
+
+    Returns:
+        Boolean array of shape `(S, h, w)`, true where the line has coverage.
+    """
+    return stroke_segments(
+        [(item.path_image, item.edges) for item in instances], shape, clip
+    )
+
+
+def _option[T](value: T | None, name: str, key: str) -> T:
+    """Return a field option that the field requires.
+
+    Raises:
+        ValueError: The option is not set.
+    """
+    if value is None:
+        raise ValueError(f"options.{name}.{key} is not set")
+    return value
+
+
+def path_maps(
+    instances: list[Instance],
+    shape: tuple[int, int],
+    names: Collection[str],
+    options: Mapping[str, Options],
+    *,
+    plot_box: Box,
+) -> dict[str, Array]:
+    """Build the requested path fields on a grid.
+
+    Instances and `plot_box` are in the grid's own pixels, so use
+    `scale_instances` first for a stride above 1. Each field takes its radius,
+    steps, and sigma from its entry in `options`, in grid pixels.
+
+    Args:
+        instances: Series with native paths.
+        shape: Grid height and width.
+        names: Path field names to build.
+        options: Field options by name, as in `Loading.options`.
+        plot_box: Plot area `(left, top, right, bottom)` in grid pixels.
+
+    Returns:
+        The requested fields keyed by name. `centerline` is `(S, h, w)`,
+        `landmark_heatmap` `(S, 4, h, w)`, and the dense fields follow
+        `nearest_segments`.
+    """
+    requested = set(names)
+    maps: dict[str, Array] = {}
+    by_radius: dict[float, set[str]] = {}
+    for name in sorted(requested & set(DENSE_FIELDS)):
+        radius = _option(option_of(options, name, MapOptions).radius, name, "radius")
+        by_radius.setdefault(radius, set()).add(name)
+    for radius, fields in by_radius.items():
+        steps = (
+            _option(
+                option_of(options, "affinity", MapOptions).steps, "affinity", "steps"
+            )
+            if "affinity" in fields
+            else ()
+        )
+        maps.update(nearest_segments(instances, shape, radius, steps, requested=fields))
+    if "centerline" in requested:
+        maps["centerline"] = centerline_raster(instances, shape, plot_box)
+    if "landmark_heatmap" in requested:
+        sigma = _option(
+            option_of(options, "landmark_heatmap", MapOptions).sigma,
+            "landmark_heatmap",
+            "sigma",
+        )
+        raster_ = landmark_fields(instances, shape)[1]
+        maps["landmark_heatmap"] = landmark_heatmaps(raster_, shape, sigma)
+    return maps
+
+
+def path_supervision(
+    name: str,
+    array: Array,
+    valid: Array,
+    *,
+    stride: int,
+    distance: Array | None,
+    steps: tuple[tuple[int, int], ...],
+    empty: str | None,
+    present: Array,
+) -> Array:
+    """Mark where a path field is supervised.
+
+    Every field is limited to grid cells with a valid pixel. `distance` needs a
+    finite value, `offset` and `tangent` a finite `distance` at the cell, and
+    `affinity` both cells of the step. `landmark_heatmap` supervises channels
+    with a peak, and with `empty="negative"` every channel. Per-series fields
+    are also limited to the slots that hold a series.
+
+    Args:
+        name: Path field name.
+        array: The field at its output stride.
+        valid: Valid pixels of the output image, shape `(H, W)`.
+        stride: Output stride of `array` in pixels.
+        distance: The distance field on the same grid, needed by `offset` and
+            `tangent`.
+        steps: Affinity steps as `(dx, dy)` in grid pixels, one per channel.
+        empty: Heatmap policy for a channel without a keypoint.
+        present: Slots that hold a series, one flag for each slot of `array`.
+
+    Returns:
+        Boolean mask with the shape of `array`.
+
+    Raises:
+        ValueError: `array` is not the stride grid of `valid`, `present` has the
+            wrong length, `distance` is missing, or the name is not a path field.
+    """
+    grid = downsample(valid, stride, reduce="any")
+    series = name in SERIES_MAPS
+    cells = array.shape[-2:] if series else array.shape[:2]
+    if grid.shape != tuple(cells):
+        raise ValueError(
+            f"{name} at stride {stride} needs a {grid.shape[0]} x {grid.shape[1]} "
+            f"grid, not {cells[0]} x {cells[1]}"
+        )
+    if not series:
+        return _dense_support(name, array, grid, distance, steps)
+    if present.shape != array.shape[:1]:
+        raise ValueError(
+            f"{name} has {array.shape[0]} series slots, "
+            f"but present has {present.shape[0]} flags"
+        )
+    mask = present[:, None, None] & grid
+    if name == "centerline":
+        return mask
+    if name != "landmark_heatmap":
+        raise ValueError(f"{name} is not a path field")
+    peaked = (array > 0).any(axis=(-2, -1))
+    channels = np.ones_like(peaked) if empty == "negative" else peaked
+    return channels[..., None, None] & mask[:, None]
+
+
+def _dense_support(
+    name: str,
+    array: Array,
+    grid: Array,
+    distance: Array | None,
+    steps: tuple[tuple[int, int], ...],
+) -> Array:
+    """Mark the supervised cells of a dense path field.
+
+    Raises:
+        ValueError: `offset` or `tangent` has no `distance`, or the name is not
+            a dense path field.
+    """
+    if name == "distance":
+        return np.isfinite(array) & grid
+    if name == "field_instance":
+        return grid
+    if name == "affinity":
+        return _affinity_support(grid, steps)
+    if name not in ("offset", "tangent"):
+        raise ValueError(f"{name} is not a path field")
+    if distance is None or distance.shape != grid.shape:
+        raise ValueError(f"{name} needs distance on the same grid")
+    return (np.isfinite(distance) & grid)[..., None] & np.ones(array.shape, bool)
+
+
+def _affinity_support(grid: Array, steps: tuple[tuple[int, int], ...]) -> Array:
+    """Mark the cells whose step lands on a valid cell as well.
+
+    Returns:
+        Boolean array in row, column, and step order.
+    """
+    height, width = grid.shape
+    mask = np.zeros((height, width, len(steps)), dtype=bool)
+    for index, (dx, dy) in enumerate(steps):
+        left, right = max(0, -dx), min(width, width - dx)
+        top, bottom = max(0, -dy), min(height, height - dy)
+        if left < right and top < bottom:
+            mask[top:bottom, left:right, index] = (
+                grid[top:bottom, left:right]
+                & grid[top + dy : bottom + dy, left + dx : right + dx]
+            )
+    return mask

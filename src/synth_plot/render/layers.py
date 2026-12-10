@@ -12,6 +12,9 @@ from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.colors import to_hex
+from matplotlib.patches import PathPatch
+from matplotlib.path import Path
+from matplotlib.transforms import Bbox
 from msgspec import Struct
 
 from ..sample.coordinates import Coordinates
@@ -67,6 +70,72 @@ def raster(artist: Artist, layer: RendererAgg) -> np.ndarray:
     layer.clear()
     artist.draw(layer)
     return np.asarray(layer.buffer_rgba())[:, :, 3].astype(np.float32) / 255
+
+
+def stroke_segments(
+    paths: Sequence[tuple[np.ndarray, np.ndarray]],
+    shape: tuple[int, int],
+    clip: tuple[float, float, float, float],
+) -> np.ndarray:
+    """Draw path segments as solid one pixel Agg lines, one layer per path.
+
+    Path simplification is off, as it is when a chart is rendered.
+
+    Args:
+        paths: Pairs of top-left pixel points and the segment index pairs to
+            draw. Segments that share an end point join into one run.
+        shape: Raster height and width.
+        clip: Clip box `(left, top, right, bottom)` in raster pixels.
+
+    Returns:
+        Boolean array of shape `(len(paths), h, w)`, true where coverage is
+        above zero.
+    """
+    height, width = shape
+    layer = RendererAgg(width, height, 72)
+    left, top, right, bottom = clip
+    box = Bbox([[left, height - bottom], [right, height - top]])
+    lines = np.zeros((len(paths), height, width), dtype=bool)
+    for index, (points, edges) in enumerate(paths):
+        if not len(edges):
+            continue
+        path = _segment_path(points, edges, height)
+        path.should_simplify = False
+        line = PathPatch(
+            path,
+            facecolor="none",
+            edgecolor="black",
+            linewidth=1,
+            linestyle="-",
+            capstyle="projecting",
+            joinstyle="round",
+            snap=False,
+        )
+        line.set_clip_box(box)
+        line.set_clip_on(True)
+        lines[index] = raster(line, layer) > 0
+    return lines
+
+
+def _segment_path(points: np.ndarray, edges: np.ndarray, height: int) -> Path:
+    """Chain segments into runs, starting a new run where one does not continue.
+
+    Returns:
+        Display-space path with y up.
+    """
+    display = points.astype(np.float64)
+    display[:, 1] = height - display[:, 1]
+    starts, stops = edges[:, 0], edges[:, 1]
+    chained = np.concatenate(([False], starts[1:] == stops[:-1]))
+    ends = np.cumsum(np.where(chained, 1, 2))
+    vertices = np.empty((ends[-1], 2))
+    codes = np.empty(len(vertices), dtype=np.uint8)
+    vertices[ends - 1] = display[stops]
+    codes[ends - 1] = Path.LINETO
+    fresh = ends[~chained] - 2
+    vertices[fresh] = display[starts[~chained]]
+    codes[fresh] = Path.MOVETO
+    return Path(vertices, codes)
 
 
 def capture_layers(

@@ -38,8 +38,17 @@ from synth_plot.loading.geometry import (
     place,
     size_for,
 )
-from synth_plot.loading.maps import downsample, draw_order, ink_maps, ink_supervision
+from synth_plot.loading.maps import (
+    downsample,
+    draw_order,
+    ink_maps,
+    ink_supervision,
+    path_maps,
+    path_supervision,
+    scale_instances,
+)
 from synth_plot.loading.types import BoxFormat, FrameName
+from synth_plot.sample.records import Sample
 from synth_plot.views.transforms import Warp
 
 
@@ -558,4 +567,226 @@ def test_ink_supervision_needs_one_present_flag_per_slot() -> None:
     with pytest.raises(ValueError, match="amodal has 2 series slots"):
         ink_supervision(
             "amodal", per_series, np.ones((5, 5), bool), np.ones(3, bool), stride=2
+        )
+
+
+def _plot_box(sample: Sample) -> tuple[float, float, float, float]:
+    box = sample.coordinates.plot_bounds
+    assert box is not None
+    return box
+
+
+def test_path_maps_match_stored_maps_at_identity() -> None:
+    sample = chart()
+    loading_ = Loading.load()
+    names = (
+        "distance",
+        "offset",
+        "tangent",
+        "field_instance",
+        "affinity",
+        "centerline",
+    )
+    got = path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        names,
+        loading_.options,
+        plot_box=_plot_box(sample),
+    )
+    for name in names[:-1]:
+        np.testing.assert_array_equal(got[name], sample.maps[name])
+    # The stored centerline is drawn from the original vertices and the redraw
+    # from the densified path, so a faint Agg pixel differs. Measured: 15 of 294912.
+    assert np.count_nonzero(got["centerline"] != sample.maps["centerline"]) <= 15
+
+
+def test_centerline_survives_stride_8() -> None:
+    defn = loading(geometry={"mode": "letterbox"})
+    for size in ((1437, 808), (512, 112)):
+        t = place(size, defn.geometry.size[0], defn.geometry)
+        out, _ = apply_geometry(chart(size=size), t, defn.geometry, maps=())
+        plot_box = tuple(np.asarray(out.coordinates.plot_bounds) / 8)
+        small = path_maps(
+            scale_instances(out.paths_for_targets, 8),
+            (64, 64),
+            ("centerline",),
+            defn.options,
+            plot_box=plot_box,
+        )["centerline"]
+        for path, layer in zip(out.paths_for_targets, small, strict=True):
+            assert layer.any() == bool(path.edges.any())
+
+
+def test_heatmap_empty_policy() -> None:
+    sample = chart()
+    paths = sample.paths_for_targets
+    hidden = [replace(paths[0], visible=np.zeros_like(paths[0].visible)), *paths[1:]]
+    for empty, supervised in (("negative", True), ("ignore", False)):
+        opts = loading(options={"landmark_heatmap": {"empty": empty}}).options
+        heat = path_maps(
+            hidden,
+            (256, 384),
+            ("landmark_heatmap",),
+            opts,
+            plot_box=_plot_box(sample),
+        )["landmark_heatmap"]
+        mask = path_supervision(
+            "landmark_heatmap",
+            heat,
+            np.ones((256, 384), bool),
+            stride=1,
+            distance=None,
+            steps=(),
+            empty=empty,
+            present=np.ones(len(paths), bool),
+        )
+        assert not heat[0].any()
+        assert mask[0].all() == supervised and mask[0].any() == supervised
+
+
+def test_dense_radius_is_in_grid_pixels() -> None:
+    sample = chart()
+    defn = Loading.load()
+    distance = path_maps(
+        scale_instances(sample.paths_for_targets, 4),
+        (64, 96),
+        ("distance",),
+        defn.options,
+        plot_box=tuple(np.asarray(_plot_box(sample)) / 4),
+    )["distance"]
+    finite = distance[np.isfinite(distance)]
+    assert finite.size and finite.max() <= 6.0
+
+
+def test_path_supervision_follows_distance_valid_and_steps() -> None:
+    valid = np.zeros((5, 6), bool)
+    valid[:, :3] = True
+    distance = np.full((5, 6), np.inf, np.float32)
+    distance[1, 1] = 0.5
+    distance[1, 3] = 0.5
+    none = np.ones(0, bool)
+    mask = path_supervision(
+        "distance",
+        distance,
+        valid,
+        stride=1,
+        distance=None,
+        steps=(),
+        empty=None,
+        present=none,
+    )
+    assert mask.shape == (5, 6) and mask.sum() == 1 and mask[1, 1]
+    vector = np.zeros((5, 6, 2), np.float32)
+    mask = path_supervision(
+        "offset",
+        vector,
+        valid,
+        stride=1,
+        distance=distance,
+        steps=(),
+        empty=None,
+        present=none,
+    )
+    assert mask.shape == (5, 6, 2) and mask[1, 1].all() and mask.sum() == 2
+    with pytest.raises(ValueError, match="tangent needs distance"):
+        path_supervision(
+            "tangent",
+            vector,
+            valid,
+            stride=1,
+            distance=None,
+            steps=(),
+            empty=None,
+            present=none,
+        )
+    steps = ((1, 0), (0, 1), (-1, 0))
+    links = np.zeros((5, 6, 3), bool)
+    mask = path_supervision(
+        "affinity",
+        links,
+        valid,
+        stride=1,
+        distance=None,
+        steps=steps,
+        empty=None,
+        present=none,
+    )
+    assert mask[:, :2, 0].all() and not mask[:, 2:, 0].any()
+    assert mask[:4, :3, 1].all() and not mask[4, :, 1].any()
+    assert (
+        mask[:, 1:3, 2].all() and not mask[:, 0, 2].any() and not mask[:, 3:, 2].any()
+    )
+    grid = path_supervision(
+        "field_instance",
+        np.zeros((3, 3), np.uint16),
+        valid,
+        stride=2,
+        distance=None,
+        steps=(),
+        empty=None,
+        present=none,
+    )
+    assert grid.shape == (3, 3) and grid[:, :2].all() and not grid[:, 2].any()
+    with pytest.raises(ValueError, match="distance at stride 1"):
+        path_supervision(
+            "distance",
+            np.zeros((3, 3), np.float32),
+            valid,
+            stride=1,
+            distance=None,
+            steps=(),
+            empty=None,
+            present=none,
+        )
+
+
+def test_path_supervision_limits_series_fields_to_present_slots() -> None:
+    valid = np.ones((4, 4), bool)
+    heat = np.zeros((2, 4, 4, 4), np.float32)
+    heat[0, 2, 1, 1] = 1
+    both = np.ones(2, bool)
+    mask = path_supervision(
+        "landmark_heatmap",
+        heat,
+        valid,
+        stride=1,
+        distance=None,
+        steps=(),
+        empty="ignore",
+        present=both,
+    )
+    assert mask[0, 2].all() and mask.sum() == 16
+    mask = path_supervision(
+        "landmark_heatmap",
+        heat,
+        valid,
+        stride=1,
+        distance=None,
+        steps=(),
+        empty="negative",
+        present=np.array([False, True]),
+    )
+    assert mask[1].all() and not mask[0].any()
+    line = path_supervision(
+        "centerline",
+        np.zeros((2, 4, 4), bool),
+        valid,
+        stride=1,
+        distance=None,
+        steps=(),
+        empty=None,
+        present=np.array([True, False]),
+    )
+    assert line[0].all() and not line[1].any()
+    with pytest.raises(ValueError, match="centerline has 2 series slots"):
+        path_supervision(
+            "centerline",
+            np.zeros((2, 4, 4), bool),
+            valid,
+            stride=1,
+            distance=None,
+            steps=(),
+            empty=None,
+            present=np.ones(3, bool),
         )

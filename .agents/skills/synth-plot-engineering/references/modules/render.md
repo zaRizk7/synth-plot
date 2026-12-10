@@ -10,7 +10,7 @@ Start with `render` in `__init__.py`. Follow each series from its native Agg art
 | [`render/axes.py`](../../../../../src/synth_plot/render/axes.py) | Set axis scales, limits, labels, and chart framing. |
 | [`render/effects.py`](../../../../../src/synth_plot/render/effects.py) | Photometric changes that leave image coordinates fixed. |
 | [`render/geometry.py`](../../../../../src/synth_plot/render/geometry.py) | Read native chart geometry from the final Agg drawing. |
-| [`render/layers.py`](../../../../../src/synth_plot/render/layers.py) | Capture the requested Agg raster layers and spatial paths. |
+| [`render/layers.py`](../../../../../src/synth_plot/render/layers.py) | Capture the requested Agg raster layers and spatial paths, and stroke path segments as one pixel layers. |
 | [`render/types.py`](../../../../../src/synth_plot/render/types.py) | Field types for rendered artists and coverage layers. |
 
 Focused checks: [`tests/test_geometry.py`](../../../../../tests/test_geometry.py), [`tests/test_custom_fonts.py`](../../../../../tests/test_custom_fonts.py), [`tests/fixtures/render-reference.json`](../../../../../tests/fixtures/render-reference.json).
