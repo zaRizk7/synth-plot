@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from synth_plot import Generator, SplitSpace
+from synth_plot.sample.records import Sample
 from synth_plot.sample.types import JSON
 
 
@@ -642,6 +643,60 @@ def test_warp_moves_owned_geometry_and_keeps_caller_metadata() -> None:
             )
         for item, mapped in zip(base.instances, view.instances, strict=True):
             np.testing.assert_allclose(mapped.path_image, warp.points(item.path_image))
+
+
+def _crossing() -> Sample:
+    """Render one constructed chart in which two series cross.
+
+    Returns:
+        The first sample of a seeded crossing-scene generator.
+    """
+    from synth_plot.config import load_config
+
+    config = load_config(
+        settings=(
+            "space.scene_case=crossing",
+            "space.instances=[2,2]",
+            "space.sizes=[[192,128]]",
+            "space.quality=[]",
+        )
+    )
+    return config.generator(seed="relations")[0]
+
+
+def _relationships(sample: Sample, kind: str) -> list[dict[str, JSON]]:
+    """Collect stored relationship records of one kind.
+
+    Returns:
+        The matching records in stored order.
+    """
+    records = sample.metadata["relationships"]
+    assert isinstance(records, list)
+    return [r for r in records if isinstance(r, dict) and r["kind"] == kind]
+
+
+def test_warp_rescales_overlap_pixels() -> None:
+    """Scale stored ink-overlap areas by the warp's area factor."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = _crossing()
+    before = _relationships(sample, "ink_overlap")
+    assert before
+    warped = warp_sample(sample, Warp((2, 2), (0, 0), (384, 256)))
+    after = _relationships(warped, "ink_overlap")
+    assert [r["pixels"] for r in after] == [
+        round(int(str(r["pixels"])) * 4) for r in before
+    ]
+
+
+def test_warp_drops_contacts_outside_the_canvas() -> None:
+    """Remove crossings whose locations all leave the output canvas."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = _crossing()
+    assert _relationships(sample, "crosses")
+    warped = warp_sample(sample, Warp((1, 1), (10_000, 0), (192, 128)))
+    assert not _relationships(warped, "crosses")
 
 
 def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
