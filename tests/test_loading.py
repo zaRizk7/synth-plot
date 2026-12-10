@@ -5,7 +5,7 @@ import pickle
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Literal, get_args
 
 import numpy as np
 import pytest
@@ -69,7 +69,7 @@ from synth_plot.loading.records import (
     point_record,
 )
 from synth_plot.loading.types import BoxFormat, FrameName
-from synth_plot.sample.records import Instance, Sample
+from synth_plot.sample.records import Sample
 from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp
 
@@ -867,32 +867,6 @@ def test_path_supervision_limits_series_fields_to_present_slots() -> None:
         )
 
 
-def _curve_points(curve: Instance, limit: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return retained observation indices and their links, as the consumer does.
-
-    This is a copy of `curve_points` in
-    `plot-extraction/src/plot_extraction/data/targets.py:78`.
-
-    Args:
-        curve: One series.
-        limit: The most points to keep.
-
-    Returns:
-        The kept observation indices and whether each pair of neighbours is joined.
-    """
-    keep = np.flatnonzero(curve.observed)
-    reasons: Any = curve.attributes.get("break_reasons") or [None] * (
-        len(curve.observed) - 1
-    )
-    broken = np.cumsum([False, *(reason is not None for reason in reasons)])
-    if len(keep) > limit:
-        keep = keep[
-            np.unique(np.round(np.linspace(0, len(keep) - 1, limit)).astype(int))
-        ]
-    links = broken[keep[1:]] == broken[keep[:-1]]
-    return keep, links
-
-
 def test_keypoints_need_no_landmark_raster() -> None:
     space = SplitSpace(sizes=((384, 256),), quality=())
     full = Generator(
@@ -922,21 +896,30 @@ def test_keypoints_outside_the_canvas_are_not_visible() -> None:
     assert (narrow.present == wide.present).all()
 
 
-def test_points_keep_exact_links_when_subsampled() -> None:
-    sample = chart("space.missing_rate=0.3")
-    record = point_record(sample.instances, sample.coordinates, 8)
-    assert record.points.shape == (len(sample.instances), 8, 2)
-    assert record.links.shape == (len(sample.instances), 7)
-    for slot, path in enumerate(sample.instances):
-        keep, links = _curve_points(path, 8)
-        assert record.valid[slot].sum() == len(keep)
-        assert record.links[slot, : len(links)].tolist() == links.tolist()
-        assert not record.links[slot, len(links) :].any()
-        np.testing.assert_allclose(
-            record.points[slot, : len(keep)],
-            sample.coordinates.to_image(path.observations_data[keep]),
-        )
-    assert any(not record.links[slot].all() for slot in range(len(sample.instances)))
+@pytest.mark.parametrize(
+    ("missing", "kept"), [((), [0, 3, 6, 9]), ((2,), [0, 4, 6, 9])]
+)
+def test_points_keep_exact_links_when_subsampled(
+    missing: tuple[int, ...], kept: list[int]
+) -> None:
+    sample = chart()
+    data = np.stack([np.linspace(0.0, 9.0, 10), np.zeros(10)], axis=1)
+    observed = np.ones(10, bool)
+    observed[list(missing)] = False
+    reasons: list[str | None] = [None] * 9
+    reasons[4] = "gap"  # a break between observations 4 and 5
+    series = replace(
+        sample.instances[0],
+        observations_data=data,
+        observed=observed,
+        attributes={**sample.instances[0].attributes, "break_reasons": reasons},
+    )
+    record = point_record([series], sample.coordinates, 4)
+    assert record.valid[0].tolist() == [True] * 4
+    np.testing.assert_allclose(
+        record.points[0], sample.coordinates.to_image(data[kept])
+    )
+    assert record.links[0].tolist() == [True, False, True]
 
 
 def test_points_pad_short_series_as_invalid() -> None:
@@ -1212,12 +1195,14 @@ def _check_points_map_back(
     assert isinstance(points, PointRecord)
     options = option_of(defn.options, "points", PointOptions)
     values = decode_points(points.points, options, context)
-    for slot, path in enumerate(sample.instances):
-        keep, _ = _curve_points(path, options.count)
-        assert points.valid[slot].sum() == len(keep)
+    expected = point_record(sample.instances, sample.coordinates, options.count)
+    np.testing.assert_array_equal(points.valid, expected.valid)
+    for slot in range(len(sample.instances)):
+        valid = expected.valid[slot]
+        assert valid.any()
         np.testing.assert_allclose(
-            item.transform.to_source(values[slot, : len(keep)]),
-            sample.to_image(path.observations_data[keep]),
+            item.transform.to_source(values[slot, valid]),
+            expected.points[slot, valid],
             atol=1e-6,
         )
 
