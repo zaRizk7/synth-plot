@@ -902,6 +902,24 @@ def test_evaluation_uses_the_first_size_and_no_shuffle() -> None:
         defn.loader(data, batch_size=2, drop_last=True)
 
 
+def test_training_drops_the_last_partial_batch_on_request() -> None:
+    pytest.importorskip("torch")
+    data = _online(5)
+    defn = loading(fields=["binary"])
+    for drop, sizes in ((False, [2, 2, 1]), (True, [2, 2])):
+        loader = defn.loader(data, batch_size=2, drop_last=drop)
+        assert [len(batch) for batch in _keys(loader)] == sizes
+        assert len(loader) == len(sizes)
+    for drop, sizes in ((False, [2, 1]), (True, [2])):
+        for rank in range(2):
+            loader = defn.loader(
+                data, batch_size=2, drop_last=drop, rank=rank, world_size=2
+            )
+            assert [len(batch) for batch in _keys(loader)] == sizes
+    ahead = defn.loader(data, batch_size=2, workers=1, prefetch_factor=3)
+    assert ahead.prefetch_factor == 3
+
+
 def test_aspect_batches_stay_within_one_group_in_epoch_order() -> None:
     pytest.importorskip("torch")
     from synth_plot.loading.geometry import aspect_group
