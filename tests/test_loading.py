@@ -531,10 +531,31 @@ def test_ink_supervision_follows_valid_and_present_slots() -> None:
     present = np.array([True, False])
     flat = np.zeros((3, 3), bool)
     per_series = np.zeros((2, 3, 3), bool)
-    assert ink_supervision("binary", flat, np.ones((5, 5), bool), present).all()
-    mask = ink_supervision("binary", flat, valid, present)
+    ones = np.ones((5, 5), bool)
+    assert ink_supervision("binary", flat, ones, present, stride=2).all()
+    mask = ink_supervision("binary", flat, valid, present, stride=2)
     assert mask.shape == (3, 3) and mask[0, 0] and mask.sum() == 1
-    mask = ink_supervision("amodal", per_series, valid, present)
+    mask = ink_supervision("amodal", per_series, valid, present, stride=2)
     assert mask.shape == (2, 3, 3) and mask[0, 0, 0] and mask.sum() == 1
-    full = ink_supervision("amodal", np.zeros((2, 5, 5), bool), valid, present)
+    full = ink_supervision(
+        "amodal", np.zeros((2, 5, 5), bool), valid, present, stride=1
+    )
     assert full.shape == (2, 5, 5) and full[0, 0, 0] and full.sum() == 1
+
+
+def test_ink_supervision_uses_the_given_stride() -> None:
+    valid = np.zeros((808, 808), bool)
+    valid[:, 760:] = True
+    field = np.zeros((13, 13), bool)
+    mask = ink_supervision("binary", field, valid, np.ones(0, bool), stride=64)
+    assert mask[:, 11].all() and mask[:, 12].all() and not mask[:, :11].any()
+    with pytest.raises(ValueError, match="binary at stride 32"):
+        ink_supervision("binary", field, valid, np.ones(0, bool), stride=32)
+
+
+def test_ink_supervision_needs_one_present_flag_per_slot() -> None:
+    per_series = np.zeros((2, 3, 3), bool)
+    with pytest.raises(ValueError, match="amodal has 2 series slots"):
+        ink_supervision(
+            "amodal", per_series, np.ones((5, 5), bool), np.ones(3, bool), stride=2
+        )

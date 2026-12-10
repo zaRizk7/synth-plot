@@ -134,30 +134,40 @@ def ink_maps(
     return maps
 
 
-def ink_supervision(name: str, array: Array, valid: Array, present: Array) -> Array:
+def ink_supervision(
+    name: str, array: Array, valid: Array, present: Array, *, stride: int
+) -> Array:
     """Mark where an ink field is supervised.
 
-    A grid cell is supervised when any pixel of its block is valid. The stride is
-    the smallest one whose grid has the shape of `array`. Per-series fields are
-    further limited to the slots that hold a series.
+    A grid cell is supervised when any pixel of its block is valid. Per-series
+    fields are further limited to the slots that hold a series.
 
     Args:
         name: Ink field name.
         array: The field at its output stride.
         valid: Valid pixels of the output image, shape `(H, W)`.
-        present: Slots that hold a series, shape `(S,)`.
+        present: Slots that hold a series, one flag for each slot of `array`.
+        stride: Output stride of `array` in pixels.
 
     Returns:
         Boolean mask with the shape of `array`.
 
     Raises:
-        ValueError: `array` is not a stride grid of `valid`.
+        ValueError: `array` is not the stride grid of `valid`, or `present`
+            does not have one flag for each series slot.
     """
-    rows, cols = array.shape[-2:]
-    stride = max(1, math.ceil(valid.shape[0] / rows))
     grid = downsample(valid, stride, reduce="any")
-    if grid.shape != (rows, cols):
-        raise ValueError(f"{name} is not a stride grid of the valid mask")
-    if name in SERIES_MAPS:
-        return present[:, None, None] & grid
-    return grid
+    if grid.shape != array.shape[-2:]:
+        rows, cols = array.shape[-2:]
+        raise ValueError(
+            f"{name} at stride {stride} needs a {grid.shape[0]} x {grid.shape[1]} "
+            f"grid, not {rows} x {cols}"
+        )
+    if name not in SERIES_MAPS:
+        return grid
+    if present.shape != array.shape[:1]:
+        raise ValueError(
+            f"{name} has {array.shape[0]} series slots, "
+            f"but present has {present.shape[0]} flags"
+        )
+    return present[:, None, None] & grid
