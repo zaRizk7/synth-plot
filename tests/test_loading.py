@@ -1283,3 +1283,40 @@ def test_prepared_dataset_pickles_and_takes_a_size() -> None:
     assert_items_equal(
         prepared[2], defn.prepare(chosen, split="train", size=drawn, index=2)
     )
+
+
+def test_online_dataset_from_config_names_its_split() -> None:
+    from synth_plot.config import load_config
+
+    data = Dataset.online(load_config(), 2, split="validation")
+    assert data.split == "validation"
+    assert data[0].metadata["split"] == "validation"
+
+
+def test_online_dataset_from_config_defaults_to_train() -> None:
+    from synth_plot.config import load_config
+
+    assert Dataset.online(load_config(), 1).split == "train"
+
+
+def test_split_needs_a_config() -> None:
+    with pytest.raises(ValueError, match="split.*Config"):
+        Dataset.online(Generator("ident"), 1, split="validation")
+
+
+def test_generator_dataset_reports_split_and_identity() -> None:
+    from synth_plot.utils.digest import identity_digest
+
+    generator = Generator("ident")
+    data = Dataset.online(generator, 1)
+    assert data.split == "train"
+    assert data.identity == identity_digest(generator.settings())
+
+
+def test_archive_dataset_reports_split_and_identity(tmp_path: Path) -> None:
+    from synth_plot.storage.shards.writer import write_shards
+
+    write_shards(Generator("ident"), tmp_path, 1)
+    data = Dataset.offline(tmp_path)
+    assert data.split == "train"
+    assert data.identity == data.source.manifest.configuration  # type: ignore[union-attr]

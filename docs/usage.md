@@ -51,7 +51,9 @@ weights = { "1" = 1, "2" = 1 }
 
 Run `synth-plot generate data/finite --config dataset.toml`. In Python,
 call `load_config("dataset.toml").generator()` and pass it to
-`Dataset.online(generator)`. Read the labels with
+`Dataset.online(generator)`. Pass the config itself with `split="validation"`
+to build that split's generator. `Dataset.split` and `Dataset.identity` name
+the split and the configuration digest. Read the labels with
 `generator.assignment(index)`.
 
 | Rule | Behavior |
