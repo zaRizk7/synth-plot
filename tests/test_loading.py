@@ -1145,6 +1145,22 @@ def test_encode_converts_the_split_records() -> None:
         defn.encode(defn.prepare(chart(), split="test"), split="train", canvas=(1, 1))
 
 
+def test_points_without_links_carry_an_empty_link_axis() -> None:
+    linked = loading(fields=["points"], options={"points": {"count": 8}})
+    unlinked = loading(
+        fields=["points"], options={"points": {"count": 8, "links": False}}
+    )
+    item = linked.prepare(chart(), split="train")
+    with_links = linked.encode(item, split="train")["points"]
+    without = unlinked.encode(item, split="train")["points"]
+    assert isinstance(with_links, PointRecord) and isinstance(without, PointRecord)
+    assert item.points is not None
+    assert with_links.links.shape == (len(item.points.points), 7)
+    assert without.links.shape == (len(item.points.points), 0)
+    assert without.links.dtype == bool
+    np.testing.assert_array_equal(without.points, with_links.points)
+
+
 def test_offset_is_supervised_within_its_own_radius() -> None:
     sample = chart()
     item = loading(

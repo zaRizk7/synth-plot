@@ -495,10 +495,18 @@ def _encode_field(
             record, keypoints=encode_points(record.keypoints, key_options, context)
         )
     if isinstance(record, PointRecord):
-        values = encode_points(
-            record.points, option_of(options, name, PointOptions), context
+        point_options = option_of(options, name, PointOptions)
+        values = encode_points(record.points, point_options, context)
+        links = (
+            record.links
+            if point_options.links
+            else np.zeros((len(record.links), 0), dtype=bool)
         )
-        return replace(record, points=np.where(record.valid[..., None], values, 0.0))
+        return replace(
+            record,
+            points=np.where(record.valid[..., None], values, 0.0),
+            links=links,
+        )
     box_options = option_of(options, name, BoxOptions)
     return replace(record, boxes=encode_boxes(record.boxes, box_options, context))
 
