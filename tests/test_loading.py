@@ -14,6 +14,7 @@ from synth_plot.config.types import Table
 from synth_plot.loading import Loading, Size
 from synth_plot.loading.definition import (
     BOX_CLASSES,
+    INK_FIELDS,
     BoxOptions,
     CoordinateOptions,
     Geometry,
@@ -37,6 +38,7 @@ from synth_plot.loading.geometry import (
     place,
     size_for,
 )
+from synth_plot.loading.maps import downsample, draw_order, ink_maps, ink_supervision
 from synth_plot.loading.types import BoxFormat, FrameName
 from synth_plot.views.transforms import Warp
 
@@ -461,3 +463,78 @@ def test_extreme_aspect_letterbox() -> None:
     assert out.image.shape == (512, 512, 3)
     assert out.maps["coverage"].shape[-2:] == (512, 512)
     assert valid[200:312].all() and not valid[:200].any() and not valid[312:].any()
+
+
+def test_ink_maps_match_stored_maps_at_identity() -> None:
+    sample = chart()
+    cov, vis = sample.maps["coverage"], sample.maps["visible_coverage"]
+    order = draw_order(sample, len(cov))
+    for name in INK_FIELDS:
+        got = ink_maps(cov, vis, {name}, stride=1, threshold=0.0, order=order)[name]
+        np.testing.assert_array_equal(got, sample.maps[name])
+
+
+def test_downsample_averages_partial_blocks() -> None:
+    one = np.zeros((1, 3, 3), np.float32)
+    one[0, 0, 0] = 1
+    np.testing.assert_allclose(
+        downsample(one, 2, reduce="mean")[0], np.array([[0.25, 0], [0, 0]])
+    )
+    np.testing.assert_allclose(
+        downsample(np.ones((1, 3, 3)), 2, reduce="mean")[0], np.ones((2, 2))
+    )
+
+
+def test_thin_strokes_survive_stride_8() -> None:
+    sample = chart(size=(1437, 808))
+    coverage = sample.maps["coverage"]
+    small = ink_maps(
+        coverage,
+        sample.maps["visible_coverage"],
+        {"amodal"},
+        stride=8,
+        threshold=0.0,
+        order=draw_order(sample, len(coverage)),
+    )
+    for big, little in zip(sample.maps["amodal"], small["amodal"], strict=True):
+        assert little.any() == big.any()
+
+
+def test_draw_order_reads_one_based_metadata() -> None:
+    sample = chart()
+    assert draw_order(sample, 3) == (0, 1, 2)
+    ordered = replace(sample, metadata={**sample.metadata, "draw_order": [3, 1, 2]})
+    assert draw_order(ordered, 3) == (2, 0, 1)
+
+
+def test_ink_maps_threshold_drops_faint_coverage_and_keeps_floats() -> None:
+    coverage = np.zeros((2, 4, 4), np.float32)
+    coverage[0, 0, 0] = 0.05
+    coverage[1, 2, 2] = 0.8
+    maps = ink_maps(
+        coverage,
+        coverage,
+        {"amodal", "instance", "coverage"},
+        stride=2,
+        threshold=0.1,
+        order=(0, 1),
+    )
+    assert maps["amodal"].shape == (2, 2, 2)
+    assert not maps["amodal"][0].any() and maps["amodal"][1, 1, 1]
+    assert maps["instance"][1, 1] == 2 and maps["instance"][0, 0] == 0
+    assert maps["coverage"][0, 0, 0] == pytest.approx(0.05 / 4)
+
+
+def test_ink_supervision_follows_valid_and_present_slots() -> None:
+    valid = np.zeros((5, 5), bool)
+    valid[0, 0] = True
+    present = np.array([True, False])
+    flat = np.zeros((3, 3), bool)
+    per_series = np.zeros((2, 3, 3), bool)
+    assert ink_supervision("binary", flat, np.ones((5, 5), bool), present).all()
+    mask = ink_supervision("binary", flat, valid, present)
+    assert mask.shape == (3, 3) and mask[0, 0] and mask.sum() == 1
+    mask = ink_supervision("amodal", per_series, valid, present)
+    assert mask.shape == (2, 3, 3) and mask[0, 0, 0] and mask.sum() == 1
+    full = ink_supervision("amodal", np.zeros((2, 5, 5), bool), valid, present)
+    assert full.shape == (2, 5, 5) and full[0, 0, 0] and full.sum() == 1
