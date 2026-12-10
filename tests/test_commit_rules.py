@@ -162,13 +162,51 @@ def test_gate_rejects_layer_and_coverage_regressions(tmp_path: Path) -> None:
             "num_branches": 10,
         }
     }
+    floor = gate["STATEMENT_THRESHOLD"]
+    assert floor >= 90
+    data["totals"]["covered_lines"] = floor - 1
     report = tmp_path / "coverage.json"
     report.write_bytes(encode_json(data))
     with raises(ValueError, match="Coverage does not meet"):
         gate["coverage_report"](report)
-    data["totals"]["covered_lines"] = 88
+    data["totals"]["covered_lines"] = floor
     report.write_bytes(encode_json(data))
     gate["coverage_report"](report)
+
+
+def test_core_coverage_omits_the_torch_layer(tmp_path: Path) -> None:
+    from runpy import run_path
+
+    from msgspec.json import encode as encode_json
+    from pytest import raises
+
+    gate = run_path(str(Path(__file__).resolve().parents[1] / "tools" / "verify.py"))
+
+    def summary(covered: int, statements: int) -> dict[str, dict[str, int]]:
+        return {
+            "summary": {
+                "covered_lines": covered,
+                "num_statements": statements,
+                "covered_branches": 1,
+                "num_branches": 2,
+            }
+        }
+
+    files = {
+        "src/synth_plot/loading/prepare.py": summary(90, 100),
+        "src/synth_plot/torch/collate.py": summary(0, 50),
+    }
+    totals = {
+        "covered_lines": 90,
+        "num_statements": 150,
+        "covered_branches": 2,
+        "num_branches": 4,
+    }
+    report = tmp_path / "coverage.json"
+    report.write_bytes(encode_json({"totals": totals, "files": files}))
+    with raises(ValueError, match="Coverage does not meet"):
+        gate["coverage_report"](report)
+    gate["coverage_report"](report, omit=("synth_plot/torch",))
 
 
 def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
