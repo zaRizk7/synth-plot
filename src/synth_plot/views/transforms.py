@@ -352,7 +352,7 @@ def _antialiased_content(
     Raises:
         ValueError: An antialiased warp needs positive scales and integer offsets.
     """
-    if min(warp.scale) < 0 or not all(float(o).is_integer() for o in warp.offset):
+    if min(warp.scale) <= 0 or not all(float(o).is_integer() for o in warp.offset):
         raise ValueError(
             "An antialiased warp needs positive scales and integer offsets"
         )
@@ -419,17 +419,16 @@ def _resampler(
         if not np.issubdtype(values.dtype, np.floating):
             return nearest(values)
         planes = values.reshape(-1, *values.shape[-2:]).astype(np.float32)
-        averaged = [
-            _paste_resized(
+        averaged = np.empty((len(planes), warp.size[1], warp.size[0]), np.float32)
+        for index, plane in enumerate(planes):
+            averaged[index] = _paste_resized(
                 Image.fromarray(plane),
                 content,
                 Image.Resampling.BOX,
                 Image.new("F", warp.size, 0.0),
             )
-            for plane in planes
-        ]
         shape = (*values.shape[:-2], warp.size[1], warp.size[0])
-        return np.stack(averaged).reshape(shape).astype(values.dtype)
+        return averaged.reshape(shape).astype(values.dtype)
 
     return resample
 
@@ -483,6 +482,10 @@ def valid_region(sample: Sample) -> Array:
 
     Args:
         sample: A chart, with or without a recorded warp.
+
+    The region comes from the composed warp of a chain. Intermediate
+    canvases are not clipped, so a crop followed by a shift back reads as
+    valid where the crop removed content.
 
     Returns:
         A boolean array in image shape. A chart without a recorded source is

@@ -826,6 +826,26 @@ def test_antialiased_downscale_keeps_thin_lines() -> None:
         assert (little > 0).any() == (big > 0).any()
 
 
+def test_antialiased_warp_keeps_empty_series_maps() -> None:
+    """Resample per-series float maps of a chart without series."""
+    from msgspec.structs import replace
+
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart()
+    empty = replace(
+        sample, maps={**sample.maps, "coverage": sample.maps["coverage"][:0]}
+    )
+    small = warp_sample(
+        empty,
+        Warp((0.5, 0.5), (0, 0), (192, 128)),
+        maps=("coverage",),
+        antialias=True,
+    )
+    assert small.maps["coverage"].shape == (0, 128, 192)
+    assert small.maps["coverage"].dtype == sample.maps["coverage"].dtype
+
+
 def test_antialiased_warp_pads_with_the_fill_and_uses_nearest_for_masks() -> None:
     """Paste the content on a fill canvas, and keep masks binary."""
     from synth_plot.views import Warp, valid_region, warp_sample
