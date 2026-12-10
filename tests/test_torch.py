@@ -1,12 +1,80 @@
-"""Check PyTorch datasets, collation, and distributed epoch sampling."""
+"""Check PyTorch collation, field batches, and distributed epoch sampling."""
 
-import importlib.util
+from __future__ import annotations
+
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
+from loading_support import chart, empty_chart, loading
+from msgspec.structs import replace
 
 import synth_plot
+
+if TYPE_CHECKING:
+    import torch
+
+    from synth_plot.torch import Batch
+    from synth_plot.torch.collate import FieldTensor
+
+FIELDS = [
+    "binary",
+    "instance",
+    "coverage",
+    "amodal",
+    "distance",
+    "offset",
+    "affinity",
+    "landmark_heatmap",
+    "keypoints",
+    "points",
+    "boxes",
+    "plot_box",
+    "coordinates",
+]
+SIZES = ((384, 256), (320, 320), (512, 288))
+
+
+def _dense(batch: Batch, name: str, stride: int) -> FieldTensor:
+    """Return one dense field of a batch at one stride.
+
+    Returns:
+        The padded target and supervision.
+    """
+    field = batch.fields[name]
+    assert isinstance(field, dict)
+    return field[stride]
+
+
+def _record[T](batch: Batch, name: str, kind: type[T]) -> T:
+    """Return one field of a batch that is not dense.
+
+    Returns:
+        The field, checked to be of `kind`.
+    """
+    field = batch.fields[name]
+    assert isinstance(field, kind)
+    return field
+
+
+def _tensors(batch: Batch) -> list[torch.Tensor]:
+    """List every tensor of a batch in a fixed order.
+
+    Returns:
+        The image, `valid`, and each field's tensors.
+    """
+    import torch
+
+    found = [batch.image, batch.valid]
+    for value in batch.fields.values():
+        if isinstance(value, torch.Tensor):
+            found.append(value)
+        elif isinstance(value, dict):
+            found.extend(tensor for field in value.values() for tensor in field)
+        elif isinstance(value, tuple):
+            found.extend(value)
+    return found
 
 
 def test_core_does_not_import_torch() -> None:
@@ -29,33 +97,321 @@ def test_root_package_does_not_reexport_torch_names() -> None:
         assert not hasattr(synth_plot, name)
 
 
-def test_pytorch_parallel_loading_and_collation() -> None:
-    if importlib.util.find_spec("torch") is None:
-        pytest.skip("PyTorch extra is absent")
+def test_torch_package_drops_the_old_collation() -> None:
+    pytest.importorskip("torch")
+    from types import ModuleType
 
-    from torch.utils.data import DataLoader, DistributedSampler, Sampler
+    import synth_plot.torch as adapter
 
-    from synth_plot.torch import TorchDataset, collate
+    for name in ("TorchDataset", "collate_targets", "TargetBatch"):
+        assert not hasattr(adapter, name)
+    assert isinstance(adapter.collate, ModuleType)
 
-    profile = synth_plot.Profile(fields=False)
-    source = synth_plot.Generator("torch", profile=profile)
-    data = TorchDataset(synth_plot.Dataset.online(source, 4))
-    sampler: Sampler[int] = DistributedSampler(
-        data, num_replicas=2, rank=0, shuffle=False
+
+def test_collate_pads_and_keeps_only_requested_fields() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(
+        fields=["centerline", "boxes"], options={"centerline": {"strides": [1, 8]}}
     )
+    items = [
+        defn.prepare(chart(index=i, size=size), split="train")
+        for i, size in enumerate(SIZES)
+    ]
+    batch = Collate(defn, "train")(items)
+    n, _, h, w = batch.image.shape
+    assert (n, h % 32, w % 32) == (3, 0, 0)
+    assert (len(batch), h, w) == (3, 320, 512)
+    assert set(batch.fields) == {"centerline", "boxes", "series_present"}
+    line = _dense(batch, "centerline", 8)
+    assert line.target.shape[-2:] == (h // 8, w // 8)
+    blocks = torch.nn.functional.max_pool2d(batch.valid[:, None].float(), 8)[:, 0]
+    assert not line.supervised.any(1)[~blocks.bool()].any()
+    assert batch.split == "train"
+    assert batch.transform == [item.transform for item in items]
+    assert batch.source == [item.source for item in items]
+    for row, item in enumerate(items):
+        rows, cols = item.valid.shape
+        placed = torch.from_numpy(item.image).permute(2, 0, 1)
+        assert torch.equal(batch.image[row, :, :rows, :cols], placed)
+        assert torch.equal(batch.valid[row, :rows, :cols], torch.from_numpy(item.valid))
+        assert int(batch.valid[row].sum()) == int(item.valid.sum())
+        assert (batch.image[row, :, rows:] == 255).all()
+        assert (batch.image[row, :, :, cols:] == 255).all()
+
+
+def test_canvas_rounds_to_pad_multiple_then_the_largest_stride() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    sample = chart(size=(160, 100))
+    for pad, strides, size in (
+        (1, [1, 8], (104, 160)),
+        (32, [1], (128, 160)),
+        (32, [1, 64], (128, 192)),
+    ):
+        defn = loading(
+            fields=["binary"],
+            geometry={"pad_multiple": pad},
+            options={"binary": {"strides": strides}},
+        )
+        batch = Collate(defn, "train")([defn.prepare(sample, split="train")])
+        assert batch.image.shape[-2:] == size
+        for stride in strides:
+            grid = (-(-size[0] // stride), -(-size[1] // stride))
+            assert _dense(batch, "binary", stride).target.shape == (1, *grid)
+
+
+def test_predict_batch_has_image_valid_and_transform_only() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(fields=["centerline", "boxes"])
+    items = [defn.prepare(chart(index=i), split="predict") for i in range(2)]
+    batch = Collate(defn, "predict")(items)
+    assert batch.split == "predict" and batch.fields == {}
+    assert batch.image.shape == (2, 3, 256, 384) and bool(batch.valid.all())
+    assert batch.transform == [item.transform for item in items]
+    assert [source.sample_id for source in batch.source] == [
+        item.source.sample_id for item in items
+    ]
+    with pytest.raises(ValueError, match="prepared for the predict split"):
+        Collate(defn, "train")(items)
+    with pytest.raises(ValueError, match="empty batch"):
+        Collate(defn, "predict")([])
+
+
+def test_series_axis_pads_to_the_batch_maximum() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import PointBatch
+
+    defn = loading(fields=["amodal", "landmark_heatmap", "points"])
+    one, three = (
+        defn.prepare(chart(f"space.instances=[{count},{count}]"), split="train")
+        for count in (1, 3)
+    )
+    batch = Collate(defn, "train")([one, three])
+    present = _record(batch, "series_present", torch.Tensor)
+    assert present.tolist() == [[True, False, False], [True, True, True]]
+    amodal = _dense(batch, "amodal", 1)
+    heatmap = _dense(batch, "landmark_heatmap", 1)
+    assert amodal.target.shape[:2] == (2, 3)
+    assert heatmap.target.shape[:3] == (2, 3, 4)
+    assert not amodal.supervised[0, 1:].any() and not heatmap.supervised[0, 1:].any()
+    assert amodal.supervised[0, 0].any()
+    assert amodal.supervised[1].any(dim=(1, 2)).all()
+    points = _record(batch, "points", PointBatch)
+    assert points.points.shape[:2] == (2, 3) and not points.valid[0, 1:].any()
+    assert points.links.shape == (*points.valid.shape[:2], points.valid.shape[2] - 1)
+    with pytest.raises(ValueError, match="series slots"):
+        Collate(defn, "train")([replace(one, series_present=one.series_present[:0])])
+
+
+def test_collate_mixes_empty_and_full_charts() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import KeypointBatch
+
+    defn = loading(fields=FIELDS)
+    full = defn.prepare(chart(), split="train")
+    empty = defn.prepare(empty_chart(), split="train")
+    batch = Collate(defn, "train")([empty, full])
+    present = _record(batch, "series_present", torch.Tensor)
+    assert present.shape == (2, len(full.series_present))
+    assert not present[0].any()
+    assert not _dense(batch, "amodal", 1).supervised[0].any()
+    assert not _record(batch, "keypoints", KeypointBatch).present[0].any()
+
+
+def test_dense_fields_keep_their_layout_dtype_and_zeros() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(fields=FIELDS, options={"distance": {"strides": [1, 4]}})
+    items = [
+        defn.prepare(chart(index=i, size=size), split="train")
+        for i, size in enumerate(SIZES[:2])
+    ]
+    batch = Collate(defn, "train")(items)
+    _, _, h, w = batch.image.shape
+    s = len(_record(batch, "series_present", torch.Tensor)[0])
+    expected = {
+        "binary": ((2, h, w), torch.bool),
+        "instance": ((2, h, w), torch.int64),
+        "coverage": ((2, s, h, w), torch.float32),
+        "amodal": ((2, s, h, w), torch.bool),
+        "distance": ((2, h, w), torch.float32),
+        "offset": ((2, h, w, 2), torch.float32),
+        "affinity": ((2, h, w, 2), torch.bool),
+        "landmark_heatmap": ((2, s, 4, h, w), torch.float32),
+    }
+    for name, (shape, dtype) in expected.items():
+        field = _dense(batch, name, 1)
+        assert field.target.shape == field.supervised.shape == shape, name
+        assert field.target.dtype == dtype, name
+        assert field.supervised.dtype == torch.bool, name
+        assert not field.target[~field.supervised].any(), name
+        for row, item in enumerate(items):
+            source = item.maps[name][1]
+            region = tuple(slice(size) for size in source.target.shape)
+            supervised = torch.from_numpy(source.supervised)
+            assert torch.equal(field.supervised[row][region], supervised), name
+            assert int(field.supervised[row].sum()) == int(supervised.sum()), name
+            kept = np.where(source.supervised, source.target, 0)
+            np.testing.assert_array_equal(field.target[row][region].numpy(), kept, name)
+    distance = _dense(batch, "distance", 4)
+    assert distance.target.shape == (2, h // 4, w // 4)
+    assert torch.isfinite(distance.target).all()
+    assert np.isinf(items[0].maps["distance"][1].target).any()
+
+
+def test_collate_copies_arrays_shared_with_the_chart() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    sample = chart()
+    defn = loading(fields=["coverage"])
+    item = defn.prepare(sample, split="train")
+    coverage = item.maps["coverage"][1].target
+    assert np.shares_memory(item.image, sample.image)
+    assert np.shares_memory(coverage, sample.maps["coverage"])
+    batch = Collate(defn, "train")([item])
+    for tensor in _tensors(batch):
+        for array in (sample.image, sample.maps["coverage"]):
+            assert not np.shares_memory(tensor.numpy(), array)
+
+
+def test_boxes_pad_with_absent_entries() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import BoxBatch
+
+    defn = loading(fields=["boxes"])
+    items = [
+        defn.prepare(
+            chart("space.presentation=sparkline", size=(512, 112)), split="train"
+        ),
+        defn.prepare(chart("space.drawing.legend_rate=1.0"), split="train"),
+    ]
+    boxes = _record(Collate(defn, "train")(items), "boxes", BoxBatch)
+    records = [item.boxes for item in items if item.boxes is not None]
+    assert len(records) == 2
+    counts = [len(record.labels) for record in records]
+    assert counts[0] != counts[1]
+    assert boxes.boxes.shape[1] == max(counts)
+    for row, (record, count) in enumerate(zip(records, counts, strict=True)):
+        assert boxes.present[row, :count].tolist() == record.present.tolist()
+        assert not boxes.present[row, count:].any()
+        assert not boxes.in_frame[row, count:].any()
+        assert boxes.labels[row, :count].tolist() == record.labels.tolist()
+        assert boxes.series[row, :count].tolist() == record.series.tolist()
+        assert (boxes.labels[row, count:] == -1).all()
+        assert (boxes.series[row, count:] == -1).all()
+        assert not boxes.boxes[row, count:].any()
+
+
+def test_canvas_frame_uses_the_padded_canvas() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import KeypointBatch
+
+    defn = loading(fields=["keypoints"], options={"keypoints": {"frame": "canvas"}})
+    items = [
+        defn.prepare(chart(index=i, size=size), split="train")
+        for i, size in enumerate(SIZES)
+    ]
+    batch = Collate(defn, "train")(items)
+    _, _, h, w = batch.image.shape
+    assert (w, h) not in SIZES
+    keypoints = _record(batch, "keypoints", KeypointBatch)
+    assert keypoints.keypoints.dtype == torch.float64
+    scale = torch.tensor([w, h], dtype=torch.float64)
+    for row, item in enumerate(items):
+        assert item.keypoints is not None
+        count = len(item.keypoints.keypoints)
+        pixels = torch.from_numpy(item.keypoints.keypoints)
+        torch.testing.assert_close(
+            keypoints.keypoints[row, :count] * scale, pixels, rtol=0, atol=1e-9
+        )
+        assert keypoints.present[row, :count].all()
+        assert not keypoints.present[row, count:].any()
+        assert keypoints.kind[row, :count].tolist() == item.keypoints.kind.tolist()
+        assert (keypoints.series[row, count:] == -1).all()
+
+
+def test_batch_moves_and_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from collections.abc import Callable
+
+    torch = pytest.importorskip("torch")
+    from torch.utils.data._utils.pin_memory import pin_memory
+
+    from synth_plot.torch import Batch, Collate
+
+    pin: Callable[[object], object] = pin_memory
+
+    defn = loading(fields=FIELDS)
+    batch = Collate(defn, "train")([defn.prepare(chart(), split="train")])
+    moved = batch.to("cpu", non_blocking=True)
+    assert isinstance(moved, Batch) and len(moved) == 1
+    assert (moved.split, moved.transform, moved.source) == (
+        batch.split,
+        batch.transform,
+        batch.source,
+    )
+    assert list(moved.fields) == list(batch.fields)
+    tensors = _tensors(batch)
+    assert len(tensors) == len(_tensors(moved))
+    for before, after in zip(tensors, _tensors(moved), strict=True):
+        assert after.device.type == "cpu" and torch.equal(before, after)
+    if torch.cuda.is_available():
+        assert all(tensor.is_pinned() for tensor in _tensors(batch.pin_memory()))
+        assert all(tensor.is_cuda for tensor in _tensors(batch.to("cuda")))
+    pinned: list[object] = []
+
+    def remember(tensor: object) -> object:
+        pinned.append(tensor)
+        return tensor
+
+    monkeypatch.setattr(torch.Tensor, "pin_memory", remember)
+    result = pin(batch)
+    assert isinstance(result, Batch)
+    assert [id(tensor) for tensor in pinned] == [id(tensor) for tensor in tensors]
+    assert [id(tensor) for tensor in _tensors(result)] == [id(t) for t in tensors]
+
+
+def test_collate_runs_in_a_spawned_worker() -> None:
+    from typing import cast
+
+    torch = pytest.importorskip("torch")
+    from torch.utils.data import DataLoader, Dataset
+
+    from synth_plot.config import load_config
+    from synth_plot.loading import Item, Prepared
+    from synth_plot.torch import Collate, EpochSampler
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "space.quality=[]"))
+    charts = synth_plot.Dataset.online(config.generator(seed="torch"), 3)
+    defn = loading(fields=["binary", "keypoints", "boxes"])
+    data = Prepared(defn, charts, "train")
+    collate = Collate(defn, "train")
+    sampler = EpochSampler(data, seed="torch", training=False)
+    # PyTorch types DataLoader by the Dataset class, not the map-style protocol.
     loader = DataLoader(
-        data,
-        batch_size=2,
+        cast(Dataset[Item], data),
+        batch_size=3,
         sampler=sampler,
         num_workers=1,
         multiprocessing_context="spawn",
         collate_fn=collate,
     )
-    (batch,) = list(loader)
-    assert batch.images.shape[:2] == (2, 3)
-    assert [sample.metadata["index"] for sample in batch.samples] == [0, 2]
-    for index, (h, w) in enumerate(batch.image_sizes.tolist()):
-        assert tuple(batch.samples[index].image.shape) == (h, w, 3)
+    batches: list[Batch] = list(loader)
+    (spawned,) = batches
+    local = collate([data[index] for index in range(3)])
+    assert spawned.source == local.source and spawned.transform == local.transform
+    for left, right in zip(_tensors(spawned), _tensors(local), strict=True):
+        assert torch.equal(left, right)
 
 
 def test_epoch_sampler_partitions_training_and_freezes_evaluation() -> None:
@@ -76,215 +432,6 @@ def test_epoch_sampler_partitions_training_and_freezes_evaluation() -> None:
     evaluation = EpochSampler(range(17), seed="evaluation", training=False)
     evaluation.set_epoch(5)
     assert list(evaluation) == list(range(17))
-
-
-def test_pytorch_loads_indexed_targets_in_spawned_worker(tmp_path: Path) -> None:
-    pytest.importorskip("torch")
-    from torch.utils.data import DataLoader
-
-    from synth_plot.storage.shards.writer import write_shards
-    from synth_plot.torch import TorchDataset, collate
-
-    source = synth_plot.Generator(
-        "offline-torch", space=synth_plot.SplitSpace(sizes=((192, 128), (224, 160)))
-    )
-    write_shards(source, tmp_path, 2)
-    loader = DataLoader(
-        TorchDataset(synth_plot.Dataset.offline(tmp_path)),
-        batch_size=2,
-        num_workers=1,
-        multiprocessing_context="spawn",
-        collate_fn=collate,
-    )
-    (batch,) = list(loader)
-    assert batch.images.shape[0] == 2
-    for index, item in enumerate(batch.samples):
-        assert item.metadata["sample_id"] == source.spec(index).sample_id
-        assert item.maps["distance"].shape == item.image.shape[:2]
-
-
-_TRAINING_FIELDS = ("distance", "offset", "amodal", "panoptic", "instance")
-
-
-@pytest.fixture
-def training_source() -> synth_plot.Generator:
-    """Supply the chart used to test supervised collation.
-
-    Returns:
-        A small single-series generator with dense and localization targets.
-    """
-    return synth_plot.Generator(
-        "notebook-training",
-        space=synth_plot.SplitSpace(sizes=((192, 128),), instances=(1, 1)),
-        profile=synth_plot.Profile(targets=(*_TRAINING_FIELDS, "anatomy", "landmark")),
-    )
-
-
-def test_training_collation_matches_indexed_replay(
-    tmp_path: Path,
-    training_source: synth_plot.Generator,
-) -> None:
-    """Collate equivalent online and materialized samples through the loader."""
-    torch = pytest.importorskip("torch")
-    from functools import partial
-
-    from torch.utils.data import DataLoader
-
-    from synth_plot.storage.shards.writer import write_shards
-    from synth_plot.torch import TorchDataset, collate_targets
-
-    write_shards(training_source, tmp_path, 1)
-    offline = synth_plot.Dataset.offline(tmp_path)
-    online = synth_plot.Dataset.online(training_source, 1)
-    make_batch = partial(collate_targets, fields=_TRAINING_FIELDS)
-    (saved,) = DataLoader(TorchDataset(offline), collate_fn=make_batch)
-    (live,) = DataLoader(TorchDataset(online), collate_fn=make_batch)
-    for name in _TRAINING_FIELDS:
-        assert torch.equal(saved.dense[name], live.dense[name])
-        assert torch.equal(saved.supervision[name], live.supervision[name])
-
-
-def test_training_target_collation_keeps_validity_and_coordinates(
-    training_source: synth_plot.Generator,
-) -> None:
-    """Use padded targets and supervision masks for a finite training step."""
-    torch = pytest.importorskip("torch")
-    from synth_plot.torch import collate_targets
-
-    second = synth_plot.Generator(
-        "notebook-training-wide",
-        space=synth_plot.SplitSpace(sizes=((224, 160),), instances=(3, 3)),
-        profile=synth_plot.Profile(targets=("amodal",)),
-    )
-    one, many = training_source[0], second[0]
-    landmarks = one.metadata["landmarks"]
-    assert isinstance(landmarks, list) and isinstance(landmarks[0], dict)
-    landmarks[0]["visible"] = False
-    batch = collate_targets([one, many], fields=_TRAINING_FIELDS)
-    assert batch.image_sizes.tolist() == [[128, 192], [160, 224]]
-    assert batch.image_valid.sum(dim=(1, 2)).tolist() == [128 * 192, 160 * 224]
-    assert batch.dense["amodal"].shape == (2, 3, 160, 224)
-    assert not batch.supervision["amodal"][0, 1:].any()
-    assert batch.dense["panoptic"].dtype == batch.dense["instance"].dtype == torch.int64
-    assert (batch.dense["panoptic"] + 1).max() > 0
-    assert not batch.supervision["distance"][1].any()
-    assert 0 < batch.supervision["distance"][0].sum() < 128 * 192
-    assert torch.isfinite(batch.dense["distance"]).all()
-    assert batch.keypoint_present[0, 0] and not batch.keypoint_visible[0, 0]
-    assert not batch.keypoint_present[1].any()
-    assert not batch.box_present[1].any()
-    assert one.landmarks is not None and one.anatomy is not None
-    torch.testing.assert_close(
-        batch.keypoints[0, 0], torch.tensor(one.landmarks[0].image)
-    )
-    torch.testing.assert_close(batch.boxes[0, 0], torch.tensor(one.anatomy.axes))
-    model = torch.nn.Conv2d(3, 1, 1)
-    output = model(batch.images.float() / 255).squeeze(1)
-    valid = batch.supervision["distance"]
-    loss = torch.nn.functional.mse_loss(output[valid], batch.dense["distance"][valid])
-    assert torch.isfinite(loss)
-    loss.backward()
-    for parameter in model.parameters():
-        assert parameter.grad is not None and torch.isfinite(parameter.grad).all()
-
-
-def test_target_boxes_keep_edges_and_mark_the_image_frame(
-    training_source: synth_plot.Generator,
-) -> None:
-    """Clip boxes to each source image without changing the stored boxes."""
-    torch = pytest.importorskip("torch")
-    from synth_plot.torch import collate_targets
-    from synth_plot.views import Warp, warp_sample
-
-    base = training_source[0]
-    crop = warp_sample(base, Warp((1, 1), (30, 0), (192, 128)))
-    away = warp_sample(base, Warp((1, 1), (1000, 1000), (192, 128)))
-    plain = synth_plot.Generator(
-        "no-anatomy",
-        space=synth_plot.SplitSpace(sizes=((224, 160),)),
-        profile=synth_plot.Profile(targets=("binary",)),
-    )[0]
-    batch = collate_targets([crop, away, plain])
-    assert crop.anatomy is not None and crop.landmarks is not None
-    assert plain.anatomy is None and plain.landmarks is None
-    assert batch.clipped_boxes.shape == batch.boxes.shape
-    assert batch.clipped_boxes.dtype == torch.float32
-    assert batch.box_in_frame.shape == batch.box_present.shape
-    assert batch.box_in_frame.dtype == torch.bool
-    axes = crop.anatomy.axes
-    assert axes[0] < 192 < axes[2]
-    torch.testing.assert_close(batch.boxes[0, 0], torch.tensor(axes))
-    torch.testing.assert_close(
-        batch.clipped_boxes[0, 0], torch.tensor((axes[0], axes[1], 192.0, axes[3]))
-    )
-    for (h, w), boxes, clipped, present, inside in zip(
-        batch.image_sizes.tolist(),
-        batch.boxes,
-        batch.clipped_boxes,
-        batch.box_present,
-        batch.box_in_frame,
-        strict=True,
-    ):
-        limits = torch.tensor((w, h, w, h), dtype=torch.float32)
-        expected = torch.minimum(torch.clamp(boxes, min=0), limits)
-        area = (expected[:, 2] > expected[:, 0]) & (expected[:, 3] > expected[:, 1])
-        assert torch.equal(inside, present & area)
-        torch.testing.assert_close(clipped, torch.where(inside[:, None], expected, 0))
-    assert batch.box_in_frame[0, 0]
-    assert batch.box_present[1].any() and not batch.box_in_frame[1].any()
-    assert not batch.clipped_boxes[1].any()
-    assert not batch.box_present[2].any() and not batch.box_in_frame[2].any()
-    assert batch.keypoint_present[1].any() and not batch.keypoint_visible[1].any()
-    for (h, w), points, visible in zip(
-        batch.image_sizes.tolist(), batch.keypoints, batch.keypoint_visible, strict=True
-    ):
-        x, y = points[visible].T
-        assert ((x >= 0) & (x < w) & (y >= 0) & (y < h)).all()
-    empty = collate_targets([plain])
-    assert empty.boxes.shape == empty.clipped_boxes.shape == (1, 0, 4)
-    assert empty.box_present.shape == empty.box_in_frame.shape == (1, 0)
-
-
-def test_target_batches_use_pytorch_memory_pinning(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Expose pinned tensors through the data loader's custom batch protocol."""
-    from collections.abc import Callable
-
-    torch = pytest.importorskip("torch")
-    from torch.utils.data._utils.pin_memory import pin_memory
-
-    from synth_plot.torch import collate, collate_targets
-
-    requested = synth_plot.Profile(targets=("binary",))
-    sample = synth_plot.Generator("pinning", profile=requested)[0]
-    pin: Callable[[object], object] = pin_memory
-    pinned: list[object] = []
-
-    def remember(tensor: object) -> object:
-        pinned.append(tensor)
-        return tensor
-
-    monkeypatch.setattr(torch.Tensor, "pin_memory", remember)
-    batch = collate([sample])
-    assert pin(batch) is batch
-    assert len(pinned) == 2
-    targets = collate_targets([sample], fields=("binary",))
-    assert pin(targets) is targets
-    for tensor in (
-        targets.images,
-        targets.image_valid,
-        targets.dense["binary"],
-        targets.supervision["binary"],
-        targets.boxes,
-        targets.box_present,
-        targets.clipped_boxes,
-        targets.box_in_frame,
-        targets.keypoints,
-        targets.keypoint_present,
-        targets.keypoint_visible,
-    ):
-        assert any(item is tensor for item in pinned)
 
 
 def test_distributed_training_and_evaluation_batch_counts() -> None:

@@ -196,36 +196,72 @@ The heatmap channels are start, end, minimum, and maximum.
 
 ## Train with padded targets
 
-Install the `torch` extra. Pass `partial(collate_targets, fields=("binary",
-"distance"))` as the `DataLoader` collation function. Read dense maps from
-`batch.dense`. Select eligible entries with `batch.supervision[name]`
-before calculating the loss. `batch.image_valid` identifies pixels
-inside each original image. Use `batch.image_sizes` for the unpadded
-`(height, width)` pairs. The source samples retain their coordinate frames.
+Install the `torch` extra. Load a loader definition with `Loading.load`,
+wrap the charts in `Prepared(loading, dataset, split)`, and pass
+`Collate(loading, split)` to the `DataLoader` as its collation function.
+`Prepared` places each chart with the definition's geometry and builds the
+fields that its split loads. `Collate` pads the charts into one `Batch`.
 
-| Tensor | Layout |
+```python
+from torch.utils.data import DataLoader
+
+from synth_plot.loading import Loading, Prepared
+from synth_plot.torch import Collate
+
+loading = Loading.load(
+    table={
+        "fields": ["centerline", "boxes"],
+        "options": {"centerline": {"strides": [1, 8]}},
+    }
+)
+loader = DataLoader(
+    Prepared(loading, charts, "train"),
+    batch_size=8,
+    collate_fn=Collate(loading, "train"),
+)
+batch = next(iter(loader))
+line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
+boxes = batch.fields["boxes"]  # .boxes, .labels, .present
+```
+
+The batch canvas is the largest chart, rounded up to `geometry.pad_multiple`,
+then to a multiple of the largest requested stride. Each chart sits at the
+top left. Padding goes on the bottom and right, takes the `fill` colour, and
+is never supervised. `batch.valid` marks the pixels that show a chart.
+`batch.transform` holds each placement, and `batch.source` holds the split,
+index, and `sample_id` that reload a chart. `batch.fields` holds only the
+fields that the split loads, then `series_present`. A `predict` batch has no
+fields. Use `batch.to(device)` to move every tensor, and `pin_memory=True`
+on the `DataLoader` to pin them.
+
+| Field | Layout |
 | --- | --- |
-| Images | `N × 3 × H × W`, uint8 |
-| Scalar maps | `N × H × W` |
-| Vectors and affinity | `N × H × W × C` |
-| Per-series maps | `N × S × H × W` |
-| Landmark heatmaps | `N × S × 4 × H × W` |
-| Boxes and clipped boxes | `N × A × 4`, float32 |
-| Keypoints | `N × K × 2`, float32 |
+| `image` | `N × 3 × H × W`, uint8 |
+| `valid` | `N × H × W`, bool |
+| Scalar maps at stride `s` | `N × h × w`, with `h = ceil(H / s)` and `w = ceil(W / s)` |
+| `offset`, `tangent`, and `affinity` | `N × h × w × C` |
+| Per-series maps | `N × S × h × w` |
+| `landmark_heatmap` | `N × S × 4 × h × w` |
+| `series_present` | `N × S`, bool |
+| `keypoints` | `keypoints` `N × K × 2`, with `present`, `visible`, `series`, and `kind` |
+| `points` | `points` `N × S × P × 2`, `valid` `N × S × P`, and `links` `N × S × (P − 1)` |
+| `boxes` | `boxes` `N × B × 4`, with `labels`, `present`, `in_frame`, and `series` |
+| `plot_box` | `N × 4` |
+| `coordinates` | One `Coordinates` per chart, in output pixels |
 
-Map tensors use bool for Boolean maps, int64 for integer labels, and
-float32 for continuous fields. Invalid entries contain zero. Missing maps
-and series slots have no supervision. Distance must be finite. Offset
-and tangent require nearest-path support. Affinity requires an in-bounds
-neighbor and the same ordered offsets across the batch. Heatmap channels
-require a visible peak. A channel without a peak has no supervision, and
-the loss learns no negatives from it. For localization, use `box_present`,
-`keypoint_present`, and `keypoint_visible` with the corresponding
-labels. `boxes` keep their stored edges, which can lie outside the image.
-`clipped_boxes` limit each box to its original image. `box_in_frame` marks
-present boxes with area inside that image. Clipped boxes outside the frame
-contain zero. Keypoints outside the image are invisible. Use `collate` for
-an image-only batch with unpadded samples.
+A dense field is a table keyed by stride. Each stride holds a `target` and
+a bool `supervised` of the same shape. Select the supervised entries before
+reducing a loss. Boolean maps stay bool, labels become int64, and continuous
+maps become float32. Unsupervised and padded entries contain zero, so the
+distance beyond its radius is zero, not infinite. Slot `s` holds series ID
+`s + 1` in every per-series field. The series axis pads to the most series
+in the batch, and the extra slots are unsupervised.
+
+Record coordinates are float64 in each field's frame and format. Cast them
+for the model. Padded records have `present` or `valid` set to false, zero
+coordinates, and -1 in `labels`, `series`, and `kind`. `links` is
+`N × S × 0` when `options.points.links` is false. The `canvas` frame divides
+by the batch canvas, so it depends on the other charts in the batch.
 
 `EpochSampler` pads the shuffled training order by repeating its prefix
 across ranks, so every training rank gets the same number of samples. Set

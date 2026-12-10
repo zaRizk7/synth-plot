@@ -1,8 +1,8 @@
 """Optional PyTorch adapter. Import this module after installing the torch extra.
 
-Wrap the finite dataset with TorchDataset. Use collate to pad images while
-retaining ragged targets in sample order. Use collate_targets to batch
-supervised tensors explicitly.
+Use Collate as the DataLoader collation function of Prepared charts. It pads
+the charts of one split into a Batch of the fields that the split loads. Use
+EpochSampler for a deterministic epoch order across replicas.
 """
 
 from collections.abc import Iterator, Sized
@@ -15,47 +15,9 @@ except ModuleNotFoundError as exc:
         raise
     raise ImportError("Install synth-plot[torch] to use the PyTorch adapter") from exc
 
-from ..dataset import Dataset
 from ..utils.digest import identity_digest
-from .batch import Batch as Batch
-from .batch import collate as collate
-from .targets import TargetBatch as TargetBatch
-from .targets import collate_targets as collate_targets
-
-
-class TorchDataset[T](torch.utils.data.Dataset[T]):
-    """Expose a synth-plot dataset to PyTorch data loaders.
-
-    Attributes:
-        dataset: Finite synth-plot dataset passed to the adapter.
-    """
-
-    def __init__(self, dataset: Dataset[T]):
-        """Wrap a finite synth-plot dataset for PyTorch.
-
-        Args:
-            dataset: Finite synth-plot dataset to adapt.
-        """
-        self.dataset = dataset
-
-    def __len__(self) -> int:
-        """Return the wrapped dataset length.
-
-        Returns:
-            The wrapped dataset length.
-        """
-        return len(self.dataset)
-
-    def __getitem__(self, index: int) -> T:
-        """Return a sample from the wrapped dataset.
-
-        Args:
-            index: Zero-based sample index.
-
-        Returns:
-            A sample from the wrapped dataset.
-        """
-        return self.dataset[index]
+from .collate import Batch as Batch
+from .collate import Collate as Collate
 
 
 class EpochSampler(torch.utils.data.Sampler[int]):
