@@ -285,7 +285,7 @@ setting that stores it.
 | `plot_box`, `coordinates` | `sample.coordinates` | From the chart coordinates |
 | `series_present` | No | In every split that loads fields |
 | `geometric_coverage`, `unclipped`, `landmark` | `sample.maps`, when the profile requests them | Not yet. Use `keypoints` or `landmark_heatmap` for landmarks |
-| Legend line-sample boxes, `legend` | Not yet | Not yet |
+| The `legend` field: legend entries with their line-sample boxes and series slots | Not yet | Not yet. The `legend` box class is in `boxes` |
 
 Requesting a field that the loader cannot derive raises an error that lists
 the supported fields. The box class `legend_sample` is in the vocabulary,
