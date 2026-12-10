@@ -18,8 +18,9 @@ from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 if TYPE_CHECKING:
     import torch
 
+    from synth_plot.loading.prepare import Item
     from synth_plot.torch import Batch
-    from synth_plot.torch.collate import FieldTensor
+    from synth_plot.torch.collate import Chart, FieldTensor
 
 DENSE = frozenset((*INK_FIELDS, *PATH_FIELDS))
 FIELDS = [
@@ -38,6 +39,14 @@ FIELDS = [
     "coordinates",
 ]
 SIZES = ((384, 256), (320, 320), (512, 288))
+DENSE_CROPPED = (
+    "instance",
+    "amodal",
+    "distance",
+    "offset",
+    "centerline",
+    "landmark_heatmap",
+)
 
 
 def _dense(batch: Batch, name: str, stride: int) -> FieldTensor:
@@ -453,6 +462,224 @@ def test_collate_names_a_chart_without_a_plot_area() -> None:
     message = f"Cannot collate chart {item.source.sample_id!r}: plot_box needs"
     with pytest.raises(ValueError, match=re.escape(message)):
         Collate(defn, "train")([item, replace(item, plot_box=None)])
+
+
+def _mixed_batch(
+    fields: list[str] | None = None, options: dict[str, dict[str, object]] | None = None
+) -> tuple[Batch, list[Item]]:
+    """Collate charts of three sizes, with the series axis padded for some.
+
+    Returns:
+        The training batch and the items that it holds.
+    """
+    from synth_plot.torch import Collate
+
+    defn = loading(
+        fields=fields or ["instance", "amodal", "distance", *FIELDS[8:]],
+        options=options
+        or {
+            "instance": {"strides": [1, 4]},
+            "distance": {"strides": [1, 4]},
+            "amodal": {"strides": [1, 4]},
+        },
+    )
+    items = [
+        defn.prepare(chart(index=i, size=size), split="train")
+        for i, size in enumerate(SIZES)
+    ]
+    return Collate(defn, "train")(items), items
+
+
+def test_batch_index_and_slice_are_views() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Batch
+    from synth_plot.torch.collate import BatchFields, Chart, KeypointBatch
+
+    batch, items = _mixed_batch()
+    chart1 = batch[1]
+    assert isinstance(chart1, Chart)
+    full = _dense(batch, "amodal", 4)
+    assert chart1.image.data_ptr() == batch.image[1].data_ptr()
+    assert chart1.valid.data_ptr() == batch.valid[1].data_ptr()
+    amodal = chart1.fields["amodal"]
+    assert isinstance(amodal, dict)
+    assert amodal[4].target.data_ptr() == full.target[1].data_ptr()
+    assert amodal[4].supervised.data_ptr() == full.supervised[1].data_ptr()
+    assert amodal[4].target.shape == full.target.shape[1:]
+    assert chart1.transform == items[1].transform and chart1.source == items[1].source
+    keypoints = chart1.fields["keypoints"]
+    assert isinstance(keypoints, KeypointBatch)
+    whole = _record(batch, "keypoints", KeypointBatch)
+    assert keypoints.keypoints.data_ptr() == whole.keypoints[1].data_ptr()
+    coordinates = _record(batch, "coordinates", list)
+    assert chart1.fields["coordinates"] is coordinates[1]
+    present = chart1.fields["series_present"]
+    assert isinstance(present, torch.Tensor)
+    assert present.data_ptr() == (
+        _record(batch, "series_present", torch.Tensor)[1].data_ptr()
+    )
+    plot_box = chart1.fields["plot_box"]
+    assert isinstance(plot_box, torch.Tensor) and plot_box.shape == (4,)
+    assert batch[-1].source == items[2].source
+    with pytest.raises(IndexError):
+        _ = batch[3]
+    part = batch[1:3]
+    assert isinstance(part, Batch) and len(part) == 2
+    assert isinstance(part.fields, BatchFields) and part.fields.split == "train"
+    assert part.image.data_ptr() == batch.image[1].data_ptr()
+    assert part.source == batch.source[1:3] and part.transform == batch.transform[1:3]
+    assert _record(part, "coordinates", list) == coordinates[1:3]
+    assert _dense(part, "amodal", 1).target.data_ptr() == (
+        _dense(batch, "amodal", 1).target[1].data_ptr()
+    )
+    assert list(part.fields) == list(batch.fields)
+    assert len(batch[0:0]) == 0
+    for view in (batch[1].fields, part.fields):
+        with pytest.raises(KeyError, match="train split does not load 'binary'"):
+            _ = view["binary"]
+
+
+def test_series_view_gathers_one_series() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch.collate import PointBatch
+
+    batch, _ = _mixed_batch()
+    present = _record(batch, "series_present", torch.Tensor)
+    points = _record(batch, "points", PointBatch)
+    for row in range(len(batch)):
+        views = batch[row].series
+        slots = [int(slot) for slot in present[row].nonzero().flatten()]
+        assert [view.slot for view in views] == slots and slots
+        for series in views:
+            row_points = series.fields["points"]
+            assert isinstance(row_points, PointBatch)
+            assert torch.equal(row_points.points, points.points[row, series.slot])
+            assert torch.equal(row_points.valid, points.valid[row, series.slot])
+            assert torch.equal(row_points.links, points.links[row, series.slot])
+            for name in ("amodal", "distance", "instance"):
+                assert (name in series.fields) == (name in SERIES_MAPS)
+            for stride in (1, 4):
+                amodal = series.fields["amodal"]
+                assert isinstance(amodal, dict)
+                whole = _dense(batch, "amodal", stride)
+                assert amodal[stride].target.data_ptr() == (
+                    whole.target[row, series.slot].data_ptr()
+                )
+                assert amodal[stride].target.shape == whole.target.shape[2:]
+            assert (series.keypoints is not None) and (
+                series.keypoints.series == series.slot
+            ).all()
+            assert series.keypoints.present.all()
+            inst = _dense(batch, "instance", 1).target[row]
+            amodal1 = series.fields["amodal"]
+            assert isinstance(amodal1, dict)
+            drawn = inst == series.slot + 1
+            assert drawn.any() and not (drawn & ~amodal1[1].target).any()
+
+
+def test_series_view_skips_padded_slots_and_absent_fields() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(fields=["amodal"])
+    one, three = (
+        defn.prepare(chart(f"space.instances=[{count},{count}]"), split="train")
+        for count in (1, 3)
+    )
+    batch = Collate(defn, "train")([one, three])
+    assert [view.slot for view in batch[0].series] == [0]
+    assert [view.slot for view in batch[1].series] == [0, 1, 2]
+    view = batch[1].series[2]
+    assert set(view.fields) == {"amodal"} and view.keypoints is None
+    empty = Collate(defn, "train")([defn.prepare(empty_chart(), split="train")])
+    assert empty[0].series == ()
+    predict_defn = loading(fields=["binary"])
+    predict = Collate(predict_defn, "predict")(
+        [predict_defn.prepare(chart(), split="predict")]
+    )
+    with pytest.raises(KeyError, match="predict split does not load 'series_present'"):
+        _ = predict[0].series
+    assert torch.equal(predict[0].image, predict.image[0])
+
+
+def _assert_dense_crop(
+    batch: Batch, crop: Chart, row: int, size: tuple[int, int]
+) -> None:
+    """Check each dense field of a cropped chart against the batch row."""
+    import torch
+
+    for stride in (1, 4):
+        cells = (-(-size[0] // stride), -(-size[1] // stride))
+        for name in DENSE_CROPPED:
+            field = crop.fields[name]
+            assert isinstance(field, dict)
+            whole = _dense(batch, name, stride)
+            tail = field[stride].target.shape
+            axes = (-2, -1) if name in SERIES_MAPS else (0, 1)
+            assert tuple(tail[axis] for axis in axes) == cells, name
+            assert field[stride].supervised.shape == tail, name
+            if name in SERIES_MAPS:
+                expected = whole.target[row][..., : cells[0], : cells[1]]
+            else:
+                expected = whole.target[row][: cells[0], : cells[1]]
+            assert torch.equal(field[stride].target, expected), name
+
+
+def test_unpadded_crops_to_the_chart() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch.collate import BatchFields, KeypointBatch
+
+    batch, items = _mixed_batch(
+        fields=[*FIELDS, "centerline"],
+        options={
+            "instance": {"strides": [1, 4]},
+            "offset": {"strides": [1, 4]},
+            "distance": {"strides": [1, 4]},
+            "amodal": {"strides": [1, 4]},
+            "landmark_heatmap": {"strides": [1, 4]},
+            "centerline": {"strides": [1, 4]},
+        },
+    )
+    _, _, h, w = batch.image.shape
+    assert any(item.valid.shape != (h, w) for item in items)
+    for row, item in enumerate(items):
+        crop = batch[row].unpadded()
+        height, width = item.valid.shape
+        assert crop.transform.warp.size == (width, height)
+        assert crop.image.shape == (3, height, width)
+        assert crop.valid.shape == (height, width)
+        assert torch.equal(crop.valid, torch.from_numpy(item.valid))
+        assert crop.image.data_ptr() == batch.image[row].data_ptr()
+        assert isinstance(crop.fields, BatchFields) and crop.fields.split == "train"
+        assert list(crop.fields) == list(batch.fields)
+        _assert_dense_crop(batch, crop, row, (height, width))
+        keypoints = crop.fields["keypoints"]
+        assert isinstance(keypoints, KeypointBatch)
+        assert torch.equal(
+            keypoints.keypoints,
+            _record(batch, "keypoints", KeypointBatch).keypoints[row],
+        )
+        present = crop.fields["series_present"]
+        assert isinstance(present, torch.Tensor)
+        assert torch.equal(present, _record(batch, "series_present", torch.Tensor)[row])
+    series = batch[0].unpadded().series[0]
+    amodal = series.fields["amodal"]
+    assert isinstance(amodal, dict)
+    assert amodal[4].target.shape == (
+        -(-items[0].valid.shape[0] // 4),
+        -(-items[0].valid.shape[1] // 4),
+    )
+
+
+def test_chart_source_identifies_the_chart() -> None:
+    pytest.importorskip("torch")
+    batch, items = _mixed_batch()
+    for row, item in enumerate(items):
+        chart_row = batch[row]
+        assert chart_row.source == item.source
+        assert chart_row.source.sample_id == item.source.sample_id
+        assert chart_row.unpadded().source == item.source
+        assert chart_row.unpadded().transform == item.transform
 
 
 def test_batch_moves_and_pins(monkeypatch: pytest.MonkeyPatch) -> None:

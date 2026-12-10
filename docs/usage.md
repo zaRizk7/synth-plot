@@ -235,6 +235,32 @@ raises a `KeyError` that names the split. A `predict` batch has no
 fields. Use `batch.to(device)` to move every tensor, and `pin_memory=True`
 on the `DataLoader` to pin them.
 
+Select from a batch without copying. `batch[i]` is chart `i` with the same
+field access and no leading `N` axis, and `batch[a:b]` keeps the axis, like
+tensor slicing. Both are views of the batch tensors, also on a device. A chart
+keeps the padded canvas size, and `chart.unpadded()` crops its images and each
+dense stride to the chart's own `ceil(h / s) × ceil(w / s)` cells. Records are
+not cropped, so keypoints, points, and boxes in the `canvas` frame stay
+relative to the batch canvas. `chart.source` gives the split, index, and
+`sample_id` that reload the chart, and `chart.fields` raises the same
+`KeyError` for a missing field.
+
+```python
+chart = batch[2].unpadded()
+for series in chart.series:  # present series, in slot order
+    series.slot  # index into every per-series array
+    series.fields["amodal"][8].target  # h / 8 × w / 8
+    series.fields["points"]  # .points, .valid, .links
+    series.keypoints  # this series' keypoints, or None without `keypoints`
+```
+
+Slot `s` is the same series in every per-series field, and in `instance`
+series `s` has value `s + 1` with background 0. Padded slots have
+`series_present` false. Padded box labels, series, and keypoint kinds are
+`-1`, so use the `present` and `valid` masks, not the fill value. A Hungarian
+loss reads the batched arrays with `series_present`. The series view is for
+inspection and custom losses.
+
 | Field | Layout |
 | --- | --- |
 | `image` | `N × 3 × H × W`, uint8 |

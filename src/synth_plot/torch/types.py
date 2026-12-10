@@ -37,6 +37,46 @@ type _Fields[T] = Annotated[
         "the split."
     ),
 ]
+type _ChartImage = Annotated[
+    torch.Tensor,
+    describe_field(
+        "Placed RGB image, as a (3, H, W) uint8 view of the batch image. It "
+        "keeps the batch's padded size until `unpadded()`."
+    ),
+]
+type _ChartValid = Annotated[
+    torch.Tensor,
+    describe_field("Pixels that show the chart, as an (H, W) bool view."),
+]
+type _ChartTransform[T] = Annotated[T, describe_field("Placement of the chart.")]
+type _ChartSource[T] = Annotated[
+    T, describe_field("Split, index, and identity of the chart.")
+]
+type _ChartFields[T] = Annotated[
+    dict[str, T],
+    describe_field(
+        "Fields of this chart, as views of the batch fields without the "
+        "leading N axis, in the batch's order. A missing field raises a "
+        "KeyError that names the split."
+    ),
+]
+type _SeriesSlot = Annotated[
+    int, describe_field("Index of the series in every per-series array.")
+]
+type _SeriesFields[T] = Annotated[
+    dict[str, T],
+    describe_field(
+        "The series' view of each loaded per-series map at every stride, and "
+        "its `points` row, if the split loads them. Views of the chart's fields."
+    ),
+]
+type _SeriesKeypoints[T] = Annotated[
+    T | None,
+    describe_field(
+        "Keypoints of the series, or None when the split does not load "
+        "keypoints. Only present keypoints whose series is this slot."
+    ),
+]
 type _FieldTarget = Annotated[
     torch.Tensor,
     describe_field(

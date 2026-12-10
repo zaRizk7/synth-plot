@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from typing import NamedTuple
+from typing import NamedTuple, overload
 
 import numpy as np
 import torch
@@ -85,14 +85,25 @@ type BatchField = (
 )
 
 
-class BatchFields(dict[str, BatchField]):
-    """Fields of a batch by name. A missing field names the split.
+type ChartField = (
+    dict[int, FieldTensor]
+    | KeypointBatch
+    | PointBatch
+    | BoxBatch
+    | torch.Tensor
+    | Coordinates
+)
+type SeriesField = dict[int, FieldTensor] | PointBatch
+
+
+class BatchFields[T](dict[str, T]):
+    """Fields of a batch or one of its charts by name. A missing field names the split.
 
     Attributes:
         split: Split whose fields the batch holds.
     """
 
-    def __init__(self, split: str, fields: Mapping[str, BatchField]) -> None:
+    def __init__(self, split: str, fields: Mapping[str, T]) -> None:
         """Hold the fields that a split loads.
 
         Args:
@@ -102,7 +113,7 @@ class BatchFields(dict[str, BatchField]):
         super().__init__(fields)
         self.split = split
 
-    def __missing__(self, name: str) -> BatchField:
+    def __missing__(self, name: str) -> T:
         """Reject a field that the split does not load.
 
         Raises:
@@ -140,6 +151,61 @@ class Batch(Struct):
         """
         return len(self.image)
 
+    @overload
+    def __getitem__(self, key: int) -> Chart: ...
+
+    @overload
+    def __getitem__(self, key: slice) -> Batch: ...
+
+    def __getitem__(self, key: int | slice) -> Chart | Batch:
+        """Select one chart, or a run of charts, without copying.
+
+        Every tensor of the result is a view of the batch tensor, on its
+        device. A chart keeps the batch's padded size, so use
+        `Chart.unpadded()` to crop it. Records in the `canvas` frame stay
+        relative to the batch canvas.
+
+        Args:
+            key: A chart index, negative from the end, or a slice with a
+                positive step.
+
+        Returns:
+            A `Chart` for an index, without the leading N axis. A `Batch` of
+            the same split and fields for a slice, like tensor slicing.
+
+        Raises:
+            IndexError: The index is out of range.
+        """
+        if isinstance(key, slice):
+            return replace(
+                self,
+                image=self.image[key],
+                valid=self.valid[key],
+                transform=self.transform[key],
+                source=self.source[key],
+                fields=BatchFields(
+                    self.split,
+                    {
+                        name: _mapped(value, lambda tensor: tensor[key], _item(key))
+                        for name, value in self.fields.items()
+                    },
+                ),
+            )
+        row = range(len(self))[key]
+        return Chart(
+            self.image[row],
+            self.valid[row],
+            self.transform[row],
+            self.source[row],
+            BatchFields(
+                self.split,
+                {
+                    name: _mapped(value, lambda tensor: tensor[row], _item(row))
+                    for name, value in self.fields.items()
+                },
+            ),
+        )
+
     def to(self, device: torch.device | str, non_blocking: bool = False) -> Batch:
         """Move every tensor to a device.
 
@@ -172,7 +238,97 @@ class Batch(Struct):
             valid=apply(self.valid),
             fields=BatchFields(
                 self.split,
-                {name: _mapped(value, apply) for name, value in self.fields.items()},
+                {
+                    name: _mapped(value, apply, _same)
+                    for name, value in self.fields.items()
+                },
+            ),
+        )
+
+
+class SeriesView(NamedTuple):
+    """One present series of a chart, gathered from every per-series field."""
+
+    slot: batch_types._SeriesSlot
+    fields: batch_types._SeriesFields[SeriesField]
+    keypoints: batch_types._SeriesKeypoints[KeypointBatch]
+
+
+class Chart(Struct):
+    """One chart of a batch, as views without the leading N axis.
+
+    It has the batch's field access and padded size. Records in the `canvas`
+    frame stay relative to the batch canvas, also after `unpadded()`, which
+    crops only the images and the dense fields.
+    """
+
+    image: batch_types._ChartImage
+    valid: batch_types._ChartValid
+    transform: batch_types._ChartTransform[Transform]
+    source: batch_types._ChartSource[SourceRef]
+    fields: batch_types._ChartFields[ChartField]
+
+    @property
+    def series(self) -> tuple[SeriesView, ...]:
+        """Gather the present series, in slot order.
+
+        Each view holds the `[slot]` slice of every loaded per-series map at
+        every stride and the slot's `points` row, as views. Its keypoints are
+        the present ones whose `series` is the slot.
+
+        Returns:
+            One view per slot that `series_present` marks, none for an empty
+            chart.
+
+        Raises:
+            KeyError: The split loads no fields, so there are no series slots.
+        """
+        present = _of(self.fields["series_present"], torch.Tensor)
+        keypoints = self.fields.get("keypoints")
+        views = []
+        for slot in present.nonzero().flatten().tolist():
+            fields: dict[str, SeriesField] = {}
+            for name, value in self.fields.items():
+                if name == "points" and isinstance(value, PointBatch):
+                    fields[name] = PointBatch(*(row[slot] for row in value))
+                elif name in SERIES_MAPS and isinstance(value, dict):
+                    fields[name] = {
+                        stride: FieldTensor(field.target[slot], field.supervised[slot])
+                        for stride, field in value.items()
+                    }
+            views.append(
+                SeriesView(
+                    slot,
+                    fields,
+                    _series_keypoints(keypoints, slot)
+                    if isinstance(keypoints, KeypointBatch)
+                    else None,
+                )
+            )
+        return tuple(views)
+
+    def unpadded(self) -> Chart:
+        """Crop the images and dense fields to the chart's own region.
+
+        The image and `valid` keep its height and width, and each dense field
+        at stride `s` keeps ceil(height / s) by ceil(width / s) cells. Records
+        and `series_present` are unchanged, so records in the `canvas` frame
+        stay relative to the batch canvas. The result holds views.
+
+        Returns:
+            A chart cropped to `transform.warp.size`.
+        """
+        width, height = self.transform.warp.size
+        return replace(
+            self,
+            image=self.image[:, :height, :width],
+            valid=self.valid[:height, :width],
+            fields=BatchFields(
+                self.source.split,
+                {
+                    name: _cropped(name, value, (height, width))
+                    for name, value in self.fields.items()
+                },
             ),
         )
 
@@ -468,13 +624,42 @@ def _of[T](value: object, kind: type[T]) -> T:
     return value
 
 
-def _mapped(
-    value: BatchField, apply: Callable[[torch.Tensor], torch.Tensor]
-) -> BatchField:
+def _same(coordinates: list[Coordinates]) -> list[Coordinates]:
+    """Keep the coordinates of every chart.
+
+    Returns:
+        The list.
+    """
+    return coordinates
+
+
+@overload
+def _item[T](key: int) -> Callable[[list[T]], T]: ...
+
+
+@overload
+def _item[T](key: slice) -> Callable[[list[T]], list[T]]: ...
+
+
+def _item[T](key: int | slice) -> Callable[[list[T]], T | list[T]]:
+    """Pick the entries of the selected charts from a list of one per chart.
+
+    Returns:
+        A function that takes the list.
+    """
+    return lambda values: values[key]
+
+
+def _mapped[T](
+    value: BatchField,
+    apply: Callable[[torch.Tensor], torch.Tensor],
+    pick: Callable[[list[Coordinates]], T],
+) -> dict[int, FieldTensor] | KeypointBatch | PointBatch | BoxBatch | torch.Tensor | T:
     """Apply a tensor operation to the tensors of one field.
 
     Returns:
-        The field with each tensor replaced. A list of coordinates is kept.
+        The field with each tensor replaced. A list of coordinates goes through
+        `pick`.
     """
     if isinstance(value, torch.Tensor):
         return apply(value)
@@ -484,5 +669,44 @@ def _mapped(
             for stride, field in value.items()
         }
     if isinstance(value, list):
-        return value
+        return pick(value)
     return type(value)._make(map(apply, value))
+
+
+def _series_keypoints(keypoints: KeypointBatch, slot: int) -> KeypointBatch:
+    """Keep the present keypoints of one series slot.
+
+    Returns:
+        The rows of each keypoint tensor whose `series` is the slot.
+    """
+    keep = (keypoints.series == slot) & keypoints.present
+    return KeypointBatch(*(tensor[keep] for tensor in keypoints))
+
+
+def _cropped(name: str, value: ChartField, size: tuple[int, int]) -> ChartField:
+    """Crop a dense field of one chart at each stride to the chart's size.
+
+    Args:
+        name: Field name, which gives the layout of its target.
+        value: The field. Only a dense one is cropped.
+        size: The chart's (height, width) in output pixels.
+
+    Returns:
+        The field with ceil(height / s) by ceil(width / s) cells, or the field
+        itself when it is not dense.
+    """
+    if not isinstance(value, dict):
+        return value
+    height, width = size
+    cropped = {}
+    for stride, field in value.items():
+        rows, cols = -(-height // stride), -(-width // stride)
+        if name in SERIES_MAPS:
+            cropped[stride] = FieldTensor(
+                field.target[..., :rows, :cols], field.supervised[..., :rows, :cols]
+            )
+        else:
+            cropped[stride] = FieldTensor(
+                field.target[:rows, :cols], field.supervised[:rows, :cols]
+            )
+    return cropped
