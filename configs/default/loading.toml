@@ -1,0 +1,159 @@
+# Loader definition defaults. Load with synth_plot.loading.Loading.load(PATH).
+# Omitted keys use these values. Tables merge. Arrays and sizes replace.
+# Options merge in order: these defaults, the preset, then your [options.<name>].
+# Put split changes under [splits.<name>] with add, remove, and geometry.
+
+# Fields every split loads. The predict split loads none.
+fields = []
+# Coordinate preset: unet, detr, plain_detr, or mask2former. Omit for none.
+# preset = "detr"
+
+[geometry]
+# Use none, resize, letterbox, or shorter_side.
+mode = "none"
+# Output size in pixels. A list of tables chooses uniformly.
+# { choices = [...], weights = [...] } chooses with weights.
+# Splits other than train use the first size.
+size = { width = 512, height = 512 }
+# Choose a size per batch, per chart, or per aspect group.
+choose = "batch"
+# Use center or top_left to place a letterboxed chart.
+align = "center"
+pad_multiple = 32        # Padded batch sides are multiples of this, in pixels.
+fill = [255, 255, 255]   # RGB padding colour.
+
+# Map options. Strides are output strides: stride s gives ceil(H/s) x ceil(W/s).
+# Threshold: a Boolean or label pixel is ink where coverage exceeds it.
+# Radius, sigma, and steps are in pixels of each stride's own grid.
+
+[options.binary]
+strides = [1]
+threshold = 0.0
+
+[options.semantic]
+strides = [1]
+threshold = 0.0
+
+[options.instance]
+strides = [1]
+threshold = 0.0
+
+[options.panoptic]
+strides = [1]
+threshold = 0.0
+
+[options.amodal]
+strides = [1]
+threshold = 0.0
+
+[options.multilabel]
+strides = [1]
+threshold = 0.0
+
+[options.visible_multilabel]
+strides = [1]
+threshold = 0.0
+
+[options.coverage]
+strides = [1]
+threshold = 0.0
+
+[options.visible_coverage]
+strides = [1]
+threshold = 0.0
+
+[options.occluded_coverage]
+strides = [1]
+threshold = 0.0
+
+[options.soft]
+strides = [1]
+threshold = 0.0
+
+[options.ambiguous]
+strides = [1]
+threshold = 0.0
+
+[options.centerline]
+strides = [1]
+
+[options.distance]
+strides = [1]
+radius = 6.0             # Distance limit from each path.
+
+[options.offset]
+strides = [1]
+radius = 6.0
+
+[options.tangent]
+strides = [1]
+radius = 6.0
+
+[options.field_instance]
+strides = [1]
+radius = 6.0
+
+[options.affinity]
+strides = [1]
+radius = 6.0
+steps = [[1, 0], [0, 1]] # [dx, dy] neighbour offsets.
+
+[options.landmark_heatmap]
+strides = [1]
+sigma = 1.5              # Gaussian spread of each keypoint.
+empty = "negative"       # Supervise a missing keypoint as zero, or ignore it.
+
+# Record options. Frames: pixels, source_pixels, image, canvas, plot_area,
+# centered, or data. Range: unit [0, 1] or signed [-1, 1] for normalized frames.
+# Pixel: edges or centers, as in grid_sample's align_corners.
+# Box format: xyxy, xywh, or cxcywh.
+
+[options.keypoints]
+frame = "pixels"
+range = "unit"
+pixel = "edges"
+
+[options.points]
+count = 128              # Points kept per series.
+frame = "plot_area"
+range = "unit"
+pixel = "edges"
+links = true             # Mark which neighbouring points the curve joins.
+source = "observations"
+
+[options.boxes]
+classes = ["axes", "title", "x_label", "y_label", "annotation", "x_tick_label", "y_tick_label", "legend", "legend_entry", "legend_sample"]
+format = "xyxy"
+frame = "pixels"
+range = "unit"
+pixel = "edges"
+clip = true              # Clip boxes to the placed chart.
+
+[options.plot_box]
+format = "xyxy"
+frame = "pixels"
+range = "unit"
+pixel = "edges"
+
+# Presets set coordinate options for one model family.
+
+[presets.unet]
+points = { frame = "plot_area" }
+keypoints = { frame = "pixels" }
+
+[presets.detr]
+boxes = { format = "cxcywh", frame = "image" }
+plot_box = { format = "cxcywh", frame = "image" }
+keypoints = { frame = "image" }
+points = { frame = "image" }
+
+[presets.plain_detr]
+boxes = { format = "cxcywh", frame = "pixels" }
+plot_box = { format = "cxcywh", frame = "pixels" }
+keypoints = { frame = "pixels" }
+points = { frame = "pixels" }
+
+[presets.mask2former]
+boxes = { format = "cxcywh", frame = "image" }
+keypoints = { frame = "image", pixel = "edges" }
+points = { frame = "image", pixel = "edges" }
