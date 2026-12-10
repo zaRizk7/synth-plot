@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from copy import deepcopy
 from typing import Any, cast
 
@@ -88,17 +88,24 @@ class Warp(Struct, frozen=True):
         ox, oy = following.offset
         return Warp((sx * fx, sy * fy), (dx * fx + ox, dy * fy + oy), following.size)
 
-    def document(self) -> dict[str, JSON]:
+    def document(self, source: tuple[int, int] | None = None) -> dict[str, JSON]:
         """Encode this mapping for a sample's metadata.
 
+        Args:
+            source: Width and height of the chart this mapping starts from.
+
         Returns:
-            Affine scale, offset, and output size in axis order.
+            Affine scale, offset, and output size in axis order, and the
+            source size when given.
         """
-        return {
+        document: dict[str, JSON] = {
             "scale": list(self.scale),
             "offset": list(self.offset),
             "size": list(self.size),
         }
+        if source is not None:
+            document["source"] = list(source)
+        return document
 
     def inverse(self, size: tuple[int, int]) -> Warp:
         """Return the output-to-source transform for a source canvas.
@@ -304,16 +311,153 @@ def _resample_spatial(
     return target
 
 
-def _warp_raster(source: Array, warp: Warp) -> tuple[Array, Array, Array, Array]:
-    """Resample the image and calculate nearest indices for categorical maps.
+def _centres(warp: Warp, source: tuple[int, int]) -> tuple[Array, Array, Array]:
+    """Map output pixel centres to source pixels.
+
+    Args:
+        warp: Affine source-to-output mapping and output dimensions.
+        source: Source width and height.
 
     Returns:
-        RGB pixels, source rows and columns, and the inside-canvas mask.
+        Unclipped source columns and rows of the output centres, and the mask
+        of output pixels whose centre falls inside the source canvas.
     """
     width, height = warp.size
+    old_width, old_height = source
+    inverse = warp.inverse(source)
+    x = np.floor(
+        (np.arange(width) + 0.5) * inverse.scale[0] + inverse.offset[0]
+    ).astype(int)
+    y = np.floor(
+        (np.arange(height) + 0.5) * inverse.scale[1] + inverse.offset[1]
+    ).astype(int)
+    valid = ((0 <= y) & (y < old_height))[:, None] & ((0 <= x) & (x < old_width))[
+        None, :
+    ]
+    return x, y, valid
+
+
+def _antialiased_content(
+    warp: Warp, source: tuple[int, int]
+) -> tuple[int, int, int, int]:
+    """Place the resized chart on the output canvas.
+
+    Args:
+        warp: Affine source-to-output mapping and output dimensions.
+        source: Source width and height.
+
+    Returns:
+        Left and top edges, then width and height, in output pixels.
+
+    Raises:
+        ValueError: An antialiased warp needs positive scales and integer offsets.
+    """
+    if min(warp.scale) < 0 or not all(float(o).is_integer() for o in warp.offset):
+        raise ValueError(
+            "An antialiased warp needs positive scales and integer offsets"
+        )
+    width = max(1, round(source[0] * warp.scale[0]))
+    height = max(1, round(source[1] * warp.scale[1]))
+    return int(warp.offset[0]), int(warp.offset[1]), width, height
+
+
+def _paste_resized(
+    plane: Image.Image,
+    content: tuple[int, int, int, int],
+    resample: Image.Resampling,
+    canvas: Image.Image,
+) -> Array:
+    """Resize one plane to the content size and paste it on a canvas.
+
+    Returns:
+        The canvas pixels.
+    """
+    left, top, width, height = content
+    canvas.paste(plane.resize((width, height), resample), (left, top))
+    return np.asarray(canvas)
+
+
+def _nearest_resampler(
+    x: Array, y: Array, valid: Array, source: tuple[int, int]
+) -> Callable[[Array], Array]:
+    """Build a nearest-pixel resampler from source columns and rows.
+
+    Returns:
+        A function from a source array to the output grid.
+    """
+    rows = np.clip(y, 0, source[1] - 1)
+    cols = np.clip(x, 0, source[0] - 1)
+    return lambda values: _resample_spatial(values, rows, cols, valid)
+
+
+def _resampler(
+    warp: Warp, source: tuple[int, int], antialias: bool
+) -> Callable[[Array], Array]:
+    """Build the resampler that moves source maps onto the output grid.
+
+    Args:
+        warp: Affine source-to-output mapping and output dimensions.
+        source: Source width and height.
+        antialias: Average floating maps over source pixels, so thin lines
+            survive a reduction. Other maps use the nearest source pixel.
+
+    Returns:
+        A function from a source array to the output grid.
+    """
+    if not antialias:
+        return _nearest_resampler(*_centres(warp, source), source)
+    content = _antialiased_content(warp, source)
+    left, top, width, height = content
+    x = np.floor((np.arange(warp.size[0]) - left + 0.5) * source[0] / width).astype(int)
+    y = np.floor((np.arange(warp.size[1]) - top + 0.5) * source[1] / height).astype(int)
+    valid = ((0 <= y) & (y < source[1]))[:, None] & ((0 <= x) & (x < source[0]))[
+        None, :
+    ]
+    nearest = _nearest_resampler(x, y, valid, source)
+
+    def resample(values: Array) -> Array:
+        if not np.issubdtype(values.dtype, np.floating):
+            return nearest(values)
+        planes = values.reshape(-1, *values.shape[-2:]).astype(np.float32)
+        averaged = [
+            _paste_resized(
+                Image.fromarray(plane),
+                content,
+                Image.Resampling.BOX,
+                Image.new("F", warp.size, 0.0),
+            )
+            for plane in planes
+        ]
+        shape = (*values.shape[:-2], warp.size[1], warp.size[0])
+        return np.stack(averaged).reshape(shape).astype(values.dtype)
+
+    return resample
+
+
+def _warp_raster(
+    source: Array, warp: Warp, *, antialias: bool, fill: tuple[int, int, int]
+) -> tuple[Array, Callable[[Array], Array]]:
+    """Resample the image and build the resampler for the maps.
+
+    Args:
+        source: RGB pixels.
+        warp: Affine source-to-output mapping and output dimensions.
+        antialias: Resize the image with an area-aware filter.
+        fill: Color of the pixels outside the source canvas.
+
+    Returns:
+        RGB pixels and a function that resamples a source map.
+    """
     old_height, old_width = source.shape[:2]
-    inverse = warp.inverse((old_width, old_height))
+    resampler = _resampler(warp, (old_width, old_height), antialias)
     image = Image.fromarray(source)
+    if antialias:
+        content = _antialiased_content(warp, (old_width, old_height))
+        warped = _paste_resized(
+            image, content, Image.Resampling.BILINEAR, Image.new("RGB", warp.size, fill)
+        )
+        return warped, resampler
+    inverse = warp.inverse((old_width, old_height))
     matrix = (
         inverse.scale[0],
         0,
@@ -328,21 +472,27 @@ def _warp_raster(source: Array, warp: Warp) -> tuple[Array, Array, Array, Array]
             Image.Transform.AFFINE,
             matrix,
             resample=Image.Resampling.BILINEAR,
-            fillcolor=(255, 255, 255),
+            fillcolor=fill,
         )
     )
-    x = np.floor(
-        (np.arange(width) + 0.5) * inverse.scale[0] + inverse.offset[0]
-    ).astype(int)
-    y = np.floor(
-        (np.arange(height) + 0.5) * inverse.scale[1] + inverse.offset[1]
-    ).astype(int)
-    valid = ((0 <= y) & (y < old_height))[:, None] & ((0 <= x) & (x < old_width))[
-        None, :
-    ]
-    rows = np.clip(y, 0, old_height - 1)
-    cols = np.clip(x, 0, old_width - 1)
-    return warped, rows, cols, valid
+    return warped, resampler
+
+
+def valid_region(sample: Sample) -> Array:
+    """Mark the pixels whose centre maps inside the chart that was warped.
+
+    Args:
+        sample: A chart, with or without a recorded warp.
+
+    Returns:
+        A boolean array in image shape. A chart without a recorded source is
+        valid everywhere.
+    """
+    if (recorded := _recorded_warp(sample)) is None:
+        return np.ones(sample.image.shape[:2], dtype=bool)
+    warp = convert(recorded, Warp)
+    source = convert(recorded["source"], tuple[int, int])
+    return _centres(warp, source)[2]
 
 
 def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:
@@ -380,6 +530,36 @@ def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordina
     return instances, frame
 
 
+def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:
+    """Read the warp that produced a sample, if it names its source.
+
+    Returns:
+        The recorded warp document, or None.
+    """
+    recorded = sample.metadata.get("warp")
+    if isinstance(recorded, dict) and "source" in recorded:
+        return recorded
+    return None
+
+
+def _chained_document(sample: Sample, warp: Warp) -> dict[str, JSON]:
+    """Record a warp after any warp that produced the sample.
+
+    Args:
+        sample: The chart being warped.
+        warp: Affine source-to-output mapping and output dimensions.
+
+    Returns:
+        A mapping from the first chart in the chain to the output, with the
+        first chart's size. A recorded warp without a source starts a new chain.
+    """
+    if (recorded := _recorded_warp(sample)) is not None:
+        source = convert(recorded["source"], tuple[int, int])
+        return convert(recorded, Warp).then(warp).document(source)
+    height, width = sample.image.shape[:2]
+    return warp.document((width, height))
+
+
 def _warp_metadata(
     sample: Sample, warp: Warp, frame: Coordinates, warped: Array
 ) -> dict[str, JSON]:
@@ -399,45 +579,62 @@ def _warp_metadata(
         chart.update(
             {"pixel_scale": list(frame.scale), "pixel_offset": list(frame.offset)}
         )
-    warp_document: JSON = {**warp.document()}
-    metadata["warp"] = warp_document
+    metadata["warp"] = _chained_document(sample, warp)
     if "image_digest" in metadata:
         metadata["image_digest"] = byte_sha256(warped.tobytes())
     if isinstance(source_id := sample.metadata.get("sample_id"), str):
-        metadata["base_sample_id"] = source_id
+        first = sample.metadata.get("base_sample_id")
+        chained = _recorded_warp(sample) is not None and isinstance(first, str)
+        metadata["base_sample_id"] = first if chained else source_id
         metadata["sample_id"] = byte_sha256(
-            deterministic_msgpack([source_id, metadata["warp"]])
+            deterministic_msgpack([source_id, warp.document()])
         )
     return metadata
 
 
 def warp_sample(
-    sample: Sample, warp: Warp, *, profile: Profile | None = None
+    sample: Sample,
+    warp: Warp,
+    *,
+    profile: Profile | None = None,
+    maps: Collection[str] | None = None,
+    antialias: bool = False,
+    fill: tuple[int, int, int] = (255, 255, 255),
 ) -> Sample:
     """Transform pixels, points, maps, boxes and coordinate mappings together.
+
+    Metadata geometry always follows the warp. A sample that already records a
+    warp with a source keeps that source, and its recorded warp composes with
+    this one, so `base_sample_id` stays the first chart in the chain.
 
     Args:
         sample: Chart image and its aligned annotations.
         warp: Affine source-to-output mapping and output dimensions.
         profile: Overrides field radius, affinity steps, and landmark sigma.
             The warp preserves the source target set.
+        maps: Names of the maps to carry over. None carries every map.
+        antialias: Resize with area-aware filters so thin lines survive a
+            reduction. Floating maps and the target coverage are averaged and
+            other maps use the nearest pixel. This needs positive scales and
+            integer offsets.
+        fill: Color of the output pixels outside the source canvas.
 
     Returns:
         A chart whose image and annotations share the new coordinate system.
 
     Raises:
-        ValueError: Dense targets require retained instance paths.
+        ValueError: Dense targets require retained instance paths, or an
+            antialiased warp has a negative scale or fractional offset.
     """
     width, height = warp.size
-    warped, rows, cols, valid = _warp_raster(sample.image, warp)
+    warped, resample = _warp_raster(sample.image, warp, antialias=antialias, fill=fill)
     instances, frame = _warp_geometry(sample, warp)
     active = profile or sample.target_profile or Profile()
-    dense = _rebuild_dense_fields(sample.maps, instances, (height, width), active)
+    names = [name for name in sample.maps if maps is None or name in maps]
+    dense = _rebuild_dense_fields(names, instances, (height, width), active)
     mapped = {
-        name: dense[name]
-        if name in dense
-        else _resample_spatial(sample.maps[name], rows, cols, valid)
-        for name in sample.maps
+        name: dense[name] if name in dense else resample(sample.maps[name])
+        for name in names
     }
     metadata = _warp_metadata(sample, warp, frame, warped)
     update_landmarks(
@@ -458,7 +655,7 @@ def warp_sample(
         target_paths=instances if hidden else None,
         target_coverage=None
         if sample.target_coverage is None
-        else _resample_spatial(sample.target_coverage, rows, cols, valid),
+        else resample(sample.target_coverage),
         target_profile=active
         if sample.target_profile is not None
         or not RETAINED_PATH_FIELDS.isdisjoint(mapped)

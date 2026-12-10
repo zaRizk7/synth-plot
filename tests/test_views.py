@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from loading_support import chart
 
 from synth_plot import Generator, SplitSpace
 from synth_plot.sample.records import Sample
@@ -771,3 +772,125 @@ def test_occlusion_hides_landmarks_without_landmark_maps() -> None:
         isinstance(label, dict) and label["visible"] is False for label in labels
     )
     assert "landmark" not in result.maps
+
+
+def _warp_source(sample: Sample) -> JSON:
+    """Read the source size recorded in a sample's warp."""
+    recorded = sample.metadata["warp"]
+    assert isinstance(recorded, dict)
+    return recorded["source"]
+
+
+def test_warp_can_skip_maps() -> None:
+    """Resample no maps and still warp every piece of metadata geometry."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart()
+    warp = Warp((0.5, 0.5), (0, 0), (192, 128))
+    skipped, full = warp_sample(sample, warp, maps=()), warp_sample(sample, warp)
+    assert skipped.maps == {}
+    assert skipped.metadata["anatomy"] == full.metadata["anatomy"]
+    assert skipped.metadata["relationships"] == full.metadata["relationships"]
+    assert skipped.metadata["landmarks"] == full.metadata["landmarks"]
+    np.testing.assert_array_equal(skipped.image, full.image)
+
+
+def test_warp_resamples_only_the_selected_maps() -> None:
+    """Keep the named maps, and make them equal to a full warp's."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart()
+    warp = Warp((1, 1), (7, 3), (400, 270))
+    chosen = warp_sample(sample, warp, maps=("binary", "coverage"))
+    full = warp_sample(sample, warp)
+    assert set(chosen.maps) == {"binary", "coverage"}
+    for name in chosen.maps:
+        np.testing.assert_array_equal(chosen.maps[name], full.maps[name])
+
+
+def test_antialiased_downscale_keeps_thin_lines() -> None:
+    """Preserve the total ink and every series' presence when shrinking."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(768, 512))
+    small = warp_sample(
+        sample,
+        Warp((0.25, 0.25), (0, 0), (192, 128)),
+        maps=("coverage",),
+        antialias=True,
+    )
+    for big, little in zip(
+        sample.maps["coverage"], small.maps["coverage"], strict=True
+    ):
+        assert little.sum() == pytest.approx(big.sum() * 0.0625, rel=0.02)
+        assert (little > 0).any() == (big > 0).any()
+
+
+def test_antialiased_warp_pads_with_the_fill_and_uses_nearest_for_masks() -> None:
+    """Paste the content on a fill canvas, and keep masks binary."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(192, 128))
+    padded = warp_sample(
+        sample,
+        Warp((0.5, 0.5), (48, 32), (192, 128)),
+        maps=("binary", "coverage"),
+        antialias=True,
+        fill=(10, 20, 30),
+    )
+    assert (padded.image[:32] == (10, 20, 30)).all()
+    assert (padded.image[:, :48] == (10, 20, 30)).all()
+    assert padded.image[32:96, 48:144].std() > 0
+    assert padded.maps["binary"].dtype == sample.maps["binary"].dtype
+    assert not padded.maps["binary"][:32].any()
+    assert not padded.maps["coverage"][:, :32].any()
+    valid = valid_region(padded)
+    assert valid[32:96, 48:144].all() and valid.sum() == 64 * 96
+
+
+@pytest.mark.parametrize(
+    "warp",
+    [
+        pytest.param(((-1, 1), (192, 0)), id="reflection"),
+        pytest.param(((0.5, 0.5), (0.5, 0)), id="fractional-offset"),
+    ],
+)
+def test_antialiased_warp_needs_positive_scales_and_whole_offsets(
+    warp: tuple[tuple[float, float], tuple[float, float]],
+) -> None:
+    """Reject warps whose content rectangle is not a whole-pixel resize."""
+    from synth_plot.views import Warp, warp_sample
+
+    with pytest.raises(ValueError, match="antialias"):
+        warp_sample(chart(), Warp(*warp, (384, 256)), antialias=True)
+
+
+def test_valid_region_marks_warp_borders_through_composition() -> None:
+    """Accumulate borders of repeated warps and keep the first source size."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(192, 128))
+    once = warp_sample(sample, Warp((1, 1), (10, 0), (192, 128)))
+    twice = warp_sample(once, Warp((1, 1), (0, 6), (192, 128)))
+    assert not valid_region(twice)[:, :10].any() and not valid_region(twice)[:6].any()
+    assert valid_region(twice)[6:, 10:].all()
+    assert _warp_source(twice) == [192, 128]
+    assert twice.metadata["base_sample_id"] == sample.metadata["sample_id"]
+
+
+def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:
+    """Treat a chart that no warp touched as fully valid."""
+    from synth_plot.views import valid_region
+
+    assert valid_region(chart()).all()
+    assert valid_region(chart()).shape == (256, 384)
+
+
+def test_view_pair_warp_records_its_source_size() -> None:
+    """Record the base chart's size in a composed view's warp."""
+    from synth_plot.views import Step, valid_region, view_pair
+
+    base = chart(size=(192, 128))
+    _, view = view_pair(base, (Step("shift", 5), Step("thumbnail", 3)))
+    assert _warp_source(view) == [192, 128]
+    assert not valid_region(view).all()

@@ -264,7 +264,8 @@ def view_pair(
     if composed is None:
         metadata.pop("warp", None)
     else:
-        metadata["warp"] = {**composed.document()}
+        height, width = sample.image.shape[:2]
+        metadata["warp"] = {**composed.document((width, height))}
     metadata.update(
         {
             "sample_id": view_id,

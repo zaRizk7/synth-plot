@@ -1,6 +1,6 @@
 # Views and corruptions
 
-Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Check image and annotation alignment, retained paths, and view identity. Read the configured corruption protocol with `catalog()`. Check that the composed warp maps from `base_sample_id` and matched stochastic steps share draws. Map only the anatomy, landmark, and relationship geometry that synth-plot writes, and copy caller metadata unchanged. Follow metrics into `eval/`.
+Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Check image and annotation alignment, retained paths, and view identity. Read the configured corruption protocol with `catalog()`. Check that the composed warp maps from `base_sample_id` and matched stochastic steps share draws. `warp_sample` takes `maps=`, `antialias=` and `fill=`, records the first chart's size in `metadata["warp"]["source"]` and composes onto a recorded warp. `valid_region` marks pixels that map inside that chart. Map only the anatomy, landmark, and relationship geometry that synth-plot writes, and copy caller metadata unchanged. Follow metrics into `eval/`.
 
 | Module | Responsibility |
 | --- | --- |
