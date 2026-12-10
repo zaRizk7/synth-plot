@@ -1,0 +1,167 @@
+"""Field types for the loader definition."""
+
+from typing import Annotated, Literal
+
+from msgspec import Meta
+
+from ..utils.metadata import describe_field
+
+type FrameName = Literal[
+    "pixels", "source_pixels", "image", "canvas", "plot_area", "centered", "data"
+]
+type BoxFormat = Literal["xyxy", "xywh", "cxcywh"]
+
+type _Width = Annotated[int, Meta(ge=1), describe_field("Width in pixels.")]
+type _Height = Annotated[int, Meta(ge=1), describe_field("Height in pixels.")]
+type _Mode = Annotated[
+    Literal["none", "resize", "letterbox", "shorter_side"],
+    describe_field(
+        "How a chart fits the output size: keep its size, stretch to the size, "
+        "fit inside it and pad, or scale the shorter side with the longer capped."
+    ),
+]
+type _Sizes[T] = Annotated[
+    tuple[T, ...],
+    Meta(min_length=1),
+    describe_field(
+        "Output sizes to choose from. Splits other than train use the first."
+    ),
+]
+type _Weights = Annotated[
+    tuple[Annotated[float, Meta(gt=0)], ...],
+    describe_field("Probability of each size, in size order. The weights sum to one."),
+]
+type _Choose = Annotated[
+    Literal["batch", "chart", "aspect"],
+    describe_field(
+        "When a size is drawn: once per batch, once per chart, or per group of "
+        "charts with a similar aspect ratio."
+    ),
+]
+type _Align = Annotated[
+    Literal["center", "top_left"],
+    describe_field("Where a letterboxed chart sits in the output size."),
+]
+type _PadMultiple = Annotated[
+    int,
+    Meta(ge=1),
+    describe_field("Padded batch sides are multiples of this, in pixels."),
+]
+type _Channel = Annotated[int, Meta(ge=0, le=255)]
+type _Fill = Annotated[
+    tuple[_Channel, _Channel, _Channel],
+    describe_field("RGB colour of padding, from 0 to 255."),
+]
+type _Strides = Annotated[
+    tuple[Annotated[int, Meta(ge=1)], ...],
+    Meta(min_length=1),
+    describe_field(
+        "Output strides. Stride s gives a field of ceil(H / s) by ceil(W / s) pixels."
+    ),
+]
+type _Threshold = Annotated[
+    Annotated[float, Meta(ge=0, lt=1)] | None,
+    describe_field(
+        "Coverage above which a Boolean or label pixel counts as ink. "
+        "None for fields that do not threshold coverage."
+    ),
+]
+type _Radius = Annotated[
+    Annotated[float, Meta(gt=0)] | None,
+    describe_field(
+        "Distance limit from each path, in pixels of the stride's grid. "
+        "None for fields without a distance limit."
+    ),
+]
+type _Steps = Annotated[
+    tuple[tuple[int, int], ...] | None,
+    describe_field(
+        "Neighbour offsets as (dx, dy) pairs in pixels of the stride's grid. "
+        "None for fields other than affinity."
+    ),
+]
+type _Sigma = Annotated[
+    Annotated[float, Meta(gt=0)] | None,
+    describe_field(
+        "Gaussian spread of each keypoint, in pixels of the stride's grid. "
+        "None for fields other than landmark_heatmap."
+    ),
+]
+type _Empty = Annotated[
+    Literal["negative", "ignore"] | None,
+    describe_field(
+        "Supervise a heatmap channel without a keypoint as zero, or leave it "
+        "unsupervised. None for fields other than landmark_heatmap."
+    ),
+]
+type _Frame = Annotated[
+    FrameName,
+    describe_field(
+        "Coordinate frame: output pixels, source pixels, the placed image, the "
+        "padded batch canvas, the plot area with y up, the plot centre, or data units."
+    ),
+]
+type _Range = Annotated[
+    Literal["unit", "signed"],
+    describe_field("Range of a normalized frame: [0, 1], or [-1, 1]."),
+]
+type _Pixel = Annotated[
+    Literal["edges", "centers"],
+    describe_field(
+        "Pixel convention, as in grid_sample: values at pixel edges, or at pixel "
+        "centres (align_corners=True)."
+    ),
+]
+type _Count = Annotated[int, Meta(ge=1), describe_field("Most points kept per series.")]
+type _Links = Annotated[
+    bool,
+    describe_field("Mark whether the curve joins each pair of neighbouring points."),
+]
+type _Source = Annotated[
+    Literal["observations"],
+    describe_field("Where points come from: the observed data points of each series."),
+]
+type _Classes = Annotated[
+    tuple[str, ...],
+    describe_field("Box classes to load, in label order. Labels index this list."),
+]
+type _Format = Annotated[
+    BoxFormat,
+    describe_field(
+        "Box layout: corners, corner and size, or centre and size, in that order."
+    ),
+]
+type _Clip = Annotated[
+    bool, describe_field("Clip boxes to the placed chart in the output.")
+]
+type _Add = Annotated[
+    tuple[str, ...],
+    describe_field("Fields this split loads in addition to the shared fields."),
+]
+type _Remove = Annotated[
+    tuple[str, ...],
+    describe_field("Shared fields this split does not load."),
+]
+type _SplitGeometry[T] = Annotated[
+    T | None,
+    describe_field("Geometry of this split, or None to use the shared rule."),
+]
+type _Fields = Annotated[
+    tuple[str, ...],
+    describe_field("Fields every split loads, in order. The predict split loads none."),
+]
+type _Geometry[T] = Annotated[
+    T, describe_field("Placement of each chart in the output image.")
+]
+type _Options[T] = Annotated[
+    dict[str, T],
+    describe_field("Options of every field that takes them, keyed by field name."),
+]
+type _Splits[T] = Annotated[
+    dict[str, T],
+    describe_field("Changes for named splits, keyed by split name."),
+]
+type _Preset = Annotated[
+    str | None,
+    describe_field("Name of the coordinate preset applied, or None."),
+]

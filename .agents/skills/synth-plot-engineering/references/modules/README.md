@@ -14,6 +14,7 @@ The related-file tool reads the tagged declarations on these pages.
 | Evaluation metrics | [eval.md](eval.md) |
 | Evaluation reservations and manifests | [split.md](split.md) |
 | Field derivation | [fields.md](fields.md) |
+| Loader definition | [loading.md](loading.md) |
 | Native renderer | [render.md](render.md) |
 | Public dataset API | [dataset.md](dataset.md) |
 | PyTorch adapter | [torch.md](torch.md) |

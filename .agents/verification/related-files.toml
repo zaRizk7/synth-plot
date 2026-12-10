@@ -110,6 +110,18 @@ files = [
     "tests/test_views.py",
 ]
 
+[loading]
+files = [
+    ".agents/skills/synth-plot-engineering/references/modules/loading.md",
+    "configs/default/loading.toml",
+    "src/synth_plot/config/loader.py",
+    "src/synth_plot/loading/__init__.py",
+    "src/synth_plot/loading/definition.py",
+    "src/synth_plot/loading/types.py",
+    "tests/loading_support.py",
+    "tests/test_loading.py",
+]
+
 [module-navigation]
 files = [
     ".agents/skills/synth-plot-engineering/SKILL.md",
@@ -179,7 +191,6 @@ files = [
     "LICENSE",
     "assets/fonts/LICENSE_DEJAVU",
     "assets/fonts/fontlist-v3.11.0.json",
-    "configs/default/loading.toml",
     "py.typed",
 ]
 
