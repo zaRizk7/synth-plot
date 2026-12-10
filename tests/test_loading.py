@@ -1,5 +1,6 @@
 """Check the loader definition, placement, and coordinate frames."""
 
+from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
 from typing import Literal, get_args
@@ -15,6 +16,7 @@ from synth_plot.loading.definition import (
     BOX_CLASSES,
     BoxOptions,
     CoordinateOptions,
+    Geometry,
     KeypointOptions,
     MapOptions,
     PlotBoxOptions,
@@ -28,7 +30,13 @@ from synth_plot.loading.frames import (
     encode_boxes,
     encode_points,
 )
-from synth_plot.loading.geometry import place
+from synth_plot.loading.geometry import (
+    apply_geometry,
+    aspect_group,
+    choose_size,
+    place,
+    size_for,
+)
 from synth_plot.loading.types import BoxFormat, FrameName
 from synth_plot.views.transforms import Warp
 
@@ -376,3 +384,80 @@ def test_coordinate_options_are_checked_at_load() -> None:
     for table, key in cases:
         with pytest.raises(ValueError, match=key):
             Loading.load(table=table)
+
+
+def test_letterbox_geometry_maps_the_sample_and_valid() -> None:
+    sample = chart(size=(1437, 808))
+    geometry = loading(geometry={"mode": "letterbox"}).geometry
+    t = place((1437, 808), geometry.size[0], geometry)
+    out, valid = apply_geometry(sample, t, geometry, maps=())
+    assert out.image.shape == (512, 512, 3)
+    assert not valid[:112].any() and not valid[400:].any() and valid[112:400].all()
+    assert sample.anatomy is not None and out.anatomy is not None
+    src = np.array(sample.anatomy.axes, float).reshape(2, 2)
+    dst = np.array(out.anatomy.axes, float).reshape(2, 2)
+    np.testing.assert_allclose(t.to_source(dst), src, atol=1e-6)
+
+
+def test_identity_geometry_returns_the_sample() -> None:
+    sample = chart()
+    geometry = Loading.load().geometry
+    out, valid = apply_geometry(
+        sample, place((384, 256), geometry.size[0], geometry), geometry, maps=()
+    )
+    assert out is sample and valid.all()
+
+
+def sizes_geometry(
+    sizes: Sequence[tuple[int, int]],
+    *,
+    weights: Sequence[float] | None = None,
+    choose: str = "chart",
+) -> Geometry:
+    choices = [{"width": w, "height": h} for w, h in sizes]
+    size = {"choices": choices, "weights": weights or [1] * len(sizes)}
+    return loading(geometry={"size": size, "choose": choose}).geometry
+
+
+def test_size_choice_is_deterministic_and_weighted() -> None:
+    g = sizes_geometry([(64, 64), (96, 64)], weights=[3, 1])
+    picks = [choose_size(g, key=str(k)) for k in range(4000)]
+    assert picks == [choose_size(g, key=str(k)) for k in range(4000)]
+    assert abs(picks.count(0) / 4000 - 0.75) < 0.03
+
+
+def test_aspect_groups_pick_the_closest_ratio() -> None:
+    g = sizes_geometry([(512, 512), (640, 480), (768, 432)], choose="aspect")
+    assert aspect_group(g, (1920, 1080)) == 2 and aspect_group(g, (300, 310)) == 0
+
+
+def test_size_for_follows_the_choose_rule() -> None:
+    sizes = [(64, 64), (96, 64), (64, 96)]
+    chart_rule = sizes_geometry(sizes, choose="chart")
+    batch_rule = sizes_geometry(sizes, choose="batch")
+    aspect_rule = sizes_geometry(sizes, choose="aspect")
+    source = (300, 200)
+    for k in range(20):
+        sid, batch = f"chart-{k}", f"batch-{k // 5}"
+        assert size_for(
+            chart_rule, source=source, sample_id=sid, batch_key=batch
+        ) == choose_size(chart_rule, key=sid)
+        assert size_for(
+            batch_rule, source=source, sample_id=sid, batch_key=batch
+        ) == choose_size(batch_rule, key=batch)
+        assert size_for(
+            batch_rule, source=source, sample_id=sid, batch_key=None
+        ) == choose_size(batch_rule, key=sid)
+        assert size_for(
+            aspect_rule, source=source, sample_id=sid, batch_key=batch
+        ) == aspect_group(aspect_rule, source)
+
+
+def test_extreme_aspect_letterbox() -> None:
+    geometry = loading(geometry={"mode": "letterbox"}).geometry
+    t = place((512, 112), Size(512, 512), geometry)
+    assert t.content() == (0, 200, 512, 312)
+    out, valid = apply_geometry(chart(size=(512, 112)), t, geometry, maps=("coverage",))
+    assert out.image.shape == (512, 512, 3)
+    assert out.maps["coverage"].shape[-2:] == (512, 512)
+    assert valid[200:312].all() and not valid[:200].any() and not valid[312:].any()
