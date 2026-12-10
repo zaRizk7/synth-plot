@@ -731,10 +731,17 @@ class Dataset[T]:
 
     @property
     def identity(self) -> str:
-        """Return the digest that identifies the source configuration."""
+        """Return the digest that identifies the source configuration.
+
+        A generator digests its settings, which include its split. An archive
+        returns its stored configuration digest. A generator and an archive
+        written from it therefore have different identities.
+        """
+        from .storage.shards.reader import ShardArchive
+
         if isinstance(self.source, Generator):
             return identity_digest(self.source.settings())
-        if hasattr(self.source, "manifest"):
+        if isinstance(self.source, ShardArchive):
             return self.source.manifest.configuration
         return self.source.configuration
 

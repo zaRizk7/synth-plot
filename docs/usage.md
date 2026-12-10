@@ -53,7 +53,9 @@ Run `synth-plot generate data/finite --config dataset.toml`. In Python,
 call `load_config("dataset.toml").generator()` and pass it to
 `Dataset.online(generator)`. Pass the config itself with `split="validation"`
 to build that split's generator. `Dataset.split` and `Dataset.identity` name
-the split and the configuration digest. Read the labels with
+the split and the configuration digest. Each split has its own identity, and
+an archive's identity is its stored digest, which differs from the identity
+of the generator that wrote it. Read the labels with
 `generator.assignment(index)`.
 
 | Rule | Behavior |

@@ -1291,6 +1291,7 @@ def test_online_dataset_from_config_names_its_split() -> None:
     data = Dataset.online(load_config(), 2, split="validation")
     assert data.split == "validation"
     assert data[0].metadata["split"] == "validation"
+    assert data.identity != Dataset.online(load_config(), 2).identity
 
 
 def test_online_dataset_from_config_defaults_to_train() -> None:
@@ -1314,12 +1315,23 @@ def test_generator_dataset_reports_split_and_identity() -> None:
 
 
 def test_archive_dataset_reports_split_and_identity(tmp_path: Path) -> None:
+    from synth_plot.storage.bundles import Archive
+    from synth_plot.storage.shards.reader import ShardArchive
     from synth_plot.storage.shards.writer import write_shards
 
-    write_shards(Generator("ident"), tmp_path, 1)
-    data = Dataset.offline(tmp_path)
-    assert data.split == "train"
-    assert data.identity == data.source.manifest.configuration  # type: ignore[union-attr]
+    generator = Generator("ident")
+    write_shards(generator, tmp_path / "tar", 1)
+    write_dataset(generator, tmp_path / "zip", 1)
+    shards, bundle = (Dataset.offline(tmp_path / name) for name in ("tar", "zip"))
+    assert isinstance(shards.source, ShardArchive)
+    assert isinstance(bundle.source, Archive)
+    assert shards.split == bundle.split == "train"
+    assert shards.identity == shards.source.manifest.configuration
+    assert bundle.identity == bundle.source.configuration
+    assert Dataset.online(generator, 1).identity not in (
+        shards.identity,
+        bundle.identity,
+    )
 
 
 def test_root_exports_load_config_and_loading() -> None:
