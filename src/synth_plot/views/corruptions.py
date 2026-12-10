@@ -149,7 +149,13 @@ def _occlude(
         maps["occluded_coverage"] = layer
     metadata = dict(sample.metadata)
     update_landmarks(
-        instances, (height, width), maps.keys(), profile.landmark_sigma, maps, metadata
+        instances,
+        (height, width),
+        maps.keys(),
+        profile.landmark_sigma,
+        maps,
+        metadata,
+        records="landmarks" in metadata,
     )
     return replace(
         sample,

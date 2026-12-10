@@ -668,3 +668,25 @@ def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
         assert not any(point.visible for point in moved.landmarks)
     same = warp_sample(stored, Warp((1, 1), (0, 0), (192, 128)))
     assert same.landmarks == base.landmarks
+
+
+def test_occlusion_hides_landmarks_without_landmark_maps() -> None:
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.views.corruptions import _occlude
+
+    source = Generator(
+        "occluded records",
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+        profile=Profile(targets=("distance", "landmark")),
+    )
+    sample = source[0]
+    stripped = replace(sample, maps={"distance": sample.maps["distance"]})
+    result = _occlude(stripped, 1, np.random.default_rng(0), Profile())
+    labels = result.metadata["landmarks"]
+    assert isinstance(labels, list) and labels
+    assert all(
+        isinstance(label, dict) and label["visible"] is False for label in labels
+    )
+    assert "landmark" not in result.maps

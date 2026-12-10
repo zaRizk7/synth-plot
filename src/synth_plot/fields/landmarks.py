@@ -21,6 +21,8 @@ def update_landmarks(
     sigma: float,
     maps: dict[str, Array],
     metadata: dict[str, JSON],
+    *,
+    records: bool = False,
 ) -> None:
     """Refresh requested landmark outputs from the current path visibility.
 
@@ -31,11 +33,13 @@ def update_landmarks(
         sigma: Heatmap standard deviation in pixels.
         maps: Target arrays to update.
         metadata: Chart metadata to update.
+        records: Refresh the metadata records even when no landmark raster is
+            requested. No map is added.
 
     Raises:
         ValueError: An existing landmark map has no retained paths.
     """
-    if requested.isdisjoint(LANDMARK_TARGETS):
+    if requested.isdisjoint(LANDMARK_TARGETS) and not records:
         return
     if not instances and not LANDMARK_TARGETS.isdisjoint(maps):
         raise ValueError("Landmark transforms require retained instance paths")
