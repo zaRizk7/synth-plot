@@ -9,7 +9,7 @@ validated space snapshot when pickled. Copying it with a replacement space
 validates and captures the replacement. The generator restores legacy
 pickles when their saved recipes pass current validation.
 
-`Dataset.online` takes a `Generator`, or a `Config` with an optional `split` that defaults to `train`. A `split` given with a `Generator` raises `ValueError`. `Dataset.split` is the source's split. `Dataset.identity` is `identity_digest(generator.settings())` for a generator and the stored configuration digest for an archive. Check them with the tests in `tests/test_loading.py`.
+`Dataset.online` takes a `Generator`, or a `Config` with an optional `split` that defaults to `train`. A `split` given with a `Generator` raises `ValueError`. `Dataset.split` is the source's split. `Dataset.identity` is `identity_digest(generator.settings())` for a generator and the stored configuration digest for an archive. The root package also exports `load_config` and `Loading`, and imports no torch. Check them with the tests in `tests/test_loading.py`.
 
 Check the first matching overlap rule before placement. A chart with
 one curve skips placement. For a chart with two or more curves, place

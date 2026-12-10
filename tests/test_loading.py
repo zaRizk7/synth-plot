@@ -1320,3 +1320,7 @@ def test_archive_dataset_reports_split_and_identity(tmp_path: Path) -> None:
     data = Dataset.offline(tmp_path)
     assert data.split == "train"
     assert data.identity == data.source.manifest.configuration  # type: ignore[union-attr]
+
+
+def test_root_exports_load_config_and_loading() -> None:
+    from synth_plot import Loading, load_config  # noqa: F401
