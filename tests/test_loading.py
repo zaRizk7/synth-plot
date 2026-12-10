@@ -14,6 +14,7 @@ from synth_plot.loading.definition import (
     MapOptions,
     PlotBoxOptions,
     PointOptions,
+    option_of,
 )
 
 
@@ -25,9 +26,8 @@ def test_loading_merges_defaults_preset_files_and_settings(tmp_path: Path) -> No
         '[splits.test]\nadd = ["coordinates"]\n'
     )
     definition = Loading.load(path, settings=["options.boxes.format=xyxy"])
-    centerline = definition.options["centerline"]
-    boxes = definition.options["boxes"]
-    assert isinstance(centerline, MapOptions) and isinstance(boxes, BoxOptions)
+    centerline = option_of(definition.options, "centerline", MapOptions)
+    boxes = option_of(definition.options, "boxes", BoxOptions)
     assert centerline.strides == (1, 8)
     assert boxes.frame == "image"
     assert boxes.format == "xyxy"
@@ -98,9 +98,19 @@ def test_size_grammar_and_evaluation_sizes() -> None:
 
 
 def test_default_box_classes_are_the_vocabulary() -> None:
-    boxes = Loading.load().options["boxes"]
-    assert isinstance(boxes, BoxOptions)
+    boxes = option_of(Loading.load().options, "boxes", BoxOptions)
     assert boxes.classes == BOX_CLASSES
+
+
+def test_option_of_names_the_field() -> None:
+    options = Loading.load().options
+    assert option_of(options, "plot_box", PlotBoxOptions).format == "xyxy"
+    with pytest.raises(
+        TypeError, match=r"options\.boxes is BoxOptions, not MapOptions"
+    ):
+        option_of(options, "boxes", MapOptions)
+    with pytest.raises(KeyError, match=r"options\.coordinates is not set"):
+        option_of(options, "coordinates", PointOptions)
 
 
 def test_overlays_apply_in_order_and_sizes_replace_whole(tmp_path: Path) -> None:
@@ -127,26 +137,21 @@ def test_overlays_apply_in_order_and_sizes_replace_whole(tmp_path: Path) -> None
 
 def test_presets_set_coordinate_options_under_user_options() -> None:
     plain = loading(preset="plain_detr")
-    boxes, plot_box = plain.options["boxes"], plain.options["plot_box"]
-    assert isinstance(boxes, BoxOptions) and isinstance(plot_box, PlotBoxOptions)
+    boxes = option_of(plain.options, "boxes", BoxOptions)
+    plot_box = option_of(plain.options, "plot_box", PlotBoxOptions)
     assert (boxes.frame, boxes.format) == ("pixels", "cxcywh")
     assert (plot_box.frame, plot_box.format) == ("pixels", "cxcywh")
     mask = loading(preset="mask2former", options={"points": {"count": 16}})
-    points, keypoints, plot_box = (
-        mask.options["points"],
-        mask.options["keypoints"],
-        mask.options["plot_box"],
-    )
-    assert isinstance(points, PointOptions) and isinstance(keypoints, KeypointOptions)
-    assert isinstance(plot_box, PlotBoxOptions)
+    points = option_of(mask.options, "points", PointOptions)
+    keypoints = option_of(mask.options, "keypoints", KeypointOptions)
+    plot_box = option_of(mask.options, "plot_box", PlotBoxOptions)
     assert (points.frame, points.pixel, points.count) == ("image", "edges", 16)
     assert keypoints.frame == "image"
     assert (plot_box.frame, plot_box.format) == ("pixels", "xyxy")
-    unet = loading(preset="unet").options["points"]
-    assert isinstance(unet, PointOptions) and unet.frame == "plot_area"
+    unet = option_of(loading(preset="unet").options, "points", PointOptions)
+    assert unet.frame == "plot_area"
     own = loading(presets={"mine": {"points": {"count": 8}}}, preset="mine")
-    assert isinstance(points := own.options["points"], PointOptions)
-    assert points.count == 8
+    assert option_of(own.options, "points", PointOptions).count == 8
 
 
 def test_splits_change_fields_and_geometry() -> None:

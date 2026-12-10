@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from msgspec import Struct, to_builtins
@@ -20,8 +20,6 @@ from ..config.types import Table
 from ..utils.digest import identity_digest
 from ..utils.resources import bundled_toml
 from ..utils.serialization import require_finite
-from .types import BoxFormat as BoxFormat
-from .types import FrameName as FrameName
 from .types import (
     _Add,
     _Align,
@@ -190,6 +188,31 @@ class PlotBoxOptions(CoordinateOptions, frozen=True):
 
 
 type Options = MapOptions | KeypointOptions | PointOptions | BoxOptions | PlotBoxOptions
+
+
+def option_of[T](options: Mapping[str, Options], name: str, kind: type[T]) -> T:
+    """Return one field's options as the class its consumer expects.
+
+    Args:
+        options: Field options by field name, as in `Loading.options`.
+        name: Field name.
+        kind: Options class that the caller expects.
+
+    Returns:
+        The field's options.
+
+    Raises:
+        KeyError: The field has no options.
+        TypeError: The field's options are another class.
+    """
+    if name not in options:
+        raise KeyError(f"options.{name} is not set")
+    value = options[name]
+    if not isinstance(value, kind):
+        raise TypeError(
+            f"options.{name} is {type(value).__name__}, not {kind.__name__}"
+        )
+    return value
 
 
 class SplitOverride(Struct, frozen=True):
