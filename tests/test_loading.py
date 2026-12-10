@@ -1,5 +1,6 @@
-"""Check the loader definition, placement, and coordinate frames."""
+"""Check the loader definition, placement, coordinate frames, and items."""
 
+import pickle
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
@@ -7,15 +8,23 @@ from typing import Any, Literal, get_args
 
 import numpy as np
 import pytest
-from loading_support import chart, frame_context, loading
+from loading_support import (
+    assert_items_equal,
+    chart,
+    empty_chart,
+    frame_context,
+    loading,
+)
 from msgspec.structs import replace
 
-from synth_plot import Generator, Profile, SplitSpace
+from synth_plot import Dataset, Generator, Profile, SplitSpace, write_dataset
 from synth_plot.config.types import Table
-from synth_plot.loading import Loading, Size
+from synth_plot.loading import Item, Loading, Prepared, Size, SourceRef
 from synth_plot.loading.definition import (
     BOX_CLASSES,
     INK_FIELDS,
+    PATH_FIELDS,
+    RECORD_FIELDS,
     BoxOptions,
     CoordinateOptions,
     Geometry,
@@ -50,12 +59,16 @@ from synth_plot.loading.maps import (
 )
 from synth_plot.loading.records import (
     KEYPOINT_KINDS,
+    BoxRecord,
+    KeypointRecord,
+    PointRecord,
     box_record,
     keypoint_record,
     point_record,
 )
 from synth_plot.loading.types import BoxFormat, FrameName
 from synth_plot.sample.records import Instance, Sample
+from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp
 
 
@@ -944,3 +957,215 @@ def test_boxes_clip_and_mark_in_frame() -> None:
         clip=True,
     )
     assert inside.in_frame[0] and inside.boxes[0].tolist() == [50, 10, 100, 50]
+
+
+def test_prepare_returns_only_requested_fields() -> None:
+    item = loading(fields=["centerline", "boxes"]).prepare(chart(), split="train")
+    assert set(item.maps) == {"centerline"} and item.boxes is not None
+    assert item.keypoints is None and item.points is None
+
+
+def test_prepare_reads_no_stored_map_but_coverage() -> None:
+    sample = chart()
+    defn = loading(fields=[*INK_FIELDS, *PATH_FIELDS, *RECORD_FIELDS])
+    kept = {name: sample.maps[name] for name in ("coverage", "visible_coverage")}
+    item = defn.prepare(sample, split="train")
+    assert_items_equal(item, defn.prepare(replace(sample, maps=kept), split="train"))
+    for name in ("binary", "instance", "amodal", "distance", "affinity"):
+        np.testing.assert_array_equal(item.maps[name][1].target, sample.maps[name])
+
+
+def test_predict_carries_image_valid_and_transform_only() -> None:
+    sample = chart()
+    defn = loading(fields=["centerline"])
+    item = defn.prepare(sample, split="predict", index=3)
+    assert item.maps == {} and item.boxes is None and item.points is None
+    assert item.keypoints is None and item.coordinates is None
+    assert item.plot_box is None and item.series_present.shape == (0,)
+    assert item.image.shape == (256, 384, 3) and item.valid.all()
+    assert item.source == SourceRef("predict", 3, str(sample.metadata["sample_id"]))
+    assert defn.encode(item, split="predict") == {}
+
+
+def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
+    source = Generator(
+        "parity", space=SplitSpace(sizes=((1437, 808), (384, 256)), quality=())
+    )
+    write_dataset(source, tmp_path / "zip", 2)
+    write_shards(source, tmp_path / "tar", 2)
+    defn = loading(
+        geometry={"mode": "letterbox"},
+        fields=["centerline", "amodal", "distance", "keypoints", "points", "boxes"],
+        options={"centerline": {"strides": [1, 8]}, "amodal": {"strides": [1, 8]}},
+    )
+    for i in range(2):
+        a = defn.prepare(source[i], split="train")
+        amodal = a.maps["amodal"][8]
+        blocks = downsample(a.valid, 8, reduce="any")
+        assert amodal.target.shape[-2:] == (64, 64) and (~blocks).any()
+        assert not amodal.supervised[:, ~blocks].any()
+        for root in ("zip", "tar"):
+            b = defn.prepare(Dataset.offline(tmp_path / root)[i], split="train")
+            assert_items_equal(a, b)
+
+
+def test_missing_stored_data_names_the_setting() -> None:
+    bare = Generator("bare", profile=Profile(targets=("binary",)))[0]
+    with pytest.raises(ValueError, match="distance.*profile.fields"):
+        loading(fields=["distance"]).prepare(bare, split="train")
+    with pytest.raises(ValueError, match="boxes.*anatomy.*profile.anatomy"):
+        loading(fields=["boxes"]).prepare(bare, split="train")
+    paths = Generator("bare", profile=Profile(targets=("distance",)))[0]
+    with pytest.raises(ValueError, match="amodal.*coverage.*profile.masks"):
+        loading(fields=["amodal"]).prepare(paths, split="train")
+    assert loading(fields=["distance"]).prepare(bare, split="predict").maps == {}
+
+
+FIELDS = ["binary", "amodal", "centerline", "keypoints", "points", "boxes"]
+
+
+def test_zero_and_hidden_series_prepare() -> None:
+    sample, defn = chart(), loading(fields=FIELDS)
+    item = defn.prepare(empty_chart(), split="train")
+    assert item.series_present.shape == (0,)
+    assert item.maps["amodal"][1].target.shape == (0, 256, 384)
+    assert item.maps["centerline"][1].supervised.shape == (0, 256, 384)
+    assert not item.maps["binary"][1].target.any()
+    assert item.keypoints is not None and item.points is not None
+    assert item.keypoints.keypoints.shape == (0, 2) and item.points.points.shape[0] == 0
+    encoded = defn.encode(item, split="train")
+    assert isinstance(encoded["keypoints"], KeypointRecord)
+    assert encoded["keypoints"].keypoints.shape == (0, 2)
+
+    paths = sample.paths_for_targets
+    visible = sample.maps["visible_coverage"].copy()
+    visible[0] = 0
+    hidden = replace(
+        sample,
+        target_paths=None,
+        maps={**sample.maps, "visible_coverage": visible},
+        instances=[
+            replace(paths[0], visible=np.zeros_like(paths[0].visible)),
+            *paths[1:],
+        ],
+    )
+    item = defn.prepare(hidden, split="train")
+    assert item.keypoints is not None
+    assert item.series_present[0] and item.maps["amodal"][1].target[0].any()
+    assert not item.keypoints.visible[item.keypoints.series == 0].any()
+
+
+def test_letterboxed_records_map_back_to_source() -> None:
+    defn = loading(
+        preset="detr",
+        geometry={"mode": "letterbox"},
+        fields=["keypoints", "points", "boxes"],
+    )
+    box_options = option_of(defn.options, "boxes", BoxOptions)
+    for size in ((384, 256), (320, 320), (512, 288), (1437, 808)):
+        sample = chart(size=size)
+        item = defn.prepare(sample, split="train")
+        encoded = defn.encode(item, split="train")
+        assert item.coordinates is not None and sample.landmarks is not None
+        context = FrameContext(item.transform, item.plot_box, item.coordinates)
+        keypoints = encoded["keypoints"]
+        assert isinstance(keypoints, KeypointRecord)
+        keys = decode_points(
+            keypoints.keypoints,
+            option_of(defn.options, "keypoints", KeypointOptions),
+            context,
+        )
+        np.testing.assert_allclose(
+            item.transform.to_source(keys),
+            [p.image for p in sample.landmarks],
+            atol=1e-6,
+        )
+        boxes = encoded["boxes"]
+        assert isinstance(boxes, BoxRecord)
+        decoded = decode_boxes(boxes.boxes, box_options, context)
+        source = box_record(
+            sample.anatomy, box_options.classes, (0, 0, *size), clip=False
+        ).boxes
+        # Clipping at a rounded content edge moves a box, so compare boxes
+        # that lie inside the chart.
+        inside = (
+            box_record(
+                sample.anatomy, box_options.classes, (0, 0, *size), clip=True
+            ).boxes
+            == source
+        ).all(axis=1)
+        assert inside.any()
+        np.testing.assert_allclose(
+            item.transform.to_source(decoded[inside].reshape(-1, 2)),
+            source[inside].reshape(-1, 2),
+            atol=1e-6,
+        )
+        _check_points_map_back(defn, sample, item, encoded["points"], context)
+
+
+def _check_points_map_back(
+    defn: Loading, sample: Sample, item: Item, points: object, context: FrameContext
+) -> None:
+    """Check that the kept observations decode to their source pixels."""
+    assert isinstance(points, PointRecord)
+    options = option_of(defn.options, "points", PointOptions)
+    values = decode_points(points.points, options, context)
+    for slot, path in enumerate(sample.instances):
+        keep, _ = _curve_points(path, options.count)
+        assert points.valid[slot].sum() == len(keep)
+        np.testing.assert_allclose(
+            item.transform.to_source(values[slot, : len(keep)]),
+            sample.to_image(path.observations_data[keep]),
+            atol=1e-6,
+        )
+
+
+def test_encode_converts_the_split_records() -> None:
+    defn = loading(
+        fields=["plot_box", "coordinates", "keypoints", "points"],
+        options={"keypoints": {"frame": "canvas"}, "points": {"count": 4096}},
+        splits={"test": {"remove": ["keypoints", "points"]}},
+    )
+    item = defn.prepare(chart(), split="train")
+    assert item.keypoints is not None and item.plot_box is not None
+    with pytest.raises(ValueError, match="canvas"):
+        defn.encode(item, split="train")
+    encoded = defn.encode(item, split="train", canvas=(512, 512))
+    assert list(encoded) == ["plot_box", "coordinates", "keypoints", "points"]
+    np.testing.assert_array_equal(encoded["plot_box"], item.plot_box)
+    assert encoded["coordinates"] == item.coordinates
+    keys, points = encoded["keypoints"], encoded["points"]
+    assert isinstance(keys, KeypointRecord) and isinstance(points, PointRecord)
+    np.testing.assert_allclose(keys.keypoints * 512, item.keypoints.keypoints)
+    assert not points.valid.all() and not points.points[~points.valid].any()
+    assert list(defn.encode(item, split="test")) == ["plot_box", "coordinates"]
+    with pytest.raises(ValueError, match="plot_box"):
+        defn.encode(replace(item, plot_box=None), split="test")
+    with pytest.raises(ValueError, match="keypoints"):
+        defn.encode(defn.prepare(chart(), split="test"), split="train", canvas=(1, 1))
+
+
+def test_offset_is_supervised_within_its_own_radius() -> None:
+    sample = chart()
+    item = loading(
+        fields=["distance", "offset"],
+        options={"distance": {"radius": 2.0}, "offset": {"radius": 6.0}},
+    ).prepare(sample, split="train")
+    wide = loading(fields=["distance"]).prepare(sample, split="train")
+    offset = item.maps["offset"][1].supervised
+    np.testing.assert_array_equal(offset[..., 0], wide.maps["distance"][1].supervised)
+    assert offset[..., 0].sum() > item.maps["distance"][1].supervised.sum()
+
+
+def test_prepared_dataset_pickles_and_takes_a_size() -> None:
+    data = Dataset.online(
+        Generator("prepared", space=SplitSpace(sizes=((192, 128),), quality=())), 3
+    )
+    sizes = [{"width": 64, "height": 64}, {"width": 96, "height": 64}]
+    defn = loading(fields=["centerline"], geometry={"mode": "letterbox", "size": sizes})
+    prepared = pickle.loads(pickle.dumps(Prepared(defn, data, "train")))
+    assert len(prepared) == 3
+    item = prepared[(1, 1)]
+    assert item.image.shape == (64, 96, 3) and item.source.index == 1
+    assert_items_equal(item, defn.prepare(data[1], split="train", size=1, index=1))
+    assert_items_equal(prepared[2], defn.prepare(data[2], split="train", index=2))

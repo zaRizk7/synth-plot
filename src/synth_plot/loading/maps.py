@@ -217,8 +217,16 @@ def centerline_raster(
     )
 
 
-def _option[T](value: T | None, name: str, key: str) -> T:
+def required_option[T](value: T | None, name: str, key: str) -> T:
     """Return a field option that the field requires.
+
+    Args:
+        value: The option's value, None when it is not set.
+        name: Field name, used in the message.
+        key: Option name, used in the message.
+
+    Returns:
+        The value.
 
     Raises:
         ValueError: The option is not set.
@@ -258,11 +266,13 @@ def path_maps(
     maps: dict[str, Array] = {}
     by_radius: dict[float, set[str]] = {}
     for name in sorted(requested & set(DENSE_FIELDS)):
-        radius = _option(option_of(options, name, MapOptions).radius, name, "radius")
+        radius = required_option(
+            option_of(options, name, MapOptions).radius, name, "radius"
+        )
         by_radius.setdefault(radius, set()).add(name)
     for radius, fields in by_radius.items():
         steps = (
-            _option(
+            required_option(
                 option_of(options, "affinity", MapOptions).steps, "affinity", "steps"
             )
             if "affinity" in fields
@@ -272,7 +282,7 @@ def path_maps(
     if "centerline" in requested:
         maps["centerline"] = centerline_raster(instances, shape, plot_box)
     if "landmark_heatmap" in requested:
-        sigma = _option(
+        sigma = required_option(
             option_of(options, "landmark_heatmap", MapOptions).sigma,
             "landmark_heatmap",
             "sigma",

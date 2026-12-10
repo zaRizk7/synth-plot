@@ -260,3 +260,65 @@ type _BoxSeries = Annotated[
         "Series slot of each legend entry, or -1 for other boxes, as a (B,) int64 array."
     ),
 ]
+type _FieldTarget = Annotated[
+    Array,
+    describe_field(
+        "Values to predict on the stride's grid, ceil(H / s) by ceil(W / s), in "
+        "the field's dtype."
+    ),
+]
+type _FieldSupervised = Annotated[
+    Array,
+    describe_field(
+        "Where the loss counts, as a bool array of the target's shape. False "
+        "outside the placed chart, in absent series slots, and where the field "
+        "is undefined."
+    ),
+]
+type _SourceSplit = Annotated[
+    str, describe_field("Split that the chart was prepared for.")
+]
+type _SourceIndex = Annotated[
+    int | None,
+    describe_field("Index of the chart in its dataset, or None if not given."),
+]
+type _SampleId = Annotated[str, describe_field("Identity of the chart.")]
+type _ItemImage = Annotated[
+    Array, describe_field("Placed RGB image, as an (H, W, 3) uint8 array.")
+]
+type _ItemValid = Annotated[
+    Array,
+    describe_field("Output pixels that show the chart, as an (H, W) bool array."),
+]
+type _ItemSource[T] = Annotated[
+    T, describe_field("Split, index, and identity of the chart, to reload it.")
+]
+type _ItemCoordinates[T] = Annotated[
+    T | None,
+    describe_field(
+        "Mapping between data units and output pixels. None if the split loads "
+        "no fields."
+    ),
+]
+type _ItemPlotBox = Annotated[
+    Box | None,
+    describe_field(
+        "Plot area edges in output pixels, in left, top, right, bottom order. "
+        "None if the chart has no plot area or the split loads no fields."
+    ),
+]
+type _SeriesPresent = Annotated[
+    Array,
+    describe_field(
+        "Whether each series slot holds a series, as an (S,) bool array. Empty "
+        "if the split loads no fields."
+    ),
+]
+type _ItemMaps[T] = Annotated[
+    dict[str, dict[int, T]],
+    describe_field("Requested ink and path fields, keyed by name, then stride."),
+]
+type _ItemRecord[T] = Annotated[
+    T | None,
+    describe_field("Record in output pixels, or None if the split does not load it."),
+]

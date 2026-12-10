@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from msgspec import Struct, to_builtins
 from msgspec.structs import fields as struct_fields
@@ -54,6 +55,10 @@ from .types import (
     _Weights,
     _Width,
 )
+
+if TYPE_CHECKING:
+    from ..sample.records import Sample
+    from .prepare import Item
 
 INK_FIELDS: tuple[str, ...] = (
     "binary",
@@ -374,6 +379,49 @@ class Loading(Struct, frozen=True):
         if override is not None and override.geometry is not None:
             return override.geometry
         return self.geometry if split == "train" else _first_size(self.geometry)
+
+    def prepare(
+        self,
+        sample: Sample,
+        *,
+        split: str,
+        size: int | None = None,
+        index: int | None = None,
+    ) -> Item:
+        """Place a chart and build the fields that a split loads.
+
+        Args:
+            sample: Chart to load.
+            split: Split name. `predict` loads only the image, `valid`, and
+                the placement.
+            size: Index into the split's geometry sizes. None draws it by the
+                chart's identity with the geometry's `choose` rule.
+            index: Index of the chart in its dataset, kept in `Item.source`.
+
+        Returns:
+            The placed chart with each requested field at each of its strides,
+            the series slots, and the records in output pixels.
+        """
+        from .prepare import prepare
+
+        return prepare(self, sample, split=split, size=size, index=index)
+
+    def encode(
+        self, item: Item, *, split: str, canvas: tuple[int, int] | None = None
+    ) -> dict[str, object]:
+        """Convert an item's records to the frames and formats of a split's fields.
+
+        Args:
+            item: Chart prepared for a split that loads these records.
+            split: Split name.
+            canvas: Padded batch width and height, needed by the `canvas` frame.
+
+        Returns:
+            The record fields that the split loads, keyed by name.
+        """
+        from .prepare import encode
+
+        return encode(self, item, split=split, canvas=canvas)
 
 
 def _first_size(geometry: Geometry) -> Geometry:
