@@ -23,9 +23,14 @@ def test_core_does_not_import_torch() -> None:
     )
 
 
+def test_root_package_does_not_reexport_torch_names() -> None:
+    """Import the PyTorch names from synth_plot.torch, with or without torch."""
+    for name in ("Batch", "TorchDataset", "collate"):
+        assert not hasattr(synth_plot, name)
+
+
 def test_pytorch_parallel_loading_and_collation() -> None:
     if importlib.util.find_spec("torch") is None:
-        assert not hasattr(synth_plot, "TorchDataset")
         pytest.skip("PyTorch extra is absent")
 
     from torch.utils.data import DataLoader, DistributedSampler, Sampler
