@@ -3,13 +3,14 @@
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 import numpy as np
 import pytest
 from loading_support import chart, frame_context, loading
 from msgspec.structs import replace
 
+from synth_plot import Generator, Profile, SplitSpace
 from synth_plot.config.types import Table
 from synth_plot.loading import Loading, Size
 from synth_plot.loading.definition import (
@@ -47,8 +48,14 @@ from synth_plot.loading.maps import (
     path_supervision,
     scale_instances,
 )
+from synth_plot.loading.records import (
+    KEYPOINT_KINDS,
+    box_record,
+    keypoint_record,
+    point_record,
+)
 from synth_plot.loading.types import BoxFormat, FrameName
-from synth_plot.sample.records import Sample
+from synth_plot.sample.records import Instance, Sample
 from synth_plot.views.transforms import Warp
 
 
@@ -791,3 +798,149 @@ def test_path_supervision_limits_series_fields_to_present_slots() -> None:
             empty=None,
             present=np.ones(3, bool),
         )
+
+
+def _curve_points(curve: Instance, limit: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return retained observation indices and their links, as the consumer does.
+
+    This is a copy of `curve_points` in
+    `plot-extraction/src/plot_extraction/data/targets.py:78`.
+
+    Args:
+        curve: One series.
+        limit: The most points to keep.
+
+    Returns:
+        The kept observation indices and whether each pair of neighbours is joined.
+    """
+    keep = np.flatnonzero(curve.observed)
+    reasons: Any = curve.attributes.get("break_reasons") or [None] * (
+        len(curve.observed) - 1
+    )
+    broken = np.cumsum([False, *(reason is not None for reason in reasons)])
+    if len(keep) > limit:
+        keep = keep[
+            np.unique(np.round(np.linspace(0, len(keep) - 1, limit)).astype(int))
+        ]
+    links = broken[keep[1:]] == broken[keep[:-1]]
+    return keep, links
+
+
+def test_keypoints_need_no_landmark_raster() -> None:
+    space = SplitSpace(sizes=((384, 256),), quality=())
+    full = Generator(
+        "keys", space=space, profile=Profile(targets=("distance", "landmark"))
+    )[0]
+    bare = Generator("keys", space=space, profile=Profile(targets=("distance",)))[0]
+    record = keypoint_record(bare.paths_for_targets, (384, 256))
+    expected = full.landmarks
+    assert expected is not None
+    np.testing.assert_array_equal(record.keypoints, [p.image for p in expected])
+    np.testing.assert_array_equal(record.visible, [p.visible for p in expected])
+    np.testing.assert_array_equal(
+        record.kind, [KEYPOINT_KINDS.index(p.kind) for p in expected]
+    )
+    np.testing.assert_array_equal(record.series, [p.instance - 1 for p in expected])
+    assert record.present.all()
+
+
+def test_keypoints_outside_the_canvas_are_not_visible() -> None:
+    sample = chart()
+    wide = keypoint_record(sample.paths_for_targets, (384, 256))
+    narrow = keypoint_record(sample.paths_for_targets, (100, 256))
+    outside = wide.keypoints[:, 0] >= 100
+    assert outside.any()
+    assert not narrow.visible[outside].any()
+    np.testing.assert_array_equal(narrow.visible[~outside], wide.visible[~outside])
+    assert (narrow.present == wide.present).all()
+
+
+def test_points_keep_exact_links_when_subsampled() -> None:
+    sample = chart("space.missing_rate=0.3")
+    record = point_record(sample.instances, sample.coordinates, 8)
+    assert record.points.shape == (len(sample.instances), 8, 2)
+    assert record.links.shape == (len(sample.instances), 7)
+    for slot, path in enumerate(sample.instances):
+        keep, links = _curve_points(path, 8)
+        assert record.valid[slot].sum() == len(keep)
+        assert record.links[slot, : len(links)].tolist() == links.tolist()
+        assert not record.links[slot, len(links) :].any()
+        np.testing.assert_allclose(
+            record.points[slot, : len(keep)],
+            sample.coordinates.to_image(path.observations_data[keep]),
+        )
+    assert any(not record.links[slot].all() for slot in range(len(sample.instances)))
+
+
+def test_points_pad_short_series_as_invalid() -> None:
+    sample = chart()
+    record = point_record(sample.instances, sample.coordinates, 4096)
+    counts = [int(path.observed.sum()) for path in sample.instances]
+    assert record.valid.sum(axis=1).tolist() == counts
+    assert not record.points[~record.valid].any()
+
+
+def test_points_outside_axes_keep_values() -> None:
+    sample = chart("space.clip_rate=1.0")
+    record = point_record(sample.instances, sample.coordinates, 128)
+    context = FrameContext(
+        place((384, 256), Size(384, 256), Loading.load().geometry),
+        sample.coordinates.plot_bounds,
+        sample.coordinates,
+    )
+    plot = encode_points(
+        record.points[record.valid],
+        CoordinateOptions("plot_area", "unit", "edges"),
+        context,
+    )
+    assert (plot < 0).any() or (plot > 1).any()
+
+
+def test_boxes_follow_class_order_and_slots() -> None:
+    sample = chart("space.drawing.legend_rate=1.0")
+    assert sample.anatomy is not None and sample.anatomy.legend is not None
+    record = box_record(
+        sample.anatomy, ("legend_entry", "axes"), (0, 0, 384, 256), clip=True
+    )
+    entries = record.labels == 0
+    assert (record.labels == 1).sum() == 1
+    assert sorted(record.series[entries]) == sorted(
+        e.instance - 1 for e in sample.anatomy.legend.entries
+    )
+    assert (record.series[~entries] == -1).all()
+
+
+def test_boxes_use_the_documented_order() -> None:
+    sample = chart("space.drawing.legend_rate=1.0")
+    anatomy = sample.anatomy
+    assert anatomy is not None and anatomy.legend is not None
+    record = box_record(anatomy, BOX_CLASSES, (0, 0, 384, 256), clip=False)
+    names = [BOX_CLASSES[label] for label in record.labels]
+    assert names == sorted(names, key=BOX_CLASSES.index)
+    assert names[0] == "axes"
+    assert names.count("x_tick_label") == len(anatomy.x_ticks)
+    assert names.count("legend") == 1
+    assert names.count("legend_entry") == len(anatomy.legend.entries)
+    assert record.boxes[0].tolist() == list(anatomy.axes)
+    assert record.present.all()
+    empty = box_record(None, BOX_CLASSES, (0, 0, 384, 256), clip=True)
+    assert empty.boxes.shape == (0, 4) and empty.labels.shape == (0,)
+
+
+def test_boxes_clip_and_mark_in_frame() -> None:
+    source = chart().anatomy
+    assert source is not None
+    anatomy = replace(source, axes=(150.0, 10.0, 200.0, 50.0))
+    record = box_record(anatomy, ("axes",), (0, 0, 100, 100), clip=True)
+    assert not record.in_frame[0] and record.present[0]
+    assert record.boxes[0, 2] - record.boxes[0, 0] == 0
+    kept = box_record(anatomy, ("axes",), (0, 0, 100, 100), clip=False)
+    assert kept.boxes[0].tolist() == [150, 10, 200, 50]
+    assert not kept.in_frame[0]
+    inside = box_record(
+        replace(anatomy, axes=(50.0, 10.0, 200.0, 50.0)),
+        ("axes",),
+        (0, 0, 100, 100),
+        clip=True,
+    )
+    assert inside.in_frame[0] and inside.boxes[0].tolist() == [50, 10, 100, 50]

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from msgspec import Meta
 
-from ..sample.types import Box
+from ..sample.types import Array, Box
 from ..utils.metadata import describe_field
 
 type FrameName = Literal[
@@ -191,4 +191,72 @@ type _FrameCoordinates[T] = Annotated[
 type _Canvas = Annotated[
     tuple[int, int] | None,
     describe_field("Padded batch width and height in pixels. None outside a batch."),
+]
+type _Keypoints = Annotated[
+    Array,
+    describe_field("Keypoints as x, y in output pixels, with shape (K, 2) in float64."),
+]
+type _KeypointPresent = Annotated[
+    Array, describe_field("Whether each keypoint exists, as a (K,) bool array.")
+]
+type _KeypointVisible = Annotated[
+    Array,
+    describe_field(
+        "Whether each keypoint is drawn and inside the canvas, as a (K,) bool array."
+    ),
+]
+type _KeypointSeries = Annotated[
+    Array,
+    describe_field("Series slot of each keypoint, as a (K,) int64 array."),
+]
+type _KeypointKind = Annotated[
+    Array,
+    describe_field(
+        "Index of each keypoint's kind in KEYPOINT_KINDS, as a (K,) int64 array."
+    ),
+]
+type _CurvePoints = Annotated[
+    Array,
+    describe_field(
+        "Observed curve points as x, y in output pixels, with shape (S, P, 2) in "
+        "float64. Padding is zero."
+    ),
+]
+type _CurveValid = Annotated[
+    Array,
+    describe_field("Whether each point slot holds a point, as an (S, P) bool array."),
+]
+type _CurveLinks = Annotated[
+    Array,
+    describe_field(
+        "Whether the line was drawn between a point and the next one, as an "
+        "(S, P - 1) bool array."
+    ),
+]
+type _Boxes = Annotated[
+    Array,
+    describe_field(
+        "Boxes as left, top, right, bottom in output pixels, with shape (B, 4) "
+        "in float64."
+    ),
+]
+type _BoxLabels = Annotated[
+    Array,
+    describe_field("Index of each box's class in the classes, as a (B,) int64 array."),
+]
+type _BoxPresent = Annotated[
+    Array, describe_field("Whether each box exists, as a (B,) bool array.")
+]
+type _BoxInFrame = Annotated[
+    Array,
+    describe_field(
+        "Whether each box has area inside the content after clipping, as a (B,) "
+        "bool array."
+    ),
+]
+type _BoxSeries = Annotated[
+    Array,
+    describe_field(
+        "Series slot of each legend entry, or -1 for other boxes, as a (B,) int64 array."
+    ),
 ]

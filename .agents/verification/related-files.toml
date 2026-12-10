@@ -120,6 +120,7 @@ files = [
     "src/synth_plot/loading/frames.py",
     "src/synth_plot/loading/geometry.py",
     "src/synth_plot/loading/maps.py",
+    "src/synth_plot/loading/records.py",
     "src/synth_plot/loading/types.py",
     "tests/loading_support.py",
     "tests/test_loading.py",
