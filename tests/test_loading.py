@@ -323,6 +323,47 @@ def test_detr_boxes_match_a_hand_conversion() -> None:
     )
 
 
+def test_frames_encode_hand_computed_values() -> None:
+    geometry = loading(geometry={"mode": "letterbox"}).geometry
+    transform = place((200, 100), Size(400, 400), geometry)
+    assert transform.content() == (0, 100, 400, 300)  # source = (output - (0, 100)) / 2
+    context = FrameContext(
+        transform, (100.0, 120.0, 300.0, 280.0), chart().coordinates, (500, 400)
+    )
+    point = np.array([[40.0, 150.0]])  # source pixel edges (20, 25)
+    cases = (
+        (CoordinateOptions("pixels", "unit", "edges"), (40.0, 150.0)),
+        (CoordinateOptions("pixels", "unit", "centers"), (39.5, 149.5)),
+        (CoordinateOptions("source_pixels", "unit", "edges"), (20.0, 25.0)),
+        (CoordinateOptions("source_pixels", "unit", "centers"), (19.5, 24.5)),
+        (CoordinateOptions("image", "unit", "edges"), (0.1, 0.25)),
+        (CoordinateOptions("image", "unit", "centers"), (19.5 / 199, 24.5 / 99)),
+        (CoordinateOptions("image", "signed", "edges"), (-0.8, -0.5)),
+        (
+            CoordinateOptions("image", "signed", "centers"),
+            (39 / 199 - 1, 49 / 99 - 1),
+        ),
+        (CoordinateOptions("canvas", "unit", "edges"), (0.08, 0.375)),
+        (CoordinateOptions("canvas", "unit", "centers"), (39.5 / 499, 149.5 / 399)),
+        (CoordinateOptions("plot_area", "unit", "edges"), (-0.3, 0.8125)),
+        (CoordinateOptions("plot_area", "signed", "edges"), (-1.6, 0.625)),
+        (CoordinateOptions("centered", "unit", "edges"), (-0.8, 0.3125)),
+        (CoordinateOptions("centered", "signed", "edges"), (-1.6, 0.625)),
+    )
+    for options, expected in cases:
+        np.testing.assert_allclose(
+            encode_points(point, options, context)[0],
+            expected,
+            atol=1e-12,
+            err_msg=str(options),
+        )
+    lower_left = np.array([[100.0, 200.0, 200.0, 280.0]])
+    plot = PlotBoxOptions("plot_area", "unit", "edges", "xyxy")
+    np.testing.assert_allclose(
+        encode_boxes(lower_left, plot, context)[0], (0.0, 0.0, 0.5, 0.5), atol=1e-12
+    )
+
+
 def test_frames_round_trip_for_every_option() -> None:
     context = frame_context((1437, 808), canvas=(512, 512))
     points = np.array([[-20.0, 3.5], [100.0, 200.0], [530.0, 600.0]])
@@ -996,8 +1037,21 @@ def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
     write_shards(source, tmp_path / "tar", 2)
     defn = loading(
         geometry={"mode": "letterbox"},
-        fields=["centerline", "amodal", "distance", "keypoints", "points", "boxes"],
-        options={"centerline": {"strides": [1, 8]}, "amodal": {"strides": [1, 8]}},
+        fields=[
+            *("centerline", "amodal", "soft", "visible_coverage", "distance"),
+            *("offset", "tangent", "affinity", "landmark_heatmap"),
+            *("keypoints", "points", "boxes"),
+        ],
+        options={
+            name: {"strides": strides}
+            for name, strides in (
+                ("centerline", [1, 8]),
+                ("amodal", [1, 8]),
+                ("soft", [1, 4]),
+                ("affinity", [1, 4]),
+                ("landmark_heatmap", [1, 4]),
+            )
+        },
     )
     for i in range(2):
         a = defn.prepare(source[i], split="train")
@@ -1051,6 +1105,7 @@ FIELDS = ["binary", "amodal", "centerline", "keypoints", "points", "boxes"]
 
 def test_zero_and_hidden_series_prepare() -> None:
     sample, defn = chart(), loading(fields=FIELDS)
+    letterbox = loading(fields=FIELDS, geometry={"mode": "letterbox"})
     item = defn.prepare(empty_chart(), split="train")
     assert item.series_present.shape == (0,)
     assert item.maps["amodal"][1].target.shape == (0, 256, 384)
@@ -1070,14 +1125,20 @@ def test_zero_and_hidden_series_prepare() -> None:
         target_paths=None,
         maps={**sample.maps, "visible_coverage": visible},
         instances=[
-            replace(paths[0], visible=np.zeros_like(paths[0].visible)),
+            replace(
+                paths[0],
+                visible=np.zeros_like(paths[0].visible),
+                visibility=np.zeros_like(paths[0].visibility),
+            ),
             *paths[1:],
         ],
     )
-    item = defn.prepare(hidden, split="train")
-    assert item.keypoints is not None
-    assert item.series_present[0] and item.maps["amodal"][1].target[0].any()
-    assert not item.keypoints.visible[item.keypoints.series == 0].any()
+    for definition in (defn, letterbox):
+        item = definition.prepare(hidden, split="train")
+        assert item.keypoints is not None
+        assert item.series_present[0] and item.maps["amodal"][1].target[0].any()
+        assert not item.keypoints.visible[item.keypoints.series == 0].any()
+    assert item.image.shape[:2] == (512, 512)
 
 
 def test_letterboxed_records_map_back_to_source() -> None:
@@ -1209,4 +1270,16 @@ def test_prepared_dataset_pickles_and_takes_a_size() -> None:
     item = prepared[(1, 1)]
     assert item.image.shape == (64, 96, 3) and item.source.index == 1
     assert_items_equal(item, defn.prepare(data[1], split="train", size=1, index=1))
-    assert_items_equal(prepared[2], defn.prepare(data[2], split="train", index=2))
+    geometry, chosen = defn.split_geometry("train"), data[2]
+    height, width = chosen.image.shape[:2]
+    drawn = size_for(
+        geometry,
+        source=(width, height),
+        sample_id=str(chosen.metadata["sample_id"]),
+        batch_key=None,
+    )
+    expected = geometry.size[drawn]
+    assert prepared[2].image.shape[:2] == (expected.height, expected.width)
+    assert_items_equal(
+        prepared[2], defn.prepare(chosen, split="train", size=drawn, index=2)
+    )
