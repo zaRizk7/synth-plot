@@ -1,5 +1,6 @@
 """Check the loader definition, placement, coordinate frames, and items."""
 
+import math
 import pickle
 from collections.abc import Sequence
 from itertools import product
@@ -55,6 +56,7 @@ from synth_plot.loading.maps import (
     ink_supervision,
     path_maps,
     path_supervision,
+    required_option,
     scale_instances,
 )
 from synth_plot.loading.records import (
@@ -1336,3 +1338,80 @@ def test_archive_dataset_reports_split_and_identity(tmp_path: Path) -> None:
 
 def test_root_exports_load_config_and_loading() -> None:
     from synth_plot import Loading, load_config  # noqa: F401
+
+
+def test_definition_rejects_unmatched_weights_and_non_tables() -> None:
+    geometry = loading().geometry
+    values = {name: getattr(geometry, name) for name in geometry.__struct_fields__}
+    with pytest.raises(ValueError, match="one weight per size"):
+        Geometry(**(values | {"weights": (0.5, 0.5)}))
+    with pytest.raises(ValueError, match="^options must be a table$"):
+        loading(options=3)
+    size = {"choices": [{"width": 8, "height": 8}] * 2, "weights": [math.inf, 1.0]}
+    with pytest.raises(ValueError, match=r"geometry\.size\.weights must be finite"):
+        loading(geometry={"size": size})
+
+
+def test_required_options_and_path_fields_name_the_problem() -> None:
+    with pytest.raises(ValueError, match=r"options\.binary\.threshold is not set"):
+        required_option(None, "binary", "threshold")
+    assert required_option(0.5, "binary", "threshold") == 0.5
+    valid, present = np.ones((4, 4), dtype=bool), np.ones(1, dtype=bool)
+    for name, array in (("amodal", np.zeros((1, 4, 4))), ("binary", np.zeros((4, 4)))):
+        with pytest.raises(ValueError, match=f"{name} is not a path field"):
+            path_supervision(
+                name,
+                array,
+                valid,
+                stride=1,
+                distance=None,
+                steps=(),
+                empty=None,
+                present=present,
+            )
+
+
+def test_paths_without_coverage_count_slots_by_series_id() -> None:
+    sample = chart()
+    maps = {
+        name: array
+        for name, array in sample.maps.items()
+        if name not in ("coverage", "visible_coverage")
+    }
+    later = replace(sample, maps=maps, instances=sample.instances[1:])
+    item = loading(fields=["distance"]).prepare(later, split="train")
+    assert item.series_present.tolist() == [False, True, True]
+
+
+def test_chart_without_plot_area_loads_path_fields() -> None:
+    sample = chart()
+    bare = replace(sample, coordinates=replace(sample.coordinates, plot_bounds=None))
+    item = loading(fields=["centerline"]).prepare(bare, split="train")
+    line = item.maps["centerline"][1]
+    assert item.plot_box is None and line.target.shape == (3, 256, 384)
+    assert all(line.target[slot].any() for slot in range(3))
+
+
+def test_encode_needs_an_item_prepared_with_fields() -> None:
+    defn = loading(fields=["boxes"])
+    item = defn.prepare(chart(), split="predict")
+    with pytest.raises(ValueError, match="boxes needs the chart geometry"):
+        defn.encode(item, split="train")
+
+
+def test_points_without_break_reasons_link_every_kept_point() -> None:
+    sample = chart()
+    first = sample.instances[0]
+    attributes = {k: v for k, v in first.attributes.items() if k != "break_reasons"}
+    unbroken = replace(first, attributes=attributes)
+    hidden = replace(first, observed=np.zeros_like(first.observed))
+    record = point_record([unbroken, hidden], sample.coordinates, 8)
+    assert record.valid[0].tolist() == [True] * 8
+    assert record.links[0].tolist() == [True] * 7
+    assert not record.valid[1].any() and not record.links[1].any()
+    assert not record.points[1].any()
+
+
+def test_dataset_rejects_a_negative_count() -> None:
+    with pytest.raises(ValueError, match="nonnegative integer"):
+        Dataset(Generator("count"), -1, lambda sample: sample)
