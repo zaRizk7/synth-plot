@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pickle
+import re
 import sys
 from typing import TYPE_CHECKING
 
@@ -11,6 +13,7 @@ from loading_support import chart, empty_chart, loading
 from msgspec.structs import replace
 
 import synth_plot
+from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 
 if TYPE_CHECKING:
     import torch
@@ -18,6 +21,7 @@ if TYPE_CHECKING:
     from synth_plot.torch import Batch
     from synth_plot.torch.collate import FieldTensor
 
+DENSE = frozenset((*INK_FIELDS, *PATH_FIELDS))
 FIELDS = [
     "binary",
     "instance",
@@ -141,7 +145,7 @@ def test_collate_pads_and_keeps_only_requested_fields() -> None:
         assert (batch.image[row, :, :, cols:] == 255).all()
 
 
-def test_canvas_rounds_to_pad_multiple_then_the_largest_stride() -> None:
+def test_canvas_rounds_to_pad_multiple_and_the_largest_stride() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import Collate
 
@@ -150,6 +154,7 @@ def test_canvas_rounds_to_pad_multiple_then_the_largest_stride() -> None:
         (1, [1, 8], (104, 160)),
         (32, [1], (128, 160)),
         (32, [1, 64], (128, 192)),
+        (32, [1, 24], (192, 192)),
     ):
         defn = loading(
             fields=["binary"],
@@ -267,6 +272,35 @@ def test_dense_fields_keep_their_layout_dtype_and_zeros() -> None:
     assert np.isinf(items[0].maps["distance"][1].target).any()
 
 
+def test_dense_supervision_stays_in_valid_blocks() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    dense = [name for name in FIELDS if name in DENSE]
+    defn = loading(
+        fields=dense,
+        geometry={"mode": "letterbox"},
+        options={name: {"strides": [4]} for name in dense},
+    )
+    batch = Collate(defn, "train")(
+        [
+            defn.prepare(chart(index=i, size=size), split="train")
+            for i, size in enumerate(SIZES[:2])
+        ]
+    )
+    pooled = torch.nn.functional.max_pool2d(batch.valid[:, None].float(), 4)
+    blocks = pooled[:, 0].bool()
+    assert not blocks.all()
+    for name in dense:
+        supervised = _dense(batch, name, 4).supervised
+        if name in SERIES_MAPS:
+            cells = supervised.flatten(1, -3).any(1)
+        else:
+            cells = supervised.any(-1) if supervised.ndim == 4 else supervised
+        assert cells.shape == blocks.shape, name
+        assert cells[blocks].any() and not cells[~blocks].any(), name
+
+
 def test_collate_copies_arrays_shared_with_the_chart() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import Collate
@@ -341,6 +375,86 @@ def test_canvas_frame_uses_the_padded_canvas() -> None:
         assert (keypoints.series[row, count:] == -1).all()
 
 
+def test_canvas_frame_scales_points_and_boxes() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import BoxBatch, PointBatch
+
+    canvas = {"frame": "canvas"}
+    defn = loading(
+        fields=["points", "boxes"], options={"points": canvas, "boxes": canvas}
+    )
+    items = [
+        defn.prepare(
+            chart("space.drawing.legend_rate=1.0", index=i, size=size), split="train"
+        )
+        for i, size in enumerate(SIZES)
+    ]
+    batch = Collate(defn, "train")(items)
+    scale = torch.tensor(
+        [batch.image.shape[3], batch.image.shape[2]], dtype=torch.float64
+    )
+    points = _record(batch, "points", PointBatch)
+    boxes = _record(batch, "boxes", BoxBatch)
+    for row, item in enumerate(items):
+        assert item.points is not None and item.boxes is not None
+        assert len(item.boxes.boxes) > 0
+        series, count = item.points.valid.shape
+        torch.testing.assert_close(
+            points.points[row, :series, :count] * scale,
+            torch.from_numpy(
+                np.where(item.points.valid[..., None], item.points.points, 0.0)
+            ),
+            rtol=0,
+            atol=1e-9,
+        )
+        torch.testing.assert_close(
+            boxes.boxes[row, : len(item.boxes.boxes)] * scale.repeat(2),
+            torch.from_numpy(item.boxes.boxes),
+            rtol=0,
+            atol=1e-9,
+        )
+
+
+def test_points_without_links_batch_an_empty_link_axis() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import PointBatch
+
+    defn = loading(fields=["points"], options={"points": {"links": False}})
+    items = [defn.prepare(chart(index=i), split="train") for i in range(2)]
+    points = _record(Collate(defn, "train")(items), "points", PointBatch)
+    assert points.links.shape == (2, points.points.shape[1], 0)
+
+
+def test_missing_field_names_the_split() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(fields=["binary"])
+    batch = Collate(defn, "train")([defn.prepare(chart(), split="train")])
+    message = re.escape(
+        "The train split does not load 'boxes'. Its batch holds binary, series_present"
+    )
+    for held in (batch, batch.to("cpu"), pickle.loads(pickle.dumps(batch))):
+        with pytest.raises(KeyError, match=message):
+            _ = held.fields["boxes"]
+    predict = Collate(defn, "predict")([defn.prepare(chart(), split="predict")])
+    with pytest.raises(KeyError, match="predict split does not load 'binary'"):
+        _ = predict.fields["binary"]
+
+
+def test_collate_names_a_chart_without_a_plot_area() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(fields=["plot_box"])
+    item = defn.prepare(chart(), split="train")
+    message = f"Cannot collate chart {item.source.sample_id!r}: plot_box needs"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        Collate(defn, "train")([item, replace(item, plot_box=None)])
+
+
 def test_batch_moves_and_pins(monkeypatch: pytest.MonkeyPatch) -> None:
     from collections.abc import Callable
 
@@ -412,6 +526,8 @@ def test_collate_runs_in_a_spawned_worker() -> None:
     assert spawned.source == local.source and spawned.transform == local.transform
     for left, right in zip(_tensors(spawned), _tensors(local), strict=True):
         assert torch.equal(left, right)
+    with pytest.raises(KeyError, match="train split does not load 'points'"):
+        _ = spawned.fields["points"]
 
 
 def test_epoch_sampler_partitions_training_and_freezes_evaluation() -> None:

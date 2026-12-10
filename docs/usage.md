@@ -224,13 +224,14 @@ line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
 boxes = batch.fields["boxes"]  # .boxes, .labels, .present
 ```
 
-The batch canvas is the largest chart, rounded up to `geometry.pad_multiple`,
-then to a multiple of the largest requested stride. Each chart sits at the
+The batch canvas is the largest chart, rounded up to a common multiple of
+`geometry.pad_multiple` and the largest requested stride. Each chart sits at the
 top left. Padding goes on the bottom and right, takes the `fill` colour, and
 is never supervised. `batch.valid` marks the pixels that show a chart.
 `batch.transform` holds each placement, and `batch.source` holds the split,
 index, and `sample_id` that reload a chart. `batch.fields` holds only the
-fields that the split loads, then `series_present`. A `predict` batch has no
+fields that the split loads, then `series_present`, and a missing field
+raises a `KeyError` that names the split. A `predict` batch has no
 fields. Use `batch.to(device)` to move every tensor, and `pin_memory=True`
 on the `DataLoader` to pin them.
 
@@ -259,7 +260,9 @@ in the batch, and the extra slots are unsupervised.
 
 Record coordinates are float64 in each field's frame and format. Cast them
 for the model. Padded records have `present` or `valid` set to false, zero
-coordinates, and -1 in `labels`, `series`, and `kind`. `links` is
+coordinates, and -1 in `labels`, `series`, and `kind`. Use `present` and
+`valid` to find padding: a real box outside any series also has series -1.
+`links` is
 `N × S × 0` when `options.points.links` is false. The `canvas` frame divides
 by the batch canvas, so it depends on the other charts in the batch.
 

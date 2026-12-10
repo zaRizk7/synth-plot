@@ -33,7 +33,8 @@ type _Fields[T] = Annotated[
     describe_field(
         "Fields that the split loads, in request order, then `series_present` "
         "as an (N, S) bool tensor. Dense fields are keyed by stride. Empty for "
-        "a split without fields."
+        "a split without fields. A missing field raises a KeyError that names "
+        "the split."
     ),
 ]
 type _FieldTarget = Annotated[

@@ -8,7 +8,7 @@ the bottom and right, and the loss never counts it.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 import numpy as np
@@ -85,6 +85,36 @@ type BatchField = (
 )
 
 
+class BatchFields(dict[str, BatchField]):
+    """Fields of a batch by name. A missing field names the split.
+
+    Attributes:
+        split: Split whose fields the batch holds.
+    """
+
+    def __init__(self, split: str, fields: Mapping[str, BatchField]) -> None:
+        """Hold the fields that a split loads.
+
+        Args:
+            split: Split whose fields the batch holds.
+            fields: Fields in request order, then `series_present`.
+        """
+        super().__init__(fields)
+        self.split = split
+
+    def __missing__(self, name: str) -> BatchField:
+        """Reject a field that the split does not load.
+
+        Raises:
+            KeyError: Always, naming the split, the field, and the fields that
+                the batch holds.
+        """
+        held = f"holds {', '.join(self)}" if self else "holds no fields"
+        raise KeyError(
+            f"The {self.split} split does not load {name!r}. Its batch {held}"
+        )
+
+
 class Batch(Struct):
     """Charts of one split on one padded canvas, with the fields that it loads.
 
@@ -140,7 +170,10 @@ class Batch(Struct):
             self,
             image=apply(self.image),
             valid=apply(self.valid),
-            fields={name: _mapped(value, apply) for name, value in self.fields.items()},
+            fields=BatchFields(
+                self.split,
+                {name: _mapped(value, apply) for name, value in self.fields.items()},
+            ),
         )
 
 
@@ -165,8 +198,8 @@ class Collate:
     def __call__(self, items: Sequence[Item]) -> Batch:
         """Pad charts to one canvas and stack the fields that the split loads.
 
-        The canvas is the largest chart, rounded up to the geometry's
-        `pad_multiple`, then to a multiple of the largest requested stride.
+        The canvas is the largest chart, rounded up to a common multiple of
+        the geometry's `pad_multiple` and the largest requested stride.
         Each dense field at stride `s` is padded to ceil(canvas / s), and its
         series axis to the most series slots in the batch. Its target is zero
         wherever it is not supervised. Records come from `Loading.encode` with
@@ -181,8 +214,9 @@ class Collate:
 
         Raises:
             ValueError: The batch is empty, a chart was prepared for another
-                split, or a per-series field and `series_present` disagree on
-                the number of series slots of a chart.
+                split, a chart lacks a record that the split loads, or a
+                per-series field and `series_present` disagree on the number
+                of series slots of a chart.
         """
         if not items:
             raise ValueError("Cannot collate an empty batch")
@@ -202,7 +236,9 @@ class Collate:
             _padded([item.valid for item in items], (height, width), np.bool_),
             [item.transform for item in items],
             [item.source for item in items],
-            self._fields(items, names, canvas) if names else {},
+            BatchFields(
+                self.split, self._fields(items, names, canvas) if names else {}
+            ),
         )
 
     def _largest_stride(self, names: Sequence[str]) -> int:
@@ -221,6 +257,22 @@ class Collate:
             default=1,
         )
 
+    def _encoded(self, item: Item, canvas: tuple[int, int]) -> dict[str, object]:
+        """Encode one chart's records for the batch canvas.
+
+        Returns:
+            The record fields that the split loads.
+
+        Raises:
+            ValueError: The chart lacks a record or geometry that the split
+                loads. The message names the chart.
+        """
+        try:
+            return self.loading.encode(item, split=self.split, canvas=canvas)
+        except ValueError as error:
+            name = item.source.sample_id
+            raise ValueError(f"Cannot collate chart {name!r}: {error}") from error
+
     def _fields(
         self, items: Sequence[Item], names: Sequence[str], canvas: tuple[int, int]
     ) -> dict[str, BatchField]:
@@ -231,9 +283,7 @@ class Collate:
         """
         width, height = canvas
         present = [item.series_present for item in items]
-        encoded = [
-            self.loading.encode(item, split=self.split, canvas=canvas) for item in items
-        ]
+        encoded = [self._encoded(item, canvas) for item in items]
         fields: dict[str, BatchField] = {}
         for name in names:
             if name in _DENSE_FIELDS:
@@ -256,15 +306,13 @@ def _canvas(items: Sequence[Item], multiple: int, stride: int) -> tuple[int, int
     """Return the batch canvas for charts placed at its top left.
 
     Returns:
-        The largest chart's width and height, each rounded up to `multiple`,
-        then to `stride`.
+        The largest chart's width and height, each rounded up to the least
+        common multiple of `multiple` and `stride`.
     """
+    step = math.lcm(multiple, stride)
     height = max(item.valid.shape[0] for item in items)
     width = max(item.valid.shape[1] for item in items)
-    return (
-        _round_up(_round_up(width, multiple), stride),
-        _round_up(_round_up(height, multiple), stride),
-    )
+    return _round_up(width, step), _round_up(height, step)
 
 
 def _round_up(value: int, step: int) -> int:
