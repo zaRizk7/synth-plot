@@ -244,6 +244,79 @@ def test_layering_keeps_type_aliases_in_types_modules(tmp_path: Path) -> None:
         layering(tmp_path)
 
 
+def _spelling(root: Path) -> None:
+    """Run the gate's spelling check on a tree."""
+    from runpy import run_path
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "verify.py"
+    run_path(str(tool))["spelling"](root)
+
+
+# Build the rejected words from parts, so that this file passes its own check.
+_CENTRE = "cent" + "re"
+_COLOUR = "colo" + "ur"
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "word"),
+    [
+        pytest.param(
+            "src/module.py",
+            f'"""Find the {_CENTRE} of the box."""\n',
+            _CENTRE,
+            id="docstring",
+        ),
+        pytest.param(
+            "tests/test_module.py",
+            f"value = 1  # The {_COLOUR} of the line.\n",
+            _COLOUR,
+            id="comment",
+        ),
+        pytest.param(
+            "tools/check.py", f'MESSAGE = "Use the {_CENTRE}."\n', _CENTRE, id="string"
+        ),
+        pytest.param("docs/guide.md", f"Mark the {_CENTRE}.\n", _CENTRE, id="markdown"),
+        pytest.param(
+            "configs/default/loading.toml",
+            f"fill = 1  # RGB {_COLOUR}.\n",
+            _COLOUR,
+            id="toml-comment",
+        ),
+    ],
+)
+def test_spelling_rejects_british_prose(
+    tmp_path: Path, name: str, text: str, word: str
+) -> None:
+    path = tmp_path / name
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=rf"{name}:1: {word}"):
+        _spelling(tmp_path)
+
+
+def test_spelling_rejects_british_notebook_cells(tmp_path: Path) -> None:
+    import json
+
+    notebooks = tmp_path / "notebooks"
+    notebooks.mkdir()
+    cell = {"cell_type": "markdown", "source": ["Intro\n", f"The {_CENTRE}."]}
+    (notebooks / "lesson.ipynb").write_text(
+        json.dumps({"cells": [cell]}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=rf"lesson.ipynb:2: {_CENTRE}"):
+        _spelling(tmp_path)
+
+
+def test_spelling_leaves_identifiers_and_american_words(tmp_path: Path) -> None:
+    source = tmp_path / "src" / "module.py"
+    source.parent.mkdir()
+    source.write_text(
+        f'"""Find the center, analyses, and a realistic exercise."""\n{_CENTRE} = 1\n',
+        encoding="utf-8",
+    )
+    _spelling(tmp_path)
+
+
 @pytest.mark.parametrize(
     "previous,current_version", [(4, "0.1"), ("0.1", "0.2"), ("0.9", "0.10")]
 )

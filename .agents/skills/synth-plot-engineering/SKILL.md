@@ -79,6 +79,10 @@ counts everything.
   The gate's `layering` check rejects a `type` statement in any other
   module. A union alias that names a record whose module imports that
   `types.py` imports the record under `TYPE_CHECKING`.
+- Write prose in American English: color, center, behavior, neighbor. The
+  gate's `spelling` check rejects the British forms of its word list in
+  docstrings, comments, strings, guides, and notebook cells. Identifiers are
+  not prose, so the check leaves them alone.
 - Extract a helper when it removes duplication or makes a distinct operation
   easier to call, understand, or test. Keep short, single-use steps inline
   when extraction would make the workflow harder to follow. Verify the

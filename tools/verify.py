@@ -7,11 +7,15 @@ verification environment.
 from __future__ import annotations
 
 import ast
+import io
+import json
 import os
 import re
 import subprocess
 import sys
+import tokenize
 import tomllib
+from collections.abc import Iterator
 from importlib import import_module
 from importlib.metadata import packages_distributions
 from importlib.util import find_spec
@@ -30,6 +34,29 @@ STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
 # The core gate cannot import the torch layer; the full gate measures it.
 CORE_OMIT = ("synth_plot/torch",)
 _EXTRA_IMPORTS = {"metrics": ("scipy", "skimage"), "torch": ("torch",)}
+# British spellings that prose writes the American way. Each stem takes only the
+# endings listed, so "realistic", "analyses", and "exercise" stay clean.
+_BRITISH = re.compile(
+    r"\b(?:centre[sd]?|centring|colour(?:s|ed|ing|ful)?|behaviour(?:s|al)?"
+    r"|neighbour(?:s|ing|hoods?)?|labell(?:ed|ing|er)|modell(?:ed|ing|er)"
+    r"|analysed|analysing|analyse|licence[sd]?|defence|programmes?|artefacts?"
+    r"|whilst|amongst"
+    r"|(?:initial|normal|serial|optim|recogn|organ|summar|minim|maxim|visual"
+    r"|custom|real|standard|categor|util|character|priorit|final|random|vector"
+    r"|parameter|raster|quant|discret|regular|local|special|general|synchron"
+    r"|author|penal|digit)is(?:e|ed|es|ing|ation|ations))\b",
+    re.IGNORECASE,
+)
+_PROSE_FILES = (
+    "README.md",
+    "CONTRIBUTING.md",
+    "docs/**/*.md",
+    "schemas/*.md",
+    ".agents/**/*.md",
+    "notebooks/*.md",
+    "configs/**/*.toml",
+)
+_PYTHON_ROOTS = ("src", "tests", "tools")
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
@@ -85,6 +112,77 @@ def layering(root: Path) -> set[str]:
                         f"Layer boundary for {name} in {path}:{node.lineno}"
                     )
     return imports
+
+
+def _python_prose(path: Path) -> Iterator[tuple[int, str]]:
+    """Read the string constants and comments of a Python file as prose lines.
+
+    Args:
+        path: Python source file.
+
+    Yields:
+        The line number and text of each line of prose.
+    """
+    source = path.read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            for number, text in enumerate(node.value.splitlines()):
+                yield node.lineno + number, text
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            yield token.start[0], token.string
+
+
+def _prose(root: Path) -> Iterator[tuple[Path, int, str]]:
+    """Read the prose of the repository: Python text, guides, and notebooks.
+
+    Identifiers are not prose, so a variable name is left alone. This file
+    spells the words it rejects, so it is not read.
+
+    Args:
+        root: Repository root.
+
+    Yields:
+        The file, line number, and text of each line of prose.
+    """
+    this = Path(__file__).resolve()
+    for folder in _PYTHON_ROOTS:
+        for path in sorted((root / folder).rglob("*.py")):
+            if path != this:
+                yield from (
+                    (path, number, text) for number, text in _python_prose(path)
+                )
+    for pattern in _PROSE_FILES:
+        for path in sorted(root.glob(pattern)):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            yield from ((path, number, text) for number, text in enumerate(lines, 1))
+    for path in sorted((root / "notebooks").glob("*.ipynb")):
+        for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:
+            lines = "".join(cell["source"]).splitlines()
+            yield from ((path, number, text) for number, text in enumerate(lines, 1))
+
+
+def spelling(root: Path) -> None:
+    """Reject British spellings in prose.
+
+    It reads the docstrings, string constants, and comments of the Python files
+    under `src`, `tests`, and `tools`, the Markdown and TOML guides, and the
+    notebook cells.
+
+    Args:
+        root: Repository root.
+
+    Raises:
+        ValueError: A prose line holds a British spelling. The message lists
+            each file, line, and word.
+    """
+    found = [
+        f"{path.relative_to(root).as_posix()}:{number}: {word[0]}"
+        for path, number, text in _prose(root)
+        for word in _BRITISH.finditer(text)
+    ]
+    if found:
+        raise ValueError("Write American English. " + ", ".join(found))
 
 
 def check_project_references(imports: set[str]) -> None:
@@ -257,6 +355,7 @@ def verify(mode: str) -> None:
             command(sys.executable, "-m", "ruff", "format", "--check", ".")
             command(sys.executable, "-m", "ruff", "check", ".")
             imports = layering(ROOT / "src/synth_plot")
+            spelling(ROOT)
             check_project_references(imports)
             command(sys.executable, "-m", "bandit", "-q", "-r", "src")
         if mode == "all":
