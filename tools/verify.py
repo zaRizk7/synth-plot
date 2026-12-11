@@ -152,6 +152,9 @@ def coverage_report(path: Path) -> None:
 def audit(mode: str, temporary: Path) -> None:
     """Check locked dependencies for vulnerabilities in the selected environment.
 
+    The audit skips only the advisories in `ignored_advisories` of the gate
+    settings and fails for every other advisory.
+
     Args:
         mode: Dependency environment to verify.
         temporary: Temporary directory available for the check's intermediate
@@ -184,6 +187,7 @@ def audit(mode: str, temporary: Path) -> None:
             encoding="utf-8",
         )
     audit_mode = "--no-deps" if use_upstream_names else "--require-hashes"
+    ignored = BENCHMARKS["gate"]["ignored_advisories"]
     command(
         sys.executable,
         "-m",
@@ -191,6 +195,7 @@ def audit(mode: str, temporary: Path) -> None:
         "--strict",
         audit_mode,
         "--disable-pip",
+        *(arg for advisory in ignored for arg in ("--ignore-vuln", advisory)),
         "-r",
         str(exported),
     )

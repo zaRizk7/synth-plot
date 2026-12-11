@@ -2,6 +2,9 @@
 statement_coverage_percent = 88
 median_seconds = 0.5
 traced_bytes = 67108864
+# CVE-2026-137940 is in Pillow's ImageMath, which this project does not use.
+# Remove this entry when a Pillow release has the fix.
+ignored_advisories = ["CVE-2026-137940"]
 
 [fixed_workload]
 seed = "acceptance"
