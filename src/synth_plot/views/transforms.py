@@ -317,15 +317,15 @@ def _resample_spatial(
 
 
 def _centres(warp: Warp, source: tuple[int, int]) -> tuple[Array, Array, Array]:
-    """Map output pixel centres to source pixels.
+    """Map output pixel centers to source pixels.
 
     Args:
         warp: Affine source-to-output mapping and output dimensions.
         source: Source width and height.
 
     Returns:
-        Unclipped source columns and rows of the output centres, and the mask
-        of output pixels whose centre falls inside the source canvas.
+        Unclipped source columns and rows of the output centers, and the mask
+        of output pixels whose center falls inside the source canvas.
     """
     width, height = warp.size
     old_width, old_height = source
@@ -407,8 +407,16 @@ def _nearest_resampler(
 ) -> Callable[[Array], Array]:
     """Build a nearest-pixel resampler from source columns and rows.
 
+    Args:
+        x: Source column of each output column. It may lie outside the source.
+        y: Source row of each output row. It may lie outside the source.
+        valid: `(height, width)` mask of the output pixels whose source pixel
+            exists. Every other output pixel is zero.
+        source: Source width and height, which clip the indices.
+
     Returns:
-        A function from a source array to the output grid.
+        A function from a source array, with rows and columns on its last two
+        axes, to the output grid.
     """
     rows = np.clip(y, 0, source[1] - 1)
     cols = np.clip(x, 0, source[0] - 1)
@@ -440,6 +448,7 @@ def _resampler(
     nearest = _nearest_resampler(x, y, valid, source)
 
     def resample(values: Array) -> Array:
+        """Average a floating map over the content rectangle, or take the nearest."""
         if not np.issubdtype(values.dtype, np.floating):
             return nearest(values)
         planes = values.reshape(-1, *values.shape[-2:]).astype(np.float32)
@@ -460,7 +469,7 @@ def _bilinear(
     """Resample an image with the affine bilinear transform of a warp.
 
     This is the one place that samples a source canvas without an area filter.
-    Pixels whose centre maps outside the canvas take the fill color.
+    Pixels whose center maps outside the canvas take the fill color.
 
     Args:
         image: An RGB image, or a float plane when the fill is a number.
@@ -503,7 +512,7 @@ def _sampled(
         image: An RGB image, or a float plane when the fill is a number.
         warp: Affine source-to-output mapping and output dimensions.
         antialias: Resize into the content rectangle with the bilinear filter
-            instead of sampling the affine at the output pixel centres.
+            instead of sampling the affine at the output pixel centers.
         fill: Value of the pixels that the chart does not reach.
 
     Returns:
@@ -596,6 +605,9 @@ def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordina
 def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:
     """Read the warp that produced a sample, if it names its source.
 
+    Args:
+        sample: A chart, with or without a recorded warp.
+
     Returns:
         The recorded warp document, or None.
     """
@@ -607,6 +619,9 @@ def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:
 
 def _recorded_steps(recorded: dict[str, JSON]) -> list[tuple[Warp, bool]]:
     """Read the steps of a recorded warp chain.
+
+    Args:
+        recorded: The `metadata["warp"]` document of a chart, with a source.
 
     Returns:
         Each step's warp and whether the image was resized with an antialiased
@@ -639,6 +654,11 @@ def _composed(steps: list[Warp]) -> Warp:
 
 def _step_document(warp: Warp, antialias: bool) -> dict[str, JSON]:
     """Record one step of a warp chain.
+
+    Args:
+        warp: Affine source-to-output mapping and output dimensions.
+        antialias: Whether the step resized the image with an antialiased
+            filter.
 
     Returns:
         The affine and output size, and `"antialias": true` for a step that
@@ -692,6 +712,15 @@ def _warp_metadata(
     sample: Sample, warp: Warp, frame: Coordinates, warped: Array, *, antialias: bool
 ) -> dict[str, JSON]:
     """Transform annotation geometry and record the source-to-output mapping.
+
+    Args:
+        sample: The chart being warped.
+        warp: Affine source-to-output mapping and output dimensions.
+        frame: Coordinate mapping of the warped chart.
+        warped: Warped RGB pixels, which set the image digest when the chart
+            stores one.
+        antialias: Whether the image was resized with an antialiased filter.
+            It enters the new `sample_id`.
 
     Returns:
         New metadata for the transformed frame.
