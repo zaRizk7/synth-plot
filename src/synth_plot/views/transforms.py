@@ -21,7 +21,7 @@ from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Box, Points
 from ..utils.digest import byte_sha256
 from ..utils.serialization import deterministic_msgpack
-from .types import _Antialias, _Offset, _Scale, _Size
+from .types import _Offset, _Scale, _Size, _StepFlag
 
 # Chart weight at which a pixel counts as showing the chart. It is a float64 so
 # that comparing it with the float32 weight plane does not round it to float32.
@@ -124,15 +124,6 @@ class Warp(Struct, frozen=True):
         sx, sy = self.scale
         dx, dy = self.offset
         return Warp((1 / sx, 1 / sy), (-dx / sx, -dy / sy), size)
-
-
-class _Step(Struct, frozen=True):
-    """One recorded step of a warp chain: an affine and the sampler it used."""
-
-    scale: _Scale
-    offset: _Offset
-    size: _Size
-    antialias: _Antialias = False
 
 
 def _box_json(value: Any, warp: Warp) -> list[JSON]:
@@ -635,15 +626,15 @@ def _recorded_steps(recorded: dict[str, JSON]) -> list[tuple[Warp, bool]]:
         record without steps is one bilinear step.
 
     Raises:
-        ValidationError: The steps are not an array of warp records.
+        ValidationError: The steps are not an array of warp records, a step
+            holds an invalid affine, or a flag is not a bool.
     """
     steps = recorded.get("steps")
     if steps is None:
         return [(convert(recorded, Warp), False)]
-    return [
-        (Warp(step.scale, step.offset, step.size), step.antialias)
-        for step in convert(steps, list[_Step])
-    ]
+    warps = convert(steps, list[Warp])
+    flags = convert(steps, list[_StepFlag])
+    return [(warp, flag.antialias) for warp, flag in zip(warps, flags, strict=True)]
 
 
 def _composed(steps: list[Warp]) -> Warp:

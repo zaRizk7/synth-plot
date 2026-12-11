@@ -253,11 +253,12 @@ so start the loop under `if __name__ == "__main__":`.
 - `pin_memory` defaults to `torch.cuda.is_available()`.
 - `drop_last=True` drops, in training, the charts that do not divide across
   the replicas and the batches with fewer than `batch_size` charts. With
-  `choose = "aspect"`, charts form batches by aspect group first. Then it
-  drops each group's partial batch and the batches that do not divide across
-  the replicas. Without it, the partial batches stay, and training repeats the
-  first batches so that every replica gets the same count. An evaluation split
-  raises `ValueError`, because it loads each chart once.
+  `choose = "aspect"` and several geometry sizes, charts form batches by
+  aspect group first. Then it drops each group's partial batch and the
+  batches that do not divide across the replicas. With one size, the ordinary
+  replica order applies. Without it, the partial batches stay, and training
+  repeats the first batches so that every replica gets the same count. An
+  evaluation split raises `ValueError`, because it loads each chart once.
 - `loader.describe()` returns the run identity to log: `loading`, the
   definition's fingerprint; `dataset`, the dataset's identity; `split`;
   `count`, the number of charts; and `synth_plot`, the package version.

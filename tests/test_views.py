@@ -1014,6 +1014,32 @@ def test_a_malformed_recorded_chain_raises_a_validation_error(steps: JSON) -> No
         warp_sample(broken, Warp((1, 1), (1, 0), (128, 96)))
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        pytest.param("scale", [0, 1], id="zero-scale"),
+        pytest.param("size", [0, 96], id="zero-size"),
+    ),
+)
+def test_a_recorded_step_with_an_invalid_affine_names_its_path(
+    field: str, value: JSON
+) -> None:
+    """Raise the validation error that names the step, not a bare ValueError."""
+    from msgspec import ValidationError
+
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (4, 0), (128, 96)))
+    good = _warp_steps(shifted)[0]
+    steps: list[JSON] = [good, {**good, field: value}]
+    broken = _with_warp(shifted, {**_warp_document(shifted), "steps": steps})
+    match = r"positive dimensions - at `\$\[1\]`"
+    with pytest.raises(ValidationError, match=match):
+        valid_region(broken)
+    with pytest.raises(ValidationError, match=match):
+        warp_sample(broken, Warp((1, 1), (1, 0), (128, 96)))
+
+
 def test_a_record_without_steps_replays_as_one_bilinear_step() -> None:
     """Read an earlier record, which holds one affine and no steps."""
     from synth_plot.views import Warp, valid_region, warp_sample
