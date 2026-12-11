@@ -1,10 +1,10 @@
 """Field types for padded PyTorch batches, box codings, batch keys, and loader options."""
 
-from typing import TYPE_CHECKING, Annotated, Required, TypedDict
+from typing import TYPE_CHECKING, Annotated, Literal, Required, TypedDict
 
 import torch
 
-from ..loading.types import ChartKey
+from ..loading.types import BoxFormat, ChartKey
 from ..sample.coordinates import Coordinates
 from ..utils.metadata import describe_field
 
@@ -30,6 +30,7 @@ type ChartField = (
     | Coordinates
 )
 type SeriesField = FieldTensor | dict[int, FieldTensor] | PointBatch
+type BoxCoding = BoxFormat | Literal["dxdydwdh"]
 type BatchKeys = list[ChartKey]
 
 

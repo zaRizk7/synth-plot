@@ -2,29 +2,32 @@
 
 from __future__ import annotations
 
+import math
 import pickle
 import re
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pytest
 from loading_support import chart, empty_chart, loading
+from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
 import synth_plot
 from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     import torch
 
     from synth_plot.loading import Loading
+    from synth_plot.loading.frames import FrameContext
     from synth_plot.loading.records import FieldMap, Item
     from synth_plot.sample.records import Sample
-    from synth_plot.torch import Batch
+    from synth_plot.torch import Batch, BoxCoding
     from synth_plot.torch.batch import Chart, FieldTensor
     from synth_plot.torch.loader import Loader
     from synth_plot.torch.types import BatchKeys
@@ -1252,6 +1255,194 @@ def test_describe_reports_fingerprints() -> None:
         "count": 3,
         "synth_plot": synth_plot.__version__,
     }
+
+
+def test_box_deltas_match_the_reference_parameterization() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    g = torch.tensor([[110.0, 60.0, 40.0, 20.0]])
+    p = torch.tensor([[100.0, 50.0, 20.0, 10.0]])
+    d = convert_boxes(g, "cxcywh", "dxdydwdh", reference=p)
+    torch.testing.assert_close(d, torch.tensor([[0.5, 1.0, math.log(2), math.log(2)]]))
+    torch.testing.assert_close(convert_boxes(d, "dxdydwdh", "cxcywh", reference=p), g)
+    xyxy = convert_boxes(g, "cxcywh", "xyxy")
+    torch.testing.assert_close(xyxy, torch.tensor([[90.0, 50.0, 130.0, 70.0]]))
+    reference = convert_boxes(p, "cxcywh", "xyxy")  # (90, 45, 110, 55)
+    torch.testing.assert_close(
+        convert_boxes(xyxy, "xyxy", "dxdydwdh", reference=reference), d
+    )
+    torch.testing.assert_close(
+        convert_boxes(d, "dxdydwdh", "xyxy", reference=reference), xyxy
+    )
+
+
+_BOX_LAYOUTS: tuple[BoxCoding, ...] = ("xyxy", "xywh", "cxcywh")
+
+
+def _random_boxes() -> torch.Tensor:
+    """Draw a `(2, 3, 4)` float64 batch of corner boxes with a positive size.
+
+    Returns:
+        The boxes as left, top, right, bottom.
+    """
+    import torch
+
+    generator = torch.Generator().manual_seed(0)
+    low = torch.rand(2, 3, 2, generator=generator, dtype=torch.float64) * 100
+    return torch.cat((low, low + 1 + torch.rand(2, 3, 2, generator=generator)), -1)
+
+
+@pytest.mark.parametrize("target", _BOX_LAYOUTS)
+@pytest.mark.parametrize("source", _BOX_LAYOUTS)
+def test_box_formats_round_trip(source: BoxCoding, target: BoxCoding) -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = _random_boxes()
+    encoded = convert_boxes(boxes, "xyxy", source)
+    converted = convert_boxes(encoded, source, target)
+    assert converted.shape == (2, 3, 4)
+    assert converted.dtype == torch.float64
+    torch.testing.assert_close(convert_boxes(converted, target, "xyxy"), boxes)
+
+
+@pytest.fixture(scope="module")
+def loader_frames() -> Iterator[FrameContext]:
+    """Render the chart's frames once for the module's loader encoding cases.
+
+    The context holds frozen records and tuples, so a case cannot write to it.
+    The fixture still checks that its encoding is unchanged when the module ends.
+
+    Yields:
+        The letterboxed chart's frames, outside a batch.
+    """
+    pytest.importorskip("torch")
+    from loading_support import frame_context
+
+    context = frame_context()
+    before = encode_msgpack(context)
+    yield context
+    assert encode_msgpack(context) == before, "a case changed the shared frames"
+
+
+@pytest.mark.parametrize("kind", _BOX_LAYOUTS)
+def test_box_formats_match_the_loader_encoding(
+    kind: BoxCoding, loader_frames: FrameContext
+) -> None:
+    pytest.importorskip("torch")
+    from synth_plot.loading.definition import BoxOptions, option_of
+    from synth_plot.loading.frames import encode_boxes
+    from synth_plot.torch import convert_boxes
+
+    boxes = _random_boxes()
+    options = option_of(
+        loading(options={"boxes": {"format": kind, "frame": "pixels"}}).options,
+        "boxes",
+        BoxOptions,
+    )
+    expected = encode_boxes(boxes.reshape(-1, 4).numpy(), options, loader_frames)
+    got = convert_boxes(boxes, "xyxy", kind).reshape(-1, 4).numpy()
+    np.testing.assert_allclose(got, expected, atol=1e-9)
+
+
+def test_box_conversion_keeps_gradients_and_dtype() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = _random_boxes()
+    grad = boxes.clone().requires_grad_()
+    (gradient,) = torch.autograd.grad(convert_boxes(grad, "xyxy", "cxcywh").sum(), grad)
+    assert gradient.shape == grad.shape
+    assert convert_boxes(boxes.float(), "xywh", "xyxy").dtype == torch.float32
+
+
+def test_box_deltas_need_one_valid_reference() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    ref = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    with pytest.raises(ValueError, match="needs a reference"):
+        convert_boxes(boxes, "cxcywh", "dxdydwdh")
+    with pytest.raises(ValueError, match="needs a reference"):
+        convert_boxes(boxes, "dxdydwdh", "xyxy")
+    with pytest.raises(ValueError, match="Only dxdydwdh takes"):
+        convert_boxes(boxes, "xyxy", "cxcywh", reference=ref)
+    with pytest.raises(ValueError, match="both sides"):
+        convert_boxes(boxes, "dxdydwdh", "dxdydwdh", reference=ref)
+
+
+@pytest.mark.parametrize(
+    ("kind", "bad"),
+    [
+        pytest.param("cxcywh", [[1.0, 2.0, 0.0, 4.0]], id="zero-width"),
+        pytest.param("cxcywh", [[1.0, 2.0, 3.0, -1.0]], id="negative-height"),
+        pytest.param("xyxy", [[1.0, 2.0, 1.0, 4.0]], id="corners-without-width"),
+    ],
+)
+def test_box_deltas_need_a_reference_with_positive_size(
+    kind: BoxCoding, bad: list[list[float]]
+) -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    with pytest.raises(ValueError, match="positive width"):
+        convert_boxes(boxes, kind, "dxdydwdh", reference=torch.tensor(bad))
+
+
+@pytest.mark.parametrize(
+    ("side", "argument"),
+    [pytest.param(0, "source", id="source"), pytest.param(1, "target", id="target")],
+)
+def test_unknown_box_formats_name_the_argument(side: int, argument: str) -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    unknown = cast("BoxCoding", "cxcy")
+    pair: list[BoxCoding] = ["xyxy", "xyxy"]
+    pair[side] = unknown
+    message = f"Unknown box format 'cxcy' for {argument}. Use one of xyxy, xywh"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        convert_boxes(boxes, pair[0], pair[1])
+
+
+def test_box_deltas_broadcast_and_carry_gradients() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[[110.0, 60.0, 40.0, 20.0]] * 3] * 2, requires_grad=True)
+    reference = torch.tensor([[100.0, 50.0, 20.0, 10.0]] * 3, requires_grad=True)
+    deltas = convert_boxes(boxes, "cxcywh", "dxdydwdh", reference=reference)
+    assert deltas.shape == (2, 3, 4)
+    expected = torch.tensor([0.5, 1.0, math.log(2), math.log(2)])
+    torch.testing.assert_close(deltas, expected.expand(2, 3, 4))
+    box_grad, reference_grad = torch.autograd.grad(deltas.sum(), (boxes, reference))
+    # d/dg of (dx + dy + dw + dh) is (1/pw, 1/ph, 1/gw, 1/gh)
+    torch.testing.assert_close(
+        box_grad, torch.tensor([0.05, 0.1, 0.025, 0.05]).expand(2, 3, 4)
+    )
+    assert torch.isfinite(reference_grad).all()
+
+
+def test_half_precision_boxes_keep_their_width_and_height() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    box = torch.tensor([2048.0, 2048.0, 1.0, 1.0], dtype=torch.float16)
+    same = convert_boxes(box, "cxcywh", "cxcywh")
+    assert same is box
+    # The corner round trip gives 2047.5 and 2048.5, which round to 2048.
+    xywh = convert_boxes(box, "cxcywh", "xywh")
+    assert xywh.dtype == torch.float16 and xywh[2:].tolist() == [1.0, 1.0]
+    back = convert_boxes(xywh, "xywh", "cxcywh")
+    assert back[2:].tolist() == [1.0, 1.0]
+    deltas = convert_boxes(box, "cxcywh", "dxdydwdh", reference=box)
+    assert deltas.tolist() == [0.0, 0.0, 0.0, 0.0]
+    decoded = convert_boxes(deltas, "dxdydwdh", "cxcywh", reference=box)
+    assert decoded.tolist() == box.tolist()
 
 
 def test_sparse_series_ids_collate_in_their_slots() -> None:

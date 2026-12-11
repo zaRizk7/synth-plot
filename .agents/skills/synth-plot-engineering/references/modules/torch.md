@@ -38,10 +38,18 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 - `batch[i]` is a `Chart` and `batch[a:b]` a `Batch`, both views of the batch tensors with no copy, and `chart.fields` is a `BatchFields` of the same split, so it raises the same error. A chart keeps the padded canvas until `unpadded()` crops the images and each dense level to `ceil(h / s) × ceil(w / s)` of `transform.warp.size`. Records and `series_present` are not cropped, so records in the `canvas` frame stay relative to the batch canvas.
 - `chart.series` yields a `SeriesView` for each present slot in order, with the `[slot]` slice of every loaded per-series map, the slot's `points` row, and the present keypoints of that slot, or `None` when the split loads no keypoints. A chart without present series gives `()`. In `instance`, slot `s` has value `s + 1`.
 
+## Boxes
+
+`convert_boxes(boxes, source, target, *, reference=None)` in `boxes.py` converts on the last axis, keeps dtype and device, and stays differentiable.
+
+- Equal formats return the input, and `xywh`, `cxcywh`, and both sides of a delta keep a stored width and height without a corner round trip, so a narrow box survives float16. An unknown format names `source` or `target` and lists the accepted layouts.
+- `dxdydwdh` takes a reference in the other side's format, converted to center and size. It rejects a missing or needless reference, deltas on both sides, and a reference width or height of 0 or less.
+
 | Module | Responsibility |
 | --- | --- |
-| [`torch/__init__.py`](../../../../../src/synth_plot/torch/__init__.py) | Optional PyTorch adapter. Import this module after installing the torch extra. |
+| [`torch/__init__.py`](../../../../../src/synth_plot/torch/__init__.py) | Optional PyTorch adapter with `Loader`, `build_loader`, `Collate`, `Batch`, `Chart`, `SeriesView`, `EpochSampler`, `SizedBatchSampler`, and `convert_boxes`. Import this module after installing the torch extra. |
 | [`torch/batch.py`](../../../../../src/synth_plot/torch/batch.py) | Hold a padded batch of one split, with its field tensors and records, and select charts and series from it. |
+| [`torch/boxes.py`](../../../../../src/synth_plot/torch/boxes.py) | Convert boxes between `xyxy`, `xywh`, and `cxcywh`, and to and from `dxdydwdh` deltas of a reference box. |
 | [`torch/collation.py`](../../../../../src/synth_plot/torch/collation.py) | Pad prepared charts of one split into a batch of dense fields, records, and series slots. |
 | [`torch/loader.py`](../../../../../src/synth_plot/torch/loader.py) | Build a data loader of one split in one call. |
 | [`torch/sampler.py`](../../../../../src/synth_plot/torch/sampler.py) | Order charts for an epoch across distributed replicas, and batch them with their output size indices. |
@@ -54,6 +62,7 @@ Focused checks are in [`tests/test_torch.py`](../../../../../tests/test_torch.py
 - Whole entry points: `test_online_and_archive_loaders_give_identical_batches` compares a generator's loader with its ZIP archive's under one explicit `seed` for a whole epoch. `test_mixed_letterboxed_batch_maps_records_back_to_source` decodes a keypoint, a point, and a box of each chart in a mixed-size 512 × 512 batch to source pixels within 1e-6 px with `rtol=0`.
 - Collation: `test_predict_batch_has_image_valid_and_transform_only`, `test_collate_rejects_items_of_another_definition`, `test_batched_scalar_stride_gives_one_level`, `test_batched_array_strides_give_a_stride_table`, `test_dense_fields_keep_their_layout_dtype_and_zeros`, `test_canvas_frame_uses_the_padded_canvas`, `test_canvas_frame_scales_points_and_boxes`, and `test_wrong_record_types_name_the_field`.
 - Batches: `test_batch_rejects_float64_coordinates_for_mps_before_moving` (checked without MPS hardware), `test_batch_moves_coordinates_in_a_chosen_dtype`, `test_batch_casts_coordinates_again_after_a_cast`, and on a Mac `test_record_batches_move_to_mps`. Selection: `test_missing_field_names_the_split`, `test_batch_index_and_slice_are_views`, `test_series_view_gathers_one_series`, `test_series_view_skips_padded_slots_and_absent_fields`, `test_unpadded_crops_to_the_chart`, and `test_chart_source_identifies_the_chart`.
+- Boxes: `test_box_deltas_match_the_reference_parameterization`, `test_half_precision_boxes_keep_their_width_and_height`, `test_box_formats_round_trip`, `test_box_deltas_need_one_valid_reference`, and `test_box_deltas_need_a_reference_with_positive_size`.
 
 ```related-files
 [torch]
@@ -61,6 +70,7 @@ prefixes = ["src/synth_plot/torch/"]
 files = [
     "notebooks/05-pytorch-training.ipynb",
     "docs/usage.md",
+    "README.md",
     "src/synth_plot/loading/definition.py",
     "src/synth_plot/loading/geometry.py",
     "src/synth_plot/loading/prepare.py",
