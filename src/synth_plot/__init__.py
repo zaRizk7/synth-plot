@@ -9,7 +9,7 @@ from importlib.metadata import version
 from .config.loader import load_config
 from .config.settings import Choice, Holdout, SplitSpace
 from .dataset import SCHEMA, Dataset, Generator
-from .loading import Loading
+from .loading.definition import Loading
 from .sample.coordinates import AxisScale, Coordinates
 from .sample.records import Instance, Profile, Sample
 from .spec.records import SampleSpec
