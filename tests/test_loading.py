@@ -1780,6 +1780,26 @@ def test_sparse_series_ids_keep_their_slots() -> None:
     )
 
 
+def test_absent_series_slots_have_zero_ink_rows() -> None:
+    sample = chart()
+    ink = [*("coverage", "visible_coverage", "occluded_coverage", "amodal")]
+    ink += ["multilabel", "visible_multilabel"]
+    defn = loading(fields=ink)
+    full = defn.prepare(sample, split="train")
+    sparse = defn.prepare(
+        replace(sample, instances=sample.instances[1:]), split="train"
+    )
+    assert sparse.series_present.tolist() == [False, True, True]
+    for name in ink:
+        field, whole = _level(sparse, name), _level(full, name)
+        assert not field.target[0].any(), name
+        assert not field.supervised[0].any(), name
+        np.testing.assert_array_equal(field.target[1:], whole.target[1:])
+    assert whole.target[0].any() and sample.maps["coverage"][0].any()
+    again = defn.prepare(sample, split="train")
+    assert_items_equal(again, full)
+
+
 def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
     sample = chart()
     crop = warp_sample(sample, Warp((1.0, 1.0), (0.0, 0.0), (192, 256)))

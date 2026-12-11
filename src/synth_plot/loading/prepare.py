@@ -22,6 +22,7 @@ from .definition import (
     INK_FIELDS,
     PATH_FIELDS,
     RECORD_FIELDS,
+    SERIES_MAPS,
     BoxOptions,
     KeypointOptions,
     Loading,
@@ -366,7 +367,8 @@ def _ink_grid(
     """Build ink fields on one stride's grid from the placed coverage.
 
     Returns:
-        The fields and their supervision, keyed by name.
+        The fields and their supervision, keyed by name. A per-series field is
+        zero in the slots without a series.
     """
     coverage, visible = (sample.maps[key] for key in _INK_MAPS)
     order = draw_order(sample, len(coverage))
@@ -386,10 +388,14 @@ def _ink_grid(
             coverage, visible, group, stride=stride, threshold=threshold, order=order
         )
         for name in group:
-            supervised = ink_supervision(
-                name, arrays[name], valid, present, stride=stride
-            )
-            fields[name] = FieldMap(arrays[name], supervised)
+            target = arrays[name]
+            supervised = ink_supervision(name, target, valid, present, stride=stride)
+            if name in SERIES_MAPS and not present.all():
+                # The copy keeps the source chart's coverage, which an identity
+                # placement shares, and the absent slot holds no series.
+                target = target.copy()
+                target[~present] = 0
+            fields[name] = FieldMap(target, supervised)
     return fields
 
 
