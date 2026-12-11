@@ -7,11 +7,11 @@ placed chart. Convert the results to a record field's frame with
 """
 
 import numpy as np
-from msgspec import Struct, convert
+from msgspec import Struct
 
-from ..fields.landmarks import landmark_records
+from ..fields.landmarks import landmarks
 from ..sample.coordinates import Coordinates
-from ..sample.localization import Anatomy, Landmark
+from ..sample.localization import Anatomy
 from ..sample.records import Instance
 from ..sample.types import Box
 from . import types as field_types
@@ -100,8 +100,8 @@ def keypoint_record(
         canvas is not visible.
     """
     width, height = canvas
-    landmarks = convert(landmark_records(instances), list[Landmark])
-    keypoints = np.array([item.image for item in landmarks], dtype=np.float64)
+    found = list(landmarks(instances))
+    keypoints = np.array([item.image for item in found], dtype=np.float64)
     keypoints = keypoints.reshape(-1, 2)
     inside = (
         (keypoints[:, 0] >= 0)
@@ -111,11 +111,11 @@ def keypoint_record(
     )
     return KeypointRecord(
         keypoints=keypoints,
-        present=np.ones(len(landmarks), dtype=bool),
-        visible=np.array([item.visible for item in landmarks], dtype=bool) & inside,
-        series=np.array([item.instance - 1 for item in landmarks], dtype=np.int64),
+        present=np.ones(len(found), dtype=bool),
+        visible=np.array([item.visible for item in found], dtype=bool) & inside,
+        series=np.array([item.instance - 1 for item in found], dtype=np.int64),
         kind=np.array(
-            [KEYPOINT_KINDS.index(item.kind) for item in landmarks], dtype=np.int64
+            [KEYPOINT_KINDS.index(item.kind) for item in found], dtype=np.int64
         ),
     )
 
