@@ -1530,6 +1530,32 @@ def test_batch_moves_coordinates_in_a_chosen_dtype() -> None:
         batch.to("cpu", coordinates=torch.int64)
 
 
+def test_batch_keeps_a_record_subclass_when_selecting_and_casting() -> None:
+    torch = pytest.importorskip("torch")
+    from msgspec.structs import replace
+
+    from synth_plot.torch import Collate
+    from synth_plot.torch.batch import BatchFields, BoxBatch
+
+    class Boxes(BoxBatch):
+        """A caller's subclass of the boxes record."""
+
+    defn = loading(fields=["boxes"])
+    items = [defn.prepare(chart(index=index), split="train") for index in range(2)]
+    batch = Collate(defn, "train")(items)
+    subclassed = BatchFields(
+        batch.split,
+        {**batch.fields, "boxes": Boxes._make(_record(batch, "boxes", BoxBatch))},
+    )
+    custom = replace(batch, fields=subclassed)
+    assert type(custom[0].fields["boxes"]) is Boxes
+    assert type(custom[:1].fields["boxes"]) is Boxes
+    moved = custom.to("cpu", coordinates=torch.float32)
+    boxes = _record(moved, "boxes", Boxes)
+    assert type(boxes) is Boxes and boxes.boxes.dtype == torch.float32
+    assert boxes.labels.dtype == torch.int64 and boxes.present.dtype == torch.bool
+
+
 def test_batch_casts_coordinates_again_after_a_cast() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate

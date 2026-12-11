@@ -427,8 +427,9 @@ def _mapped[T](
             `plot_box`, or None to use `apply`.
 
     Returns:
-        The field with each tensor replaced. A list of coordinates goes through
-        `pick`.
+        The field with each tensor replaced. A record keeps its own type, which
+        may be a subclass of the record kind that names its coordinates. A list
+        of coordinates goes through `pick`.
     """
     coordinate = coordinates or apply
     if isinstance(value, torch.Tensor):
@@ -439,7 +440,9 @@ def _mapped[T](
         return {stride: _applied(field, apply) for stride, field in value.items()}
     if isinstance(value, list):
         return pick(value)
-    column = _COORDINATES[type(value)]
+    column = next(
+        name for kind, name in _COORDINATES.items() if isinstance(value, kind)
+    )
     return type(value)._make(
         coordinate(tensor) if label == column else apply(tensor)
         for label, tensor in zip(value._fields, value, strict=True)
