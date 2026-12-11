@@ -1,7 +1,9 @@
-"""Build keypoint, point, and box records in output pixels.
+"""Hold prepared charts, and build keypoint, point, and box records in output pixels.
 
-Use `keypoint_record`, `point_record`, and `box_record` on a placed chart. Convert
-the results to a record field's frame with `loading.frames`.
+`Item` is one prepared chart, with its `SourceRef` and its dense fields as
+`FieldMap` values. Use `keypoint_record`, `point_record`, and `box_record` on a
+placed chart. Convert the results to a record field's frame with
+`loading.frames`.
 """
 
 import numpy as np
@@ -13,6 +15,7 @@ from ..sample.localization import Anatomy, Landmark
 from ..sample.records import Instance
 from ..sample.types import Box
 from . import types as field_types
+from .geometry import Transform
 
 KEYPOINT_KINDS = ("start", "end", "minimum", "maximum")
 _TEXT_ROLES = ("title", "x_label", "y_label", "annotation")
@@ -44,6 +47,43 @@ class BoxRecord(Struct):
     present: field_types._BoxPresent
     in_frame: field_types._BoxInFrame
     series: field_types._BoxSeries
+
+
+class FieldMap(Struct):
+    """One dense field at one stride, with the cells the loss may use."""
+
+    target: field_types._FieldTarget
+    supervised: field_types._FieldSupervised
+
+
+class SourceRef(Struct, frozen=True):
+    """Where a prepared chart came from."""
+
+    split: field_types._SourceSplit
+    index: field_types._SourceIndex
+    sample_id: field_types._SampleId
+
+
+class Item(Struct):
+    """One placed chart with the fields that its split loads, in output pixels.
+
+    At an identity placement, `image` and the stride-1 coverage fields may
+    share memory with the source chart. Copy an array before editing it in
+    place.
+    """
+
+    image: field_types._ItemImage
+    valid: field_types._ItemValid
+    transform: field_types._Transform[Transform]
+    source: field_types._ItemSource[SourceRef]
+    definition: field_types._ItemDefinition
+    coordinates: field_types._ItemCoordinates[Coordinates]
+    plot_box: field_types._ItemPlotBox
+    series_present: field_types._SeriesPresent
+    maps: field_types._ItemMaps[FieldMap]
+    keypoints: field_types._ItemRecord[KeypointRecord]
+    points: field_types._ItemRecord[PointRecord]
+    boxes: field_types._ItemRecord[BoxRecord]
 
 
 def keypoint_record(

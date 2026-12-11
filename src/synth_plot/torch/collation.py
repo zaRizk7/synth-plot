@@ -21,8 +21,7 @@ from ..loading.definition import (
     MapOptions,
     option_of,
 )
-from ..loading.prepare import FieldMap, Item
-from ..loading.records import BoxRecord, KeypointRecord, PointRecord
+from ..loading.records import BoxRecord, FieldMap, Item, KeypointRecord, PointRecord
 from ..loading.types import EncodedField
 from ..sample.coordinates import Coordinates
 from ..sample.types import Array

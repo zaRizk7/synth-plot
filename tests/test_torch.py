@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     import torch
 
     from synth_plot.loading import Loading
-    from synth_plot.loading.prepare import Item
+    from synth_plot.loading.records import Item
     from synth_plot.sample.records import Sample
     from synth_plot.torch import Batch, BoxCoding
     from synth_plot.torch.batch import Chart, FieldTensor

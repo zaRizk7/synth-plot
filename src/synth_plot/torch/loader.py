@@ -18,7 +18,8 @@ from torch.utils.data import Dataset as TorchDataset
 
 from ..dataset import Dataset, Generator
 from ..loading.definition import Loading
-from ..loading.prepare import Item, Prepared
+from ..loading.prepare import Prepared
+from ..loading.records import Item
 from ..sample.records import Sample
 from ..sample.types import JSON
 from .collation import Collate

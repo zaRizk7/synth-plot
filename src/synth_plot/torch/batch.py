@@ -16,7 +16,7 @@ from msgspec.structs import replace
 
 from ..loading.definition import SERIES_MAPS
 from ..loading.geometry import Transform
-from ..loading.prepare import SourceRef
+from ..loading.records import SourceRef
 from ..sample.coordinates import Coordinates
 from . import types as batch_types
 from .types import BatchField, ChartField, SeriesField

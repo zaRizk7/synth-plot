@@ -12,11 +12,9 @@ from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 import numpy as np
-from msgspec import Struct
 from msgspec.structs import replace
 
 from ..fields import RETAINED_PATH_FIELDS
-from ..sample.coordinates import Coordinates
 from ..sample.records import Sample
 from ..sample.types import Array, Box
 from .definition import (
@@ -45,31 +43,16 @@ from .maps import (
 )
 from .records import (
     BoxRecord,
+    FieldMap,
+    Item,
     KeypointRecord,
     PointRecord,
+    SourceRef,
     box_record,
     keypoint_record,
     point_record,
 )
-from .types import (
-    ChartKey,
-    EncodedField,
-    _FieldSupervised,
-    _FieldTarget,
-    _ItemCoordinates,
-    _ItemDefinition,
-    _ItemImage,
-    _ItemMaps,
-    _ItemPlotBox,
-    _ItemRecord,
-    _ItemSource,
-    _ItemValid,
-    _SampleId,
-    _SeriesPresent,
-    _SourceIndex,
-    _SourceSplit,
-    _Transform,
-)
+from .types import ChartKey, EncodedField
 
 if TYPE_CHECKING:
     from ..dataset import Dataset
@@ -94,43 +77,6 @@ _SLOT_NEED = (
     "profile.points, profile.fields, or profile.masks = true, "
     "or with coverage or a path field in profile.targets",
 )
-
-
-class FieldMap(Struct):
-    """One dense field at one stride, with the cells the loss may use."""
-
-    target: _FieldTarget
-    supervised: _FieldSupervised
-
-
-class SourceRef(Struct, frozen=True):
-    """Where a prepared chart came from."""
-
-    split: _SourceSplit
-    index: _SourceIndex
-    sample_id: _SampleId
-
-
-class Item(Struct):
-    """One placed chart with the fields that its split loads, in output pixels.
-
-    At an identity placement, `image` and the stride-1 coverage fields may
-    share memory with the source chart. Copy an array before editing it in
-    place.
-    """
-
-    image: _ItemImage
-    valid: _ItemValid
-    transform: _Transform[Transform]
-    source: _ItemSource[SourceRef]
-    definition: _ItemDefinition
-    coordinates: _ItemCoordinates[Coordinates]
-    plot_box: _ItemPlotBox
-    series_present: _SeriesPresent
-    maps: _ItemMaps[FieldMap]
-    keypoints: _ItemRecord[KeypointRecord]
-    points: _ItemRecord[PointRecord]
-    boxes: _ItemRecord[BoxRecord]
 
 
 def requirements(sample: Sample, fields: Collection[str]) -> None:

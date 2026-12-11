@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from ..sample.records import Sample
     from ..torch.loader import Loader
     from ..torch.types import LoaderOptions
-    from .prepare import Item
+    from .records import Item
 
 INK_FIELDS: tuple[str, ...] = (
     "binary",
