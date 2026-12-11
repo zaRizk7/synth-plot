@@ -128,9 +128,12 @@ def build_loader(
         seed: Seed of the chart order and the size draws. None uses
             `dataset.identity`, which differs between a generator and the
             archive written from it.
-        drop_last: In training, drop the remainder that does not divide
-            across replicas and the batches with fewer than `batch_size`
-            charts. An evaluation split raises `ValueError` when it is set.
+        drop_last: In training, drop the charts that do not divide across the
+            replicas and the batches with fewer than `batch_size` charts. With
+            `choose = "aspect"`, batches form per aspect group before the
+            replicas take their share, so it drops the partial batch of each
+            group and cuts the batch list to a multiple of the replica count.
+            An evaluation split raises `ValueError` when it is set.
         prefetch_factor: Batches each worker loads ahead, or None for
             PyTorch's default.
         pin_memory: Pin each batch's tensors. None pins when CUDA is

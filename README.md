@@ -68,8 +68,9 @@ for batch in loading.loader(Dataset.offline("data/train"), batch_size=2):
 ```
 
 `mask.target` holds the pixels and `mask.supervised` marks the entries that
-count in the loss. Each field is single scale by default. Set
-`strides = [1, 8]` in a field's options to add a second scale.
+count in the loss. Each dense field is single scale by default. Set
+`strides = [1, 8]` in a dense field's options to add a second scale. Record
+fields have no stride.
 
 See the [usage guide](docs/usage.md) for archive formats, loader options,
 and instructions to run finite datasets from the checkout.

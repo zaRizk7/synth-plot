@@ -1,7 +1,10 @@
 """Convert boxes between layouts and box deltas in PyTorch.
 
-`xyxy` is left, top, right, bottom. `xywh` is left, top, width, height.
-`cxcywh` is center x, center y, width, height. `dxdydwdh` encodes a box
+`xyxy` is the lower corner then the upper corner: lower x, lower y, upper x,
+upper y. `xywh` is the lower corner plus sizes: lower x, lower y, width,
+height. The lower corner is the top left in the image frames, where y grows
+downward, and the bottom left in `plot_area` and `centered`, where y points
+up. `cxcywh` is center x, center y, width, height. `dxdydwdh` encodes a box
 against a reference box. The center offset is measured in reference widths
 and heights, and the size is the log of the ratio to the reference size.
 """
