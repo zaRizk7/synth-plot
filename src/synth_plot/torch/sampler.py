@@ -14,8 +14,7 @@ import torch
 from ..loading.definition import Geometry, Loading
 from ..loading.geometry import aspect_group, choose_size
 from ..utils.digest import identity_digest
-
-type BatchKeys = list[tuple[int, int | None]]
+from .types import BatchKeys
 
 
 class EpochSampler(torch.utils.data.Sampler[int]):

@@ -25,15 +25,8 @@ from ..loading.prepare import FieldMap, Item
 from ..loading.records import BoxRecord, KeypointRecord, PointRecord
 from ..sample.coordinates import Coordinates
 from ..sample.types import Array
-from .batch import (
-    Batch,
-    BatchField,
-    BatchFields,
-    BoxBatch,
-    FieldTensor,
-    KeypointBatch,
-    PointBatch,
-)
+from .batch import Batch, BatchFields, BoxBatch, FieldTensor, KeypointBatch, PointBatch
+from .types import BatchField
 
 _DENSE_FIELDS = frozenset((*INK_FIELDS, *PATH_FIELDS))
 _DTYPES: dict[str, type[np.generic]] = {

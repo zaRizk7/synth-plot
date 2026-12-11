@@ -11,6 +11,7 @@ type FrameName = Literal[
     "pixels", "source_pixels", "image", "canvas", "plot_area", "centered", "data"
 ]
 type BoxFormat = Literal["xyxy", "xywh", "cxcywh"]
+type ChartKey = tuple[int, int | None]
 
 type _Width = Annotated[int, Meta(ge=1), describe_field("Width in pixels.")]
 type _Height = Annotated[int, Meta(ge=1), describe_field("Height in pixels.")]

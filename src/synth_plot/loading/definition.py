@@ -58,7 +58,8 @@ from .types import (
 if TYPE_CHECKING:
     from ..dataset import Dataset
     from ..sample.records import Sample
-    from ..torch.loader import Loader, LoaderOptions
+    from ..torch.loader import Loader
+    from ..torch.types import LoaderOptions
     from .prepare import Item
 
 INK_FIELDS: tuple[str, ...] = (

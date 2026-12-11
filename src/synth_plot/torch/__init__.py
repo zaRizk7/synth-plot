@@ -16,10 +16,10 @@ if find_spec("torch") is None:
 from .batch import Batch as Batch
 from .batch import Chart as Chart
 from .batch import SeriesView as SeriesView
-from .boxes import BoxCoding as BoxCoding
 from .boxes import convert_boxes as convert_boxes
 from .collation import Collate as Collate
 from .loader import Loader as Loader
 from .loader import build_loader as build_loader
 from .sampler import EpochSampler as EpochSampler
 from .sampler import SizedBatchSampler as SizedBatchSampler
+from .types import BoxCoding as BoxCoding

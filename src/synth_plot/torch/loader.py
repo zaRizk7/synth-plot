@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from functools import partial
 from importlib.metadata import version
-from typing import Required, TypedDict, cast
+from typing import cast
 
 import torch
 from torch.utils.data import DataLoader
@@ -23,20 +23,6 @@ from ..sample.records import Sample
 from ..sample.types import JSON
 from .collation import Collate
 from .sampler import EpochSampler, SizedBatchSampler
-
-
-class LoaderOptions(TypedDict, total=False):
-    """Keyword options of `Loading.loader`, as `build_loader` takes them."""
-
-    batch_size: Required[int]
-    workers: int
-    seed: str | None
-    drop_last: bool
-    prefetch_factor: int | None
-    pin_memory: bool | None
-    rank: int | None
-    world_size: int | None
-    multiprocessing_context: str | None
 
 
 class Loader(DataLoader[Item]):

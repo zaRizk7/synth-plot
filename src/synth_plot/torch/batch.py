@@ -8,7 +8,7 @@ chart's present series with `Chart.series`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import NamedTuple, overload
+from typing import NamedTuple, Never, overload
 
 import torch
 from msgspec import Struct
@@ -19,6 +19,7 @@ from ..loading.geometry import Transform
 from ..loading.prepare import SourceRef
 from ..sample.coordinates import Coordinates
 from . import types as batch_types
+from .types import BatchField, ChartField, SeriesField
 
 
 class FieldTensor(NamedTuple):
@@ -56,27 +57,6 @@ class BoxBatch(NamedTuple):
     series: batch_types._BoxSeries
 
 
-type BatchField = (
-    dict[int, FieldTensor]
-    | KeypointBatch
-    | PointBatch
-    | BoxBatch
-    | torch.Tensor
-    | list[Coordinates]
-)
-
-
-type ChartField = (
-    dict[int, FieldTensor]
-    | KeypointBatch
-    | PointBatch
-    | BoxBatch
-    | torch.Tensor
-    | Coordinates
-)
-type SeriesField = dict[int, FieldTensor] | PointBatch
-
-
 class BatchFields[T](dict[str, T]):
     """Fields of a batch or one of its charts by name. A missing field names the split.
 
@@ -94,8 +74,11 @@ class BatchFields[T](dict[str, T]):
         super().__init__(fields)
         self.split = split
 
-    def __missing__(self, name: str) -> T:
+    def __missing__(self, name: str) -> Never:
         """Reject a field that the split does not load.
+
+        Args:
+            name: Field name that the batch does not hold.
 
         Raises:
             KeyError: Always, naming the split, the field, and the fields that
@@ -123,7 +106,7 @@ class Batch(Struct):
     valid: batch_types._Valid
     transform: batch_types._Transforms[Transform]
     source: batch_types._Sources[SourceRef]
-    fields: batch_types._Fields[BatchField]
+    fields: batch_types._Fields[BatchFields[BatchField]]
 
     def __len__(self) -> int:
         """Return the number of charts.
@@ -275,7 +258,7 @@ class Chart(Struct):
     valid: batch_types._ChartValid
     transform: batch_types._ChartTransform[Transform]
     source: batch_types._ChartSource[SourceRef]
-    fields: batch_types._ChartFields[ChartField]
+    fields: batch_types._ChartFields[BatchFields[ChartField]]
 
     @property
     def series(self) -> tuple[SeriesView, ...]:

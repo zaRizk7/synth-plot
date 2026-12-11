@@ -52,6 +52,7 @@ from .records import (
     point_record,
 )
 from .types import (
+    ChartKey,
     _FieldSupervised,
     _FieldTarget,
     _ItemCoordinates,
@@ -660,7 +661,7 @@ class Prepared:
         """
         return len(self.dataset)
 
-    def __getitem__(self, key: int | tuple[int, int | None]) -> Item:
+    def __getitem__(self, key: int | ChartKey) -> Item:
         """Prepare one chart.
 
         Args:

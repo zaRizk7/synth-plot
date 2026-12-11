@@ -6,15 +6,17 @@ against a reference box. The centre offset is measured in reference widths
 and heights, and the size is the log of the ratio to the reference size.
 """
 
-from typing import Literal, get_args
+from typing import get_args
 
 import torch
 
-type BoxCoding = Literal["xyxy", "xywh", "cxcywh", "dxdydwdh"]
-_CODINGS: tuple[BoxCoding, ...] = get_args(BoxCoding.__value__)
+from ..loading.types import BoxFormat
+from .types import BoxCoding
+
+_CODINGS: tuple[BoxCoding, ...] = (*get_args(BoxFormat.__value__), "dxdydwdh")
 
 
-def _to_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
+def _to_xyxy(boxes: torch.Tensor, kind: BoxFormat) -> torch.Tensor:
     """Return boxes in a layout as two corners."""
     if kind == "xyxy":
         return boxes
@@ -23,7 +25,7 @@ def _to_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
     return torch.cat((low, low + extent), dim=-1)
 
 
-def _from_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
+def _from_xyxy(boxes: torch.Tensor, kind: BoxFormat) -> torch.Tensor:
     """Return corner boxes in a layout."""
     if kind == "xyxy":
         return boxes
@@ -32,7 +34,7 @@ def _from_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
     return torch.cat((start, high - low), dim=-1)
 
 
-def _layout(boxes: torch.Tensor, source: str, target: str) -> torch.Tensor:
+def _layout(boxes: torch.Tensor, source: BoxFormat, target: BoxFormat) -> torch.Tensor:
     """Convert boxes between two layouts, keeping a stored width and height.
 
     Returns:
@@ -85,24 +87,41 @@ def convert_boxes(
             raise ValueError(
                 f"Unknown box format {kind!r}. Use one of {', '.join(_CODINGS)}"
             )
-    deltas = (source == "dxdydwdh", target == "dxdydwdh")
-    if all(deltas):
-        raise ValueError("dxdydwdh cannot be on both sides")
-    if not any(deltas):
+    if source != "dxdydwdh" and target != "dxdydwdh":
         if reference is not None:
             raise ValueError("Only dxdydwdh takes a reference")
         return _layout(boxes, source, target)
-    if reference is None:
-        raise ValueError("dxdydwdh needs a reference")
-    other = target if deltas[0] else source
-    centre = _layout(reference, other, "cxcywh")
-    if not bool((centre[..., 2:] > 0).all()):
-        raise ValueError("The reference needs a positive width and height")
-    if deltas[1]:
+    if source != "dxdydwdh":
+        centre = _reference(reference, source)
         box = _layout(boxes, source, "cxcywh")
         offset = (box[..., :2] - centre[..., :2]) / centre[..., 2:]
         size = torch.log(box[..., 2:] / centre[..., 2:])
         return torch.cat((offset, size), dim=-1)
-    start = boxes[..., :2] * centre[..., 2:] + centre[..., :2]
-    extent = torch.exp(boxes[..., 2:]) * centre[..., 2:]
-    return _layout(torch.cat((start, extent), dim=-1), "cxcywh", target)
+    if target != "dxdydwdh":
+        centre = _reference(reference, target)
+        start = boxes[..., :2] * centre[..., 2:] + centre[..., :2]
+        extent = torch.exp(boxes[..., 2:]) * centre[..., 2:]
+        return _layout(torch.cat((start, extent), dim=-1), "cxcywh", target)
+    raise ValueError("dxdydwdh cannot be on both sides")
+
+
+def _reference(reference: torch.Tensor | None, kind: BoxFormat) -> torch.Tensor:
+    """Return the reference boxes of a delta encoding as centre and size.
+
+    Args:
+        reference: Reference boxes, or None when none was given.
+        kind: Layout of the reference boxes.
+
+    Returns:
+        The reference boxes in `cxcywh`.
+
+    Raises:
+        ValueError: The reference is missing or has a width or height that is
+            not positive.
+    """
+    if reference is None:
+        raise ValueError("dxdydwdh needs a reference")
+    centre = _layout(reference, kind, "cxcywh")
+    if not bool((centre[..., 2:] > 0).all()):
+        raise ValueError("The reference needs a positive width and height")
+    return centre

@@ -12,7 +12,7 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 | [`torch/collation.py`](../../../../../src/synth_plot/torch/collation.py) | Pad prepared charts of one split into a batch of dense fields, records, and series slots. |
 | [`torch/loader.py`](../../../../../src/synth_plot/torch/loader.py) | Build a data loader of one split in one call, and read each chart's source size. |
 | [`torch/sampler.py`](../../../../../src/synth_plot/torch/sampler.py) | Order charts for an epoch across distributed replicas, and batch them with their output size indices. |
-| [`torch/types.py`](../../../../../src/synth_plot/torch/types.py) | Field types for padded PyTorch batches. |
+| [`torch/types.py`](../../../../../src/synth_plot/torch/types.py) | Field types for padded PyTorch batches, the batch, chart, and series field unions, `BoxCoding`, `BatchKeys`, and `LoaderOptions`. |
 
 Focused checks: [`tests/test_torch.py`](../../../../../tests/test_torch.py). It prepares charts with the shared helpers in [`tests/loading_support.py`](../../../../../tests/loading_support.py).
 

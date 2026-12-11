@@ -1,10 +1,50 @@
-"""Field types for padded PyTorch batches."""
+"""Field types for padded PyTorch batches, box codings, batch keys, and loader options."""
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Literal, Required, TypedDict
 
 import torch
 
+from ..loading.types import BoxFormat, ChartKey
+from ..sample.coordinates import Coordinates
 from ..utils.metadata import describe_field
+
+if TYPE_CHECKING:
+    from .batch import BoxBatch, FieldTensor, KeypointBatch, PointBatch
+
+type BatchField = (
+    dict[int, FieldTensor]
+    | KeypointBatch
+    | PointBatch
+    | BoxBatch
+    | torch.Tensor
+    | list[Coordinates]
+)
+type ChartField = (
+    dict[int, FieldTensor]
+    | KeypointBatch
+    | PointBatch
+    | BoxBatch
+    | torch.Tensor
+    | Coordinates
+)
+type SeriesField = dict[int, FieldTensor] | PointBatch
+type BoxCoding = BoxFormat | Literal["dxdydwdh"]
+type BatchKeys = list[ChartKey]
+
+
+class LoaderOptions(TypedDict, total=False):
+    """Keyword options of `Loading.loader`, as `build_loader` takes them."""
+
+    batch_size: Required[int]
+    workers: int
+    seed: str | None
+    drop_last: bool
+    prefetch_factor: int | None
+    pin_memory: bool | None
+    rank: int | None
+    world_size: int | None
+    multiprocessing_context: str | None
+
 
 type _Split = Annotated[str, describe_field("Split that the charts were prepared for.")]
 type _Image = Annotated[
@@ -29,7 +69,7 @@ type _Sources[T] = Annotated[
     describe_field("Split, index, and identity of each chart, in batch order."),
 ]
 type _Fields[T] = Annotated[
-    dict[str, T],
+    T,
     describe_field(
         "Fields that the split loads, in request order, then `series_present` "
         "as an (N, S) bool tensor. Dense fields are keyed by stride. Empty for "
@@ -53,7 +93,7 @@ type _ChartSource[T] = Annotated[
     T, describe_field("Split, index, and identity of the chart.")
 ]
 type _ChartFields[T] = Annotated[
-    dict[str, T],
+    T,
     describe_field(
         "Fields of this chart, as views of the batch fields without the "
         "leading N axis, in the batch's order. A missing field raises a "
