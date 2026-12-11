@@ -11,18 +11,20 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 from loading_support import chart, empty_chart, loading
+from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
 import synth_plot
 from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     import torch
 
     from synth_plot.loading import Loading
+    from synth_plot.loading.frames import FrameContext
     from synth_plot.loading.records import FieldMap, Item
     from synth_plot.sample.records import Sample
     from synth_plot.torch import Batch, BoxCoding
@@ -1305,11 +1307,30 @@ def test_box_formats_round_trip(source: BoxCoding, target: BoxCoding) -> None:
     torch.testing.assert_close(convert_boxes(converted, target, "xyxy"), boxes)
 
 
-@pytest.mark.parametrize("kind", _BOX_LAYOUTS)
-def test_box_formats_match_the_loader_encoding(kind: BoxCoding) -> None:
+@pytest.fixture(scope="module")
+def loader_frames() -> Iterator[FrameContext]:
+    """Render the chart's frames once for the module's loader encoding cases.
+
+    The context holds frozen records and tuples, so a case cannot write to it.
+    The fixture still checks that its encoding is unchanged when the module ends.
+
+    Yields:
+        The letterboxed chart's frames, outside a batch.
+    """
     pytest.importorskip("torch")
     from loading_support import frame_context
 
+    context = frame_context()
+    before = encode_msgpack(context)
+    yield context
+    assert encode_msgpack(context) == before, "a case changed the shared frames"
+
+
+@pytest.mark.parametrize("kind", _BOX_LAYOUTS)
+def test_box_formats_match_the_loader_encoding(
+    kind: BoxCoding, loader_frames: FrameContext
+) -> None:
+    pytest.importorskip("torch")
     from synth_plot.loading.definition import BoxOptions, option_of
     from synth_plot.loading.frames import encode_boxes
     from synth_plot.torch import convert_boxes
@@ -1320,7 +1341,7 @@ def test_box_formats_match_the_loader_encoding(kind: BoxCoding) -> None:
         "boxes",
         BoxOptions,
     )
-    expected = encode_boxes(boxes.reshape(-1, 4).numpy(), options, frame_context())
+    expected = encode_boxes(boxes.reshape(-1, 4).numpy(), options, loader_frames)
     got = convert_boxes(boxes, "xyxy", kind).reshape(-1, 4).numpy()
     np.testing.assert_allclose(got, expected, atol=1e-9)
 

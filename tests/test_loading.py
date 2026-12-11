@@ -6,7 +6,7 @@ import pickle
 import re
 import warnings
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from itertools import product
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -585,6 +585,22 @@ def _frame_options() -> list[_FrameOption]:
     return options
 
 
+@pytest.fixture(scope="module")
+def rendered_frames() -> Iterator[FrameContext]:
+    """Render the chart's frames once for the module's round trip cases.
+
+    The context holds frozen records and tuples, so a case cannot write to it.
+    The fixture still checks that its encoding is unchanged when the module ends.
+
+    Yields:
+        The letterboxed chart's frames, with a padded 512 by 512 pixel canvas.
+    """
+    context = frame_context((1437, 808), canvas=(512, 512))
+    before = encode_msgpack(context)
+    yield context
+    assert encode_msgpack(context) == before, "a case changed the shared frames"
+
+
 _ROUND_TRIP_POINTS = np.array([[-20.0, 3.5], [100.0, 200.0], [530.0, 600.0]])
 _ROUND_TRIP_BOXES = np.array([[-20.0, 3.5, 100.0, 200.0], [90.0, 80.0, 530.0, 600.0]])
 
@@ -597,11 +613,11 @@ def test_points_round_trip_in_every_frame(
     frame: FrameName,
     range_: Literal["unit", "signed"],
     pixel: Literal["edges", "centers"],
+    rendered_frames: FrameContext,
 ) -> None:
-    context = frame_context((1437, 808), canvas=(512, 512))
     options = CoordinateOptions(frame, range_, pixel)
-    encoded = encode_points(_ROUND_TRIP_POINTS, options, context)
-    back = decode_points(encoded, options, context)
+    encoded = encode_points(_ROUND_TRIP_POINTS, options, rendered_frames)
+    back = decode_points(encoded, options, rendered_frames)
     np.testing.assert_allclose(back, _ROUND_TRIP_POINTS, atol=1e-6)
 
 
@@ -619,18 +635,21 @@ def test_boxes_round_trip_in_every_frame_and_format(
     range_: Literal["unit", "signed"],
     pixel: Literal["edges", "centers"],
     fmt: BoxFormat,
+    rendered_frames: FrameContext,
 ) -> None:
-    context = frame_context((1437, 808), canvas=(512, 512))
     options = PlotBoxOptions(frame, range_, pixel, fmt)
-    encoded = encode_boxes(_ROUND_TRIP_BOXES, options, context)
-    back = decode_boxes(encoded, options, context)
+    encoded = encode_boxes(_ROUND_TRIP_BOXES, options, rendered_frames)
+    back = decode_boxes(encoded, options, rendered_frames)
     np.testing.assert_allclose(back, _ROUND_TRIP_BOXES, atol=1e-6)
 
 
-def test_plot_area_values_leave_the_unit_range_outside_the_plot() -> None:
-    context = frame_context((1437, 808), canvas=(512, 512))
+def test_plot_area_values_leave_the_unit_range_outside_the_plot(
+    rendered_frames: FrameContext,
+) -> None:
     plot = encode_points(
-        _ROUND_TRIP_POINTS, CoordinateOptions("plot_area", "unit", "edges"), context
+        _ROUND_TRIP_POINTS,
+        CoordinateOptions("plot_area", "unit", "edges"),
+        rendered_frames,
     )
     assert (plot < 0).any() and (plot > 1).any()
 
