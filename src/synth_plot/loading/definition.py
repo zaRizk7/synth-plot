@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Never, Unpack
 
 from msgspec import Struct, to_builtins
 from msgspec.structs import fields as struct_fields
-from msgspec.structs import replace
+from msgspec.structs import force_setattr, replace
 
 from ..config.loader import (
     command_line_overlay,
@@ -294,11 +294,27 @@ _SPLIT_KEYS = frozenset(field.name for field in struct_fields(SplitOverride))
 
 
 class ReadOnlyDict[K, V](dict[K, V]):
-    """A dict that rejects every change after it is built.
+    """A dict whose methods reject a change after it is built.
 
     It stays a dict, so `to_builtins` and the fingerprint read it as one, and
-    it pickles through its items.
+    it pickles through its items. The guard stops an accidental change that
+    would leave a cached fingerprint stale: assignment, deletion, the mutating
+    methods, and a second `__init__`. A deliberate `dict.__setitem__(table,
+    ...)` bypasses the subclass and is out of scope.
     """
+
+    __slots__ = ("_built",)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Fill the dict once.
+
+        Raises:
+            TypeError: The dict was already built.
+        """
+        if hasattr(self, "_built"):
+            self._reject()
+        super().__init__(*args, **kwargs)
+        self._built = True
 
     def _reject(self, *args: Any, **kwargs: Any) -> Never:
         """Refuse a change.
@@ -336,8 +352,7 @@ class Loading(Struct, frozen=True):
     def __post_init__(self) -> None:
         """Make the `options` and `splits` tables read-only."""
         for name in ("options", "splits"):
-            # A frozen struct rejects assignment, so write its slot directly.
-            Loading.__dict__[name].__set__(self, ReadOnlyDict(getattr(self, name)))
+            force_setattr(self, name, ReadOnlyDict(getattr(self, name)))
 
     @classmethod
     def load(

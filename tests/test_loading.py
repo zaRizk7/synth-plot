@@ -1897,6 +1897,17 @@ def test_definition_mappings_reject_every_change(
     assert definition.fingerprint() == fingerprint and len(mapping) > 0
 
 
+@pytest.mark.parametrize("name", ("options", "splits"))
+def test_definition_mappings_reject_initialising_again(name: str) -> None:
+    definition = _frozen_definition()
+    fingerprint = definition.fingerprint()
+    mapping: Any = getattr(definition, name)
+    keys = list(mapping)
+    with pytest.raises(TypeError):
+        mapping.__init__({"added": next(iter(mapping.values()))})
+    assert list(mapping) == keys and definition.fingerprint() == fingerprint
+
+
 def _assert_read_only(definition: Loading) -> None:
     """Check that assigning an option or a split raises a TypeError."""
     for name, key in (("options", "amodal"), ("splits", "train")):
@@ -1911,6 +1922,7 @@ def test_definition_pickles_with_read_only_mappings() -> None:
     assert restored == definition and restored.fingerprint() == definition.fingerprint()
     _assert_read_only(restored)
     for rebuilt in (
+        copy.copy(definition),
         copy.deepcopy(definition),
         replace(definition, options=dict(definition.options)),
         Loading(
