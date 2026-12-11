@@ -24,7 +24,9 @@ from msgspec.msgpack import decode as decode_msgpack
 from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
+import synth_plot
 from synth_plot import Dataset, Generator, Profile, SplitSpace, write_dataset
+from synth_plot.config.loader import load_config
 from synth_plot.config.types import Table
 from synth_plot.fields.paths import DENSE_FIELDS, nearest_segments
 from synth_plot.loading import Item, Loading, Prepared, Size, SourceRef
@@ -155,18 +157,34 @@ def test_table_and_file_give_the_same_definition(tmp_path: Path) -> None:
     assert from_file.fingerprint() == from_table.fingerprint()
 
 
-def test_loading_rejects_unknown_and_irrelevant_keys() -> None:
-    cases: tuple[tuple[Table, str], ...] = (
-        ({"fields": ["geometric_coverage"]}, "geometric_coverage"),
-        ({"options": {"binary": {"radius": 2.0}}}, "options.binary.radius"),
-        ({"options": {"soft": {"threshold": 0.3}}}, "options.soft.threshold"),
-        ({"cache": {"path": "x"}}, "cache"),
-        ({"preset": "x"}, "preset"),
-        ({"presets": {"mine": {"points": {"count": 8}}}}, "presets"),
-    )
-    for table, key in cases:
-        with pytest.raises(ValueError, match=key):
-            Loading.load(table=table)
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        pytest.param(
+            {"fields": ["geometric_coverage"]}, "geometric_coverage", id="unknown-field"
+        ),
+        pytest.param(
+            {"options": {"binary": {"radius": 2.0}}},
+            "options.binary.radius",
+            id="radius-on-binary",
+        ),
+        pytest.param(
+            {"options": {"soft": {"threshold": 0.3}}},
+            "options.soft.threshold",
+            id="threshold-on-soft",
+        ),
+        pytest.param({"cache": {"path": "x"}}, "cache", id="cache-table"),
+        pytest.param({"preset": "x"}, "preset", id="preset-key"),
+        pytest.param(
+            {"presets": {"mine": {"points": {"count": 8}}}},
+            "presets",
+            id="presets-table",
+        ),
+    ],
+)
+def test_loading_rejects_unknown_and_irrelevant_keys(table: Table, key: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(key)):
+        Loading.load(table=table)
 
 
 def test_fingerprint_tracks_settings() -> None:
@@ -283,43 +301,101 @@ def test_splits_change_fields_and_geometry() -> None:
     assert definition.split_fields("validation") == ("binary", "boxes")
 
 
-def test_loading_rejects_invalid_values() -> None:
-    choices = [{"width": 64, "height": 64}]
-    cases: tuple[tuple[Table, str], ...] = (
-        ({"fields": ["distance", "distance"]}, "fields"),
-        ({"fields": "distance"}, "fields"),
-        ({"options": {"coordinates": {"frame": "image"}}}, "options.coordinates"),
-        ({"options": {"distance": {"radius": None}}}, "options.distance.radius"),
-        ({"options": {"distance": {"radius": 0.0}}}, "options.distance.radius"),
-        (
+_ONE_SIZE = [{"width": 64, "height": 64}]
+
+
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        pytest.param(
+            {"fields": ["distance", "distance"]}, "fields", id="field-listed-twice"
+        ),
+        pytest.param({"fields": "distance"}, "fields", id="fields-not-an-array"),
+        pytest.param(
+            {"options": {"coordinates": {"frame": "image"}}},
+            "options.coordinates",
+            id="coordinates-take-no-options",
+        ),
+        pytest.param(
+            {"options": {"distance": {"radius": None}}},
+            "options.distance.radius",
+            id="radius-unset",
+        ),
+        pytest.param(
+            {"options": {"distance": {"radius": 0.0}}},
+            "options.distance.radius",
+            id="radius-zero",
+        ),
+        pytest.param(
             {"options": {"centerline": {"strides": [1, 1]}}},
             "options.centerline.strides",
+            id="stride-listed-twice",
         ),
-        ({"options": {"boxes": {"classes": ["axes", "bar"]}}}, "options.boxes.classes"),
-        (
+        pytest.param(
+            {"options": {"boxes": {"classes": ["axes", "bar"]}}},
+            "options.boxes.classes",
+            id="unknown-box-class",
+        ),
+        pytest.param(
             {"options": {"boxes": {"classes": ["axes", "axes"]}}},
             "options.boxes.classes",
+            id="box-class-listed-twice",
         ),
-        ({"options": {"points": {"frame": "screen"}}}, "options.points.frame"),
-        ({"splits": {"test": {"add": ["landmark"]}}}, "splits.test.add"),
-        ({"splits": {"test": {"add": ["soft"], "remove": ["soft"]}}}, "splits.test"),
-        ({"splits": {"test": {"cache": True}}}, "splits.test.cache"),
-        ({"splits": {"predict": {"add": ["soft"]}}}, "splits.predict"),
-        ({"geometry": {"weights": [1.0]}}, "geometry.weights"),
-        ({"geometry": {"size": {"width": 0, "height": 64}}}, "geometry.size"),
-        (
-            {"geometry": {"size": {"choices": choices, "weights": [1, 2]}}},
+        pytest.param(
+            {"options": {"points": {"frame": "screen"}}},
+            "options.points.frame",
+            id="unknown-frame",
+        ),
+        pytest.param(
+            {"splits": {"test": {"add": ["landmark"]}}},
+            "splits.test.add",
+            id="unknown-split-field",
+        ),
+        pytest.param(
+            {"splits": {"test": {"add": ["soft"], "remove": ["soft"]}}},
+            "splits.test",
+            id="split-adds-and-removes-a-field",
+        ),
+        pytest.param(
+            {"splits": {"test": {"cache": True}}},
+            "splits.test.cache",
+            id="unknown-split-key",
+        ),
+        pytest.param(
+            {"splits": {"predict": {"add": ["soft"]}}},
+            "splits.predict",
+            id="predict-adds-a-field",
+        ),
+        pytest.param(
+            {"geometry": {"weights": [1.0]}},
+            "geometry.weights",
+            id="weights-outside-size",
+        ),
+        pytest.param(
+            {"geometry": {"size": {"width": 0, "height": 64}}},
             "geometry.size",
+            id="zero-width",
         ),
-        (
-            {"geometry": {"size": {"choices": choices, "weight": [1]}}},
+        pytest.param(
+            {"geometry": {"size": {"choices": _ONE_SIZE, "weights": [1, 2]}}},
+            "geometry.size",
+            id="weights-and-sizes-differ",
+        ),
+        pytest.param(
+            {"geometry": {"size": {"choices": _ONE_SIZE, "weight": [1]}}},
             "geometry.size.weight",
+            id="misspelled-weights-key",
         ),
-        ({"geometry": {"fill": [255, 255, 256]}}, "geometry.fill"),
-    )
-    for table, key in cases:
-        with pytest.raises(ValueError, match=key):
-            Loading.load(table=table)
+        pytest.param(
+            {"geometry": {"fill": [255, 255, 256]}},
+            "geometry.fill",
+            id="fill-channel-above-255",
+        ),
+    ],
+)
+def test_loading_rejects_invalid_values(table: Table, key: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(key)):
+        Loading.load(table=table)
 
 
 def test_letterbox_places_a_wide_chart() -> None:
@@ -482,10 +558,16 @@ def test_frames_encode_hand_computed_values() -> None:
     )
 
 
-def test_frames_round_trip_for_every_option() -> None:
-    context = frame_context((1437, 808), canvas=(512, 512))
-    points = np.array([[-20.0, 3.5], [100.0, 200.0], [530.0, 600.0]])
-    boxes = np.array([[-20.0, 3.5, 100.0, 200.0], [90.0, 80.0, 530.0, 600.0]])
+_FrameOption = tuple[FrameName, Literal["unit", "signed"], Literal["edges", "centers"]]
+
+
+def _frame_options() -> list[_FrameOption]:
+    """List every frame with the ranges and pixel conventions that it accepts.
+
+    Returns:
+        One `(frame, range, pixel)` triple for each valid combination.
+    """
+    options: list[_FrameOption] = []
     for frame in get_args(FrameName.__value__):
         ranges: tuple[Literal["unit", "signed"], ...] = (
             ("unit", "signed")
@@ -497,22 +579,58 @@ def test_frames_round_trip_for_every_option() -> None:
             if frame in ("pixels", "source_pixels", "image", "canvas")
             else ("edges",)
         )
-        for range_, pixel in product(ranges, pixels):
-            options = CoordinateOptions(frame, range_, pixel)
-            back = decode_points(
-                encode_points(points, options, context), options, context
-            )
-            np.testing.assert_allclose(back, points, atol=1e-6)
-            if frame == "data":
-                continue
-            for fmt in get_args(BoxFormat.__value__):
-                box_options = PlotBoxOptions(frame, range_, pixel, fmt)
-                back = decode_boxes(
-                    encode_boxes(boxes, box_options, context), box_options, context
-                )
-                np.testing.assert_allclose(back, boxes, atol=1e-6)
+        options.extend(
+            (frame, range_, pixel) for range_, pixel in product(ranges, pixels)
+        )
+    return options
+
+
+_ROUND_TRIP_POINTS = np.array([[-20.0, 3.5], [100.0, 200.0], [530.0, 600.0]])
+_ROUND_TRIP_BOXES = np.array([[-20.0, 3.5, 100.0, 200.0], [90.0, 80.0, 530.0, 600.0]])
+
+
+@pytest.mark.parametrize(
+    ("frame", "range_", "pixel"),
+    [pytest.param(*option, id="-".join(option)) for option in _frame_options()],
+)
+def test_points_round_trip_in_every_frame(
+    frame: FrameName,
+    range_: Literal["unit", "signed"],
+    pixel: Literal["edges", "centers"],
+) -> None:
+    context = frame_context((1437, 808), canvas=(512, 512))
+    options = CoordinateOptions(frame, range_, pixel)
+    encoded = encode_points(_ROUND_TRIP_POINTS, options, context)
+    back = decode_points(encoded, options, context)
+    np.testing.assert_allclose(back, _ROUND_TRIP_POINTS, atol=1e-6)
+
+
+@pytest.mark.parametrize("fmt", get_args(BoxFormat.__value__))
+@pytest.mark.parametrize(
+    ("frame", "range_", "pixel"),
+    [
+        pytest.param(*option, id="-".join(option))
+        for option in _frame_options()
+        if option[0] != "data"
+    ],
+)
+def test_boxes_round_trip_in_every_frame_and_format(
+    frame: FrameName,
+    range_: Literal["unit", "signed"],
+    pixel: Literal["edges", "centers"],
+    fmt: BoxFormat,
+) -> None:
+    context = frame_context((1437, 808), canvas=(512, 512))
+    options = PlotBoxOptions(frame, range_, pixel, fmt)
+    encoded = encode_boxes(_ROUND_TRIP_BOXES, options, context)
+    back = decode_boxes(encoded, options, context)
+    np.testing.assert_allclose(back, _ROUND_TRIP_BOXES, atol=1e-6)
+
+
+def test_plot_area_values_leave_the_unit_range_outside_the_plot() -> None:
+    context = frame_context((1437, 808), canvas=(512, 512))
     plot = encode_points(
-        points, CoordinateOptions("plot_area", "unit", "edges"), context
+        _ROUND_TRIP_POINTS, CoordinateOptions("plot_area", "unit", "edges"), context
     )
     assert (plot < 0).any() and (plot > 1).any()
 
@@ -538,27 +656,37 @@ def test_canvas_frame_needs_the_batch_canvas() -> None:
         encode_points(np.zeros((1, 2)), options, frame_context())
 
 
-def test_pixel_centres_on_a_one_pixel_axis_name_the_field() -> None:
+def _one_pixel_wide(pixel: str) -> tuple[Loading, Item]:
+    """Prepare a chart that is one pixel wide, with points on the canvas frame.
+
+    Returns:
+        The definition and the prepared item.
+    """
     geometry = {
         "mode": "resize",
         "size": {"width": 1, "height": 32},
         "pad_multiple": 1,
     }
-    for pixel, finite in (("edges", True), ("centers", False)):
-        defn = loading(
-            fields=["points"],
-            geometry=geometry,
-            options={"points": {"frame": "canvas", "pixel": pixel}},
-        )
-        item = defn.prepare(chart(), split="train")
-        if finite:
-            encoded = defn.encode(item, split="train", canvas=(1, 32))["points"]
-            assert isinstance(encoded, PointRecord)
-            assert np.isfinite(encoded.points).all()
-            continue
-        message = r"points: the canvas frame .*centers.* needs .* width is 1"
-        with pytest.raises(ValueError, match=message):
-            defn.encode(item, split="train", canvas=(1, 32))
+    defn = loading(
+        fields=["points"],
+        geometry=geometry,
+        options={"points": {"frame": "canvas", "pixel": pixel}},
+    )
+    return defn, defn.prepare(chart(), split="train")
+
+
+def test_edge_pixels_on_a_one_pixel_axis_stay_finite() -> None:
+    defn, item = _one_pixel_wide("edges")
+    encoded = defn.encode(item, split="train", canvas=(1, 32))["points"]
+    assert isinstance(encoded, PointRecord)
+    assert np.isfinite(encoded.points).all()
+
+
+def test_pixel_centers_on_a_one_pixel_axis_name_the_field() -> None:
+    defn, item = _one_pixel_wide("centers")
+    message = r"points: the canvas frame .*centers.* needs .* width is 1"
+    with pytest.raises(ValueError, match=message):
+        defn.encode(item, split="train", canvas=(1, 32))
 
 
 def test_frames_reject_missing_inputs_and_invalid_options() -> None:
@@ -575,29 +703,48 @@ def test_frames_reject_missing_inputs_and_invalid_options() -> None:
 
 
 def test_range_is_rejected_on_pixel_frames() -> None:
-    with pytest.raises(ValueError, match="options.keypoints.range"):
+    with pytest.raises(ValueError, match=re.escape("options.keypoints.range")):
         loading(options={"keypoints": {"frame": "pixels", "range": "signed"}})
 
 
-def test_coordinate_options_are_checked_at_load() -> None:
+def test_keypoints_take_the_data_frame() -> None:
     data = loading(options={"keypoints": {"frame": "data"}})
     assert option_of(data.options, "keypoints", KeypointOptions).frame == "data"
-    cases: tuple[tuple[Table, str], ...] = (
-        (
+
+
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        pytest.param(
             {"options": {"keypoints": {"frame": "data", "range": "signed"}}},
             "options.keypoints.range",
+            id="range-on-the-data-frame",
         ),
-        ({"options": {"points": {"pixel": "centers"}}}, "options.points.pixel"),
-        ({"options": {"boxes": {"frame": "data"}}}, "options.boxes.frame"),
-        ({"options": {"plot_box": {"frame": "data"}}}, "options.plot_box.frame"),
-        (
+        pytest.param(
+            {"options": {"points": {"pixel": "centers"}}},
+            "options.points.pixel",
+            id="centers-on-the-pixels-frame",
+        ),
+        pytest.param(
+            {"options": {"boxes": {"frame": "data"}}},
+            "options.boxes.frame",
+            id="boxes-in-the-data-frame",
+        ),
+        pytest.param(
+            {"options": {"plot_box": {"frame": "data"}}},
+            "options.plot_box.frame",
+            id="plot-box-in-the-data-frame",
+        ),
+        pytest.param(
             {"options": {"keypoints": {"frame": "centered", "pixel": "centers"}}},
             "options.keypoints.pixel",
+            id="centers-on-the-centered-frame",
         ),
-    )
-    for table, key in cases:
-        with pytest.raises(ValueError, match=key):
-            Loading.load(table=table)
+    ],
+)
+def test_coordinate_options_are_checked_at_load(table: Table, key: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(key)):
+        Loading.load(table=table)
 
 
 def test_letterbox_geometry_maps_the_sample_and_valid() -> None:
@@ -645,14 +792,23 @@ def test_aspect_groups_pick_the_closest_ratio() -> None:
     assert aspect_group(g, (1920, 1080)) == 2 and aspect_group(g, (300, 310)) == 0
 
 
-def test_aspect_groups_split_tall_from_wide_and_break_ties_by_order() -> None:
+def test_aspect_groups_split_tall_from_wide() -> None:
     g = sizes_geometry([(160, 96), (96, 160), (128, 128)], choose="aspect")
     assert aspect_group(g, (400, 240)) == 0
     assert aspect_group(g, (240, 400)) == 1
     assert aspect_group(g, (300, 300)) == 2
-    for sizes in ([(200, 100), (100, 200)], [(100, 200), (200, 100)]):
-        tie = sizes_geometry(sizes, choose="aspect")
-        assert aspect_group(tie, (300, 300)) == 0
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        pytest.param([(200, 100), (100, 200)], id="wide-first"),
+        pytest.param([(100, 200), (200, 100)], id="tall-first"),
+    ],
+)
+def test_aspect_ties_go_to_the_first_listed_size(sizes: list[tuple[int, int]]) -> None:
+    tie = sizes_geometry(sizes, choose="aspect")
+    assert aspect_group(tie, (300, 300)) == 0
 
 
 def test_size_for_follows_the_choose_rule() -> None:
@@ -1349,12 +1505,14 @@ def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
 
 def test_missing_stored_data_names_the_setting() -> None:
     bare = Generator("bare", profile=Profile(targets=("binary",)))[0]
-    with pytest.raises(ValueError, match="distance.*profile.fields.*profile.targets"):
+    with pytest.raises(
+        ValueError, match=r"distance.*profile\.fields.*profile\.targets"
+    ):
         loading(fields=["distance"]).prepare(bare, split="train")
-    with pytest.raises(ValueError, match="boxes.*anatomy.*profile.anatomy.*targets"):
+    with pytest.raises(ValueError, match=r"boxes.*anatomy.*profile\.anatomy.*targets"):
         loading(fields=["boxes"]).prepare(bare, split="train")
     paths = Generator("bare", profile=Profile(targets=("distance",)))[0]
-    with pytest.raises(ValueError, match="amodal.*coverage.*profile.masks.*targets"):
+    with pytest.raises(ValueError, match=r"amodal.*coverage.*profile\.masks.*targets"):
         loading(fields=["amodal"]).prepare(paths, split="train")
     assert loading(fields=["distance"]).prepare(bare, split="predict").maps == {}
 
@@ -1362,7 +1520,7 @@ def test_missing_stored_data_names_the_setting() -> None:
 def test_fields_need_a_series_slot_source() -> None:
     anatomy = Generator("slots", profile=Profile(targets=("anatomy",)))[0]
     metadata = {k: v for k, v in anatomy.metadata.items() if k != "curve_provenance"}
-    with pytest.raises(ValueError, match="series_present.*profile.masks.*targets"):
+    with pytest.raises(ValueError, match=r"series_present.*profile\.masks.*targets"):
         loading(fields=["boxes"]).prepare(
             replace(anatomy, metadata=metadata), split="train"
         )
@@ -1665,7 +1823,8 @@ def test_source_size_reads_the_untransformed_chart(tmp_path: Path) -> None:
 
 
 def test_root_exports_load_config_and_loading() -> None:
-    from synth_plot import Loading, load_config  # noqa: F401
+    assert synth_plot.Loading is Loading
+    assert synth_plot.load_config is load_config
 
 
 def test_definition_rejects_unmatched_weights_and_non_tables() -> None:
@@ -2022,7 +2181,7 @@ def test_prepare_drops_a_column_whose_weight_is_just_below_the_cutoff() -> None:
 def _triangle_resized(values: np.ndarray, size: int) -> np.ndarray:
     """Average a row of weights with the triangle filter of a reduction.
 
-    The filter spans the scale on each side of the output centre and its
+    The filter spans the scale on each side of the output center and its
     coefficients sum to one, as in a bilinear resize.
 
     Returns:

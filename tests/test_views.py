@@ -950,14 +950,14 @@ def test_valid_region_marks_warp_borders_through_composition() -> None:
 
 
 def test_valid_region_requires_the_composed_warp_to_stay_inside() -> None:
-    """Drop a column whose centre leaves the source after a fractional chain."""
+    """Drop a column whose center leaves the source after a fractional chain."""
     from synth_plot.views import Warp, valid_region, warp_sample
 
     sample = chart(size=(192, 128))
     right = warp_sample(sample, Warp((1, 1), (1.25, 0), (192, 128)))
     back = warp_sample(right, Warp((1, 1), (-0.5, 0), (192, 128)))
     region = valid_region(back)
-    # The first output centre, 0.5, maps to x = -0.25 in the source.
+    # The first output center, 0.5, maps to x = -0.25 in the source.
     assert not region[:, 0].any()
     assert region[:, 1:-1].all()
     assert valid_region(right)[:, 1:].all() and not valid_region(right)[:, 0].any()

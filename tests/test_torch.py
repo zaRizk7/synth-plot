@@ -1184,6 +1184,10 @@ def test_distributed_ranks_get_disjoint_charts() -> None:
     assert [len(part) for part in parts] == [2, 2]
     first, second = ({index for batch in part for index, _ in batch} for part in parts)
     assert not first & second and first | second == set(range(6))
+
+
+def test_aspect_ranks_equal_batch_counts_cover_all_one_size_per_batch() -> None:
+    pytest.importorskip("torch")
     data = _online(7, "space.sizes=[[192,128],[128,192]]")
     aspect = [
         _keys(_sized("aspect").loader(data, batch_size=2, rank=rank, world_size=2))
@@ -1271,37 +1275,61 @@ def test_box_deltas_match_the_reference_parameterization() -> None:
     )
 
 
-def test_box_formats_round_trip() -> None:
-    torch = pytest.importorskip("torch")
-    from itertools import product
+_BOX_LAYOUTS: tuple[BoxCoding, ...] = ("xyxy", "xywh", "cxcywh")
 
+
+def _random_boxes() -> torch.Tensor:
+    """Draw a `(2, 3, 4)` float64 batch of corner boxes with a positive size.
+
+    Returns:
+        The boxes as left, top, right, bottom.
+    """
+    import torch
+
+    generator = torch.Generator().manual_seed(0)
+    low = torch.rand(2, 3, 2, generator=generator, dtype=torch.float64) * 100
+    return torch.cat((low, low + 1 + torch.rand(2, 3, 2, generator=generator)), -1)
+
+
+@pytest.mark.parametrize("target", _BOX_LAYOUTS)
+@pytest.mark.parametrize("source", _BOX_LAYOUTS)
+def test_box_formats_round_trip(source: BoxCoding, target: BoxCoding) -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = _random_boxes()
+    encoded = convert_boxes(boxes, "xyxy", source)
+    converted = convert_boxes(encoded, source, target)
+    assert converted.shape == (2, 3, 4)
+    assert converted.dtype == torch.float64
+    torch.testing.assert_close(convert_boxes(converted, target, "xyxy"), boxes)
+
+
+@pytest.mark.parametrize("kind", _BOX_LAYOUTS)
+def test_box_formats_match_the_loader_encoding(kind: BoxCoding) -> None:
+    pytest.importorskip("torch")
     from loading_support import frame_context
 
     from synth_plot.loading.definition import BoxOptions, option_of
     from synth_plot.loading.frames import encode_boxes
     from synth_plot.torch import convert_boxes
 
-    formats: tuple[BoxCoding, ...] = ("xyxy", "xywh", "cxcywh")
-    generator = torch.Generator().manual_seed(0)
-    low = torch.rand(2, 3, 2, generator=generator, dtype=torch.float64) * 100
-    boxes = torch.cat((low, low + 1 + torch.rand(2, 3, 2, generator=generator)), -1)
-    for source, target in product(formats, repeat=2):
-        encoded = convert_boxes(boxes, "xyxy", source)
-        converted = convert_boxes(encoded, source, target)
-        assert converted.shape == (2, 3, 4)
-        assert converted.dtype == torch.float64
-        torch.testing.assert_close(convert_boxes(converted, target, "xyxy"), boxes)
-    context = frame_context()
-    flat = boxes.reshape(-1, 4).numpy()
-    for kind in formats:
-        options = option_of(
-            loading(options={"boxes": {"format": kind, "frame": "pixels"}}).options,
-            "boxes",
-            BoxOptions,
-        )
-        expected = encode_boxes(flat, options, context)
-        got = convert_boxes(boxes, "xyxy", kind).reshape(-1, 4).numpy()
-        np.testing.assert_allclose(got, expected, atol=1e-9)
+    boxes = _random_boxes()
+    options = option_of(
+        loading(options={"boxes": {"format": kind, "frame": "pixels"}}).options,
+        "boxes",
+        BoxOptions,
+    )
+    expected = encode_boxes(boxes.reshape(-1, 4).numpy(), options, frame_context())
+    got = convert_boxes(boxes, "xyxy", kind).reshape(-1, 4).numpy()
+    np.testing.assert_allclose(got, expected, atol=1e-9)
+
+
+def test_box_conversion_keeps_gradients_and_dtype() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = _random_boxes()
     grad = boxes.clone().requires_grad_()
     (gradient,) = torch.autograd.grad(convert_boxes(grad, "xyxy", "cxcywh").sum(), grad)
     assert gradient.shape == grad.shape
@@ -1322,23 +1350,42 @@ def test_box_deltas_need_one_valid_reference() -> None:
         convert_boxes(boxes, "xyxy", "cxcywh", reference=ref)
     with pytest.raises(ValueError, match="both sides"):
         convert_boxes(boxes, "dxdydwdh", "dxdydwdh", reference=ref)
-    bad_references: tuple[tuple[BoxCoding, list[list[float]]], ...] = (
-        ("cxcywh", [[1.0, 2.0, 0.0, 4.0]]),
-        ("cxcywh", [[1.0, 2.0, 3.0, -1.0]]),
-        ("xyxy", [[1.0, 2.0, 1.0, 4.0]]),
-    )
-    for kind, bad in bad_references:
-        with pytest.raises(ValueError, match="positive width"):
-            convert_boxes(boxes, kind, "dxdydwdh", reference=torch.tensor(bad))
+
+
+@pytest.mark.parametrize(
+    ("kind", "bad"),
+    [
+        pytest.param("cxcywh", [[1.0, 2.0, 0.0, 4.0]], id="zero-width"),
+        pytest.param("cxcywh", [[1.0, 2.0, 3.0, -1.0]], id="negative-height"),
+        pytest.param("xyxy", [[1.0, 2.0, 1.0, 4.0]], id="corners-without-width"),
+    ],
+)
+def test_box_deltas_need_a_reference_with_positive_size(
+    kind: BoxCoding, bad: list[list[float]]
+) -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    with pytest.raises(ValueError, match="positive width"):
+        convert_boxes(boxes, kind, "dxdydwdh", reference=torch.tensor(bad))
+
+
+@pytest.mark.parametrize(
+    ("side", "argument"),
+    [pytest.param(0, "source", id="source"), pytest.param(1, "target", id="target")],
+)
+def test_unknown_box_formats_name_the_argument(side: int, argument: str) -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
     unknown = cast("BoxCoding", "cxcy")
-    pairs: tuple[tuple[BoxCoding, BoxCoding], ...] = (
-        (unknown, "xyxy"),
-        ("xyxy", unknown),
-    )
-    for (source, target), argument in zip(pairs, ("source", "target"), strict=True):
-        message = f"Unknown box format 'cxcy' for {argument}. Use one of xyxy, xywh"
-        with pytest.raises(ValueError, match=re.escape(message)):
-            convert_boxes(boxes, source, target)
+    pair: list[BoxCoding] = ["xyxy", "xyxy"]
+    pair[side] = unknown
+    message = f"Unknown box format 'cxcy' for {argument}. Use one of xyxy, xywh"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        convert_boxes(boxes, pair[0], pair[1])
 
 
 def test_box_deltas_broadcast_and_carry_gradients() -> None:
