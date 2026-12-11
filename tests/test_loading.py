@@ -1977,6 +1977,18 @@ def test_overlay_weight_errors_name_the_setting_and_counts(
         loading(**place({"size": size}))
 
 
+def test_prepare_supervises_no_pixel_of_a_chart_cropped_away() -> None:
+    """Load a chart whose crop left only fill, and supervise nothing of it."""
+    fill = (12, 34, 56)
+    sample = chart(size=(128, 96))
+    cropped = warp_sample(sample, Warp((1.0, 1.0), (7.75, 0.0), (8, 96)), fill=fill)
+    wide = warp_sample(cropped, Warp((16.0, 1.0), (0.0, 0.0), (128, 96)), fill=fill)
+    assert (wide.image == fill).all()
+    item = loading(fields=["binary"]).prepare(wide, split="train")
+    assert not item.valid.any()
+    assert not _level(item, "binary").supervised.any()
+
+
 def test_items_keep_the_fingerprint_of_their_definition() -> None:
     data = Dataset.online(
         Generator("bound", space=SplitSpace(sizes=((192, 128),), quality=())), 1

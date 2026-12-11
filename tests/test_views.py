@@ -931,8 +931,8 @@ def test_valid_region_requires_the_composed_warp_to_stay_inside() -> None:
     assert valid_region(right)[:, 1:].all() and not valid_region(right)[:, 0].any()
 
 
-def test_valid_region_checks_every_canvas_without_rounding() -> None:
-    """Drop a column that an intermediate canvas excludes at its continuous centre."""
+def test_valid_region_marks_chart_weight_lost_to_intermediate_fill() -> None:
+    """Drop a column that blends the fill an earlier step left behind."""
     from synth_plot.views import Warp, valid_region, warp_sample
 
     sample = chart(size=(128, 96))
@@ -940,12 +940,59 @@ def test_valid_region_checks_every_canvas_without_rounding() -> None:
     right = warp_sample(narrow, Warp((1, 1), (0.65, 0), (128, 96)))
     back = warp_sample(right, Warp((1, 1), (-1.4, 0), (128, 96)))
     region = valid_region(back)
-    # The composed affine is the identity. The centre 7.5 maps to 8.9, then to
-    # 8.25 on the 8-pixel canvas, which excludes it. Rounding to the pixel at
-    # 8.5 of the 128-pixel canvas, which maps inside, marks column 7 valid.
-    assert not region[:, 7].any()
+    # The composed affine is the identity, but column 7 blends the fill past the
+    # 8-pixel canvas, and column 0 blends the fill at its left edge. Both have
+    # a chart weight below one. Rounding to a pixel marks them valid.
     assert not region[:, 7:].any()
-    assert region[:, :7].all()
+    assert not region[:, 0].any()
+    assert region[:, 1:7].all()
+
+
+def test_valid_region_follows_the_resampled_image() -> None:
+    """Mark no pixel valid when a crop erased the whole chart from the image."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(128, 96))
+    fill = (12, 34, 56)
+    assert not (sample.image == fill).all(-1).any()
+    cropped = warp_sample(sample, Warp((1, 1), (7.75, 0), (8, 96)), fill=fill)
+    wide = warp_sample(cropped, Warp((16, 1), (0, 0), (128, 96)), fill=fill)
+    assert (wide.image == fill).all()
+    assert not valid_region(wide).any()
+
+
+@pytest.mark.parametrize(
+    "steps",
+    (
+        pytest.param(
+            [((1, 1), (1.25, 0), (128, 96)), ((1, 1), (-0.5, 0), (128, 96))], id="shift"
+        ),
+        pytest.param(
+            [((1, 1), (7.75, 0), (8, 96)), ((16, 1), (0, 0), (128, 96))], id="crop"
+        ),
+        pytest.param(
+            [((1, 1), (0, 0), (64, 96)), ((1, 1), (0, 0), (128, 96))], id="crop-pad"
+        ),
+        pytest.param(
+            [((0.5, 0.5), (2.25, 0), (64, 48)), ((2, 2), (0.5, 0), (128, 96))],
+            id="scale",
+        ),
+    ),
+)
+def test_valid_region_is_false_wherever_the_image_is_fill(
+    steps: list[tuple[tuple[float, float], tuple[float, float], tuple[int, int]]],
+) -> None:
+    """Check the mask against the image of the same warp chain."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    fill = (12, 34, 56)
+    warped = chart(size=(128, 96))
+    for scale, offset, size in steps:
+        warped = warp_sample(warped, Warp(scale, offset, size), fill=fill)
+    is_fill = (warped.image == fill).all(-1)
+    valid = valid_region(warped)
+    assert not (valid & is_fill).any()
+    assert valid.any() or is_fill.all()
 
 
 def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:

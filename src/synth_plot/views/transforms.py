@@ -442,6 +442,40 @@ def _resampler(
     return resample
 
 
+def _bilinear(
+    image: Image.Image, warp: Warp, fill: float | tuple[int, int, int]
+) -> Image.Image:
+    """Resample an image with the affine bilinear transform of a warp.
+
+    This is the one place that samples a source canvas without an area filter.
+    Pixels whose centre maps outside the canvas take the fill color.
+
+    Args:
+        image: An RGB image, or a float plane when the fill is a number.
+        warp: Affine source-to-output mapping and output dimensions.
+        fill: Value of the pixels that map outside the canvas.
+
+    Returns:
+        The image on the warp's output canvas.
+    """
+    inverse = warp.inverse(image.size)
+    matrix = (
+        inverse.scale[0],
+        0,
+        inverse.offset[0],
+        0,
+        inverse.scale[1],
+        inverse.offset[1],
+    )
+    return image.transform(
+        warp.size,
+        Image.Transform.AFFINE,
+        matrix,
+        resample=Image.Resampling.BILINEAR,
+        fillcolor=fill,
+    )
+
+
 def _warp_raster(
     source: Array, warp: Warp, *, antialias: bool, fill: tuple[int, int, int]
 ) -> tuple[Array, Callable[[Array], Array]]:
@@ -465,34 +499,18 @@ def _warp_raster(
             image, content, Image.Resampling.BILINEAR, Image.new("RGB", warp.size, fill)
         )
         return warped, resampler
-    inverse = warp.inverse((old_width, old_height))
-    matrix = (
-        inverse.scale[0],
-        0,
-        inverse.offset[0],
-        0,
-        inverse.scale[1],
-        inverse.offset[1],
-    )
-    warped = np.asarray(
-        image.transform(
-            warp.size,
-            Image.Transform.AFFINE,
-            matrix,
-            resample=Image.Resampling.BILINEAR,
-            fillcolor=fill,
-        )
-    )
-    return warped, resampler
+    return np.asarray(_bilinear(image, warp, fill)), resampler
 
 
 def valid_region(sample: Sample) -> Array:
     """Mark the pixels that show the chart that was warped.
 
-    A pixel is valid when its centre, mapped back through the recorded steps
-    without rounding, lies inside the source canvas and inside the output
-    canvas of every earlier step, so a crop followed by a pad back marks only
-    the kept pixels.
+    A plane of ones at the recorded source size is resampled through each
+    recorded step with the image's own bilinear sampling and a fill of zero. A
+    pixel is valid when no fill reached it, so it shows the chart at full
+    weight. Antialiased steps are replayed with the same bilinear sampling;
+    their content rectangle is exact because it has whole pixels, and only the
+    filter support inside it can differ next to fill that an earlier step left.
 
     Args:
         sample: A chart, with or without a recorded warp.
@@ -504,18 +522,10 @@ def valid_region(sample: Sample) -> Array:
     if (recorded := _recorded_warp(sample)) is None:
         return np.ones(sample.image.shape[:2], dtype=bool)
     source = convert(recorded["source"], tuple[int, int])
-    steps = _recorded_steps(recorded)
-    canvases = [source, *(step.size for step in steps[:-1])]
-    width, height = steps[-1].size
-    x, y = np.arange(width) + 0.5, np.arange(height) + 0.5
-    columns, rows = np.ones(width, dtype=bool), np.ones(height, dtype=bool)
-    for step, canvas in zip(reversed(steps), reversed(canvases), strict=True):
-        inverse = step.inverse(canvas)
-        x = x * inverse.scale[0] + inverse.offset[0]
-        y = y * inverse.scale[1] + inverse.offset[1]
-        columns &= (0 <= x) & (x < canvas[0])
-        rows &= (0 <= y) & (y < canvas[1])
-    return rows[:, None] & columns[None, :]
+    weight = Image.fromarray(np.ones(source[::-1], dtype=np.float32))
+    for step in _recorded_steps(recorded):
+        weight = _bilinear(weight, step, 0.0)
+    return np.asarray(weight) >= 1 - 1e-6
 
 
 def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:
