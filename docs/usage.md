@@ -342,7 +342,14 @@ and is never supervised. `batch.valid` marks the pixels that show a chart.
 index, and `sample_id` that reload a chart. `batch.fields` holds only the
 fields that the split loads, then `series_present`, and a missing field
 raises a `KeyError` that names the split. A `predict` batch has no
-fields. Use `batch.to(device)` to move every tensor.
+fields. Use `batch.to(device)` to move every tensor. The record
+coordinates (`keypoints`, `points`, `boxes`, and `plot_box`) are float64 in
+the collated batch, and `batch.to(device, coordinates=torch.float32)` casts
+them on the way. Without `coordinates`, they stay float64, except on MPS,
+which has no float64, where they become float32. Float32 keeps about
+1e-4 px at 1024 px. Images, masks, dense fields, labels, and the other
+integer tensors keep their dtypes. Check coordinates against the source on
+the float64 host batch.
 
 Select from a batch without copying. `batch[i]` is chart `i` with the same
 field access and no leading `N` axis, and `batch[a:b]` keeps the axis, like

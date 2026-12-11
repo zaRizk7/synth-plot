@@ -1259,3 +1259,55 @@ def test_collate_rejects_items_of_another_definition() -> None:
     batch = Collate(both, "train")([prepared[0]])
     amodal = batch.fields["amodal"]
     assert isinstance(amodal, dict) and list(amodal) == [1, 8]
+
+
+def test_batch_moves_coordinates_in_a_chosen_dtype() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import BoxBatch, KeypointBatch, PointBatch
+
+    defn = loading(fields=["binary", "keypoints", "points", "boxes", "plot_box"])
+    batch = Collate(defn, "train")([defn.prepare(chart(), split="train")])
+    moved = batch.to("cpu", coordinates=torch.float32)
+    keypoints, points, boxes = (moved.fields[name] for name in FIELDS[8:11])
+    assert isinstance(keypoints, KeypointBatch) and isinstance(points, PointBatch)
+    assert isinstance(boxes, BoxBatch)
+    plot_box = moved.fields["plot_box"]
+    assert isinstance(plot_box, torch.Tensor)
+    for coordinates in (keypoints.keypoints, points.points, boxes.boxes, plot_box):
+        assert coordinates.dtype == torch.float32
+    kept = [tensor.dtype for tensor in _tensors(batch.to("cpu"))]
+    assert kept == [tensor.dtype for tensor in _tensors(batch)]
+    assert kept.count(torch.float64) == 4
+    for before, after in zip(_tensors(batch), _tensors(moved), strict=True):
+        if before.dtype != torch.float64:
+            assert after.dtype == before.dtype and torch.equal(before, after)
+        else:
+            torch.testing.assert_close(after, before.float())
+    assert boxes.labels.dtype == torch.int64 and boxes.present.dtype == torch.bool
+    assert moved.image.dtype == torch.uint8 and moved.valid.dtype == torch.bool
+    with pytest.raises(ValueError, match="coordinates needs a floating dtype"):
+        batch.to("cpu", coordinates=torch.int64)
+
+
+def test_record_batches_move_to_mps() -> None:
+    torch = pytest.importorskip("torch")
+    if not torch.backends.mps.is_available():
+        pytest.skip("needs an MPS device")
+    from synth_plot.torch.collate import BoxBatch
+
+    data = synth_plot.Dataset.online(
+        synth_plot.Generator(
+            "mps", space=synth_plot.SplitSpace(sizes=((192, 128),), quality=())
+        ),
+        2,
+    )
+    defn = loading(fields=["binary", "keypoints", "points", "boxes", "plot_box"])
+    batch = next(iter(defn.loader(data, batch_size=2)))
+    moved = batch.to("mps")
+    assert all(tensor.device.type == "mps" for tensor in _tensors(moved))
+    boxes = moved.fields["boxes"]
+    assert isinstance(boxes, BoxBatch) and boxes.boxes.dtype == torch.float32
+    host = batch.fields["boxes"]
+    assert isinstance(host, BoxBatch)
+    torch.testing.assert_close(boxes.boxes.cpu(), host.boxes.float())

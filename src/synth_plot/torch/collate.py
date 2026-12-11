@@ -131,7 +131,8 @@ class Batch(Struct):
 
     A dense field is a table of `FieldTensor` keyed by stride. `keypoints`,
     `points`, and `boxes` are `KeypointBatch`, `PointBatch`, and `BoxBatch`
-    in their frames, as float64. `plot_box` is an (N, 4) float64 tensor,
+    in their frames, as float64 until `to` casts them. `plot_box` is an
+    (N, 4) float64 tensor,
     `coordinates` a list of output-pixel `Coordinates`, and `series_present`
     an (N, S) bool tensor.
     """
@@ -206,17 +207,44 @@ class Batch(Struct):
             ),
         )
 
-    def to(self, device: torch.device | str, non_blocking: bool = False) -> Batch:
+    def to(
+        self,
+        device: torch.device | str,
+        non_blocking: bool = False,
+        *,
+        coordinates: torch.dtype | None = None,
+    ) -> Batch:
         """Move every tensor to a device.
+
+        The record coordinates, which are the batch's only float64 tensors,
+        take the `coordinates` dtype. Images, masks, dense fields, and
+        integer tensors keep their dtypes.
 
         Args:
             device: Device to move the tensors to.
             non_blocking: Copy asynchronously when the source is pinned.
+            coordinates: Floating dtype of the keypoints, points, boxes, and
+                plot boxes. None keeps float64, except on MPS, which has no
+                float64 and gets float32.
 
         Returns:
             A batch with its tensors on the device.
+
+        Raises:
+            ValueError: `coordinates` is not a floating dtype.
         """
-        return self._map(lambda tensor: tensor.to(device, non_blocking=non_blocking))
+        if coordinates is not None and not coordinates.is_floating_point:
+            raise ValueError(f"coordinates needs a floating dtype, not {coordinates}")
+        target = torch.device(device)
+        if coordinates is None:
+            coordinates = torch.float32 if target.type == "mps" else torch.float64
+        return self._map(
+            lambda tensor: tensor.to(
+                target,
+                dtype=coordinates if tensor.dtype == torch.float64 else tensor.dtype,
+                non_blocking=non_blocking,
+            )
+        )
 
     def pin_memory(self) -> Batch:
         """Pin every tensor for PyTorch's data loader.
