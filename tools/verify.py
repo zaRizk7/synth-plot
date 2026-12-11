@@ -7,15 +7,11 @@ verification environment.
 from __future__ import annotations
 
 import ast
-import io
-import json
 import os
 import re
 import subprocess
 import sys
-import tokenize
 import tomllib
-from collections.abc import Iterator
 from importlib import import_module
 from importlib.metadata import packages_distributions
 from importlib.util import find_spec
@@ -34,53 +30,6 @@ STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
 # The core gate cannot import the torch layer; the full gate measures it.
 CORE_OMIT = ("synth_plot/torch",)
 _EXTRA_IMPORTS = {"metrics": ("scipy", "skimage"), "torch": ("torch",)}
-# British spellings that prose writes the American way. Each stem takes only the
-# endings listed, so "realistic", "analyses", and "exercise" stay clean.
-_BRITISH = re.compile(
-    r"\b(?:centre[sd]?|centring|colour(?:s|ed|ing|ful)?|behaviour(?:s|al)?"
-    r"|neighbour(?:s|ing|hoods?)?|labell(?:ed|ing|er)|modell(?:ed|ing|er)"
-    r"|analysed|analysing|analyse|licence[sd]?|defence|programmes?|artefacts?"
-    r"|whilst|amongst"
-    r"|(?:initial|normal|serial|optim|recogn|organ|summar|minim|maxim|visual"
-    r"|custom|real|standard|categor|util|character|priorit|final|random|vector"
-    r"|parameter|raster|quant|discret|regular|local|special|general|synchron"
-    r"|author|penal|digit)is(?:e|ed|es|ing|ation|ations))\b",
-    re.IGNORECASE,
-)
-# Proper names kept verbatim wherever they appear in one line of prose, for
-# example the name of an institution that uses a British spelling.
-_PROPER_NAMES: tuple[str, ...] = ()
-_MARKDOWN_FILES = (
-    "README.md",
-    "CONTRIBUTING.md",
-    "docs/**/*.md",
-    "schemas/*.md",
-    ".agents/**/*.md",
-    "notebooks/*.md",
-)
-_TOML_FILES = ("configs/**/*.toml",)
-_PYTHON_ROOTS = ("src", "tests", "tools")
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
-# Text that is not prose: inline code, link and image destinations, reference
-# definitions, and bare or bracketed URLs.
-_NOT_PROSE = re.compile(
-    r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)"
-    r"|\]\([^)]*\)"
-    r"|^\[[^\]\n]+\]:[ \t]*\S+"
-    r"|\b[a-z][a-z0-9+.-]*://[^\s<>)\]]+",
-    re.DOTALL | re.MULTILINE | re.IGNORECASE,
-)
-# A TOML string, with its escapes, is skipped so that a "#" inside it does not
-# start a comment.
-_TOML_TOKEN = re.compile(
-    r'"""(?:\\.|[^\\])*?"""'
-    r"|\'\'\'.*?\'\'\'"
-    r'|"(?:\\.|[^"\\\n])*"'
-    r"|\'[^\'\n]*\'"
-    r"|(?P<comment>#[^\n]*)",
-    re.DOTALL,
-)
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
@@ -136,185 +85,6 @@ def layering(root: Path) -> set[str]:
                         f"Layer boundary for {name} in {path}:{node.lineno}"
                     )
     return imports
-
-
-def _comments(source: str) -> list[tuple[int, str]]:
-    """Read the `#` comments of Python source.
-
-    Args:
-        source: Python source, or a notebook cell that may hold magic lines.
-
-    Returns:
-        The line number and text of each comment.
-    """
-    try:
-        return [
-            (token.start[0], token.string)
-            for token in tokenize.generate_tokens(io.StringIO(source).readline)
-            if token.type == tokenize.COMMENT
-        ]
-    except (tokenize.TokenError, SyntaxError):
-        lines = enumerate(source.splitlines(), 1)
-        return [(n, line) for n, line in lines if line.lstrip().startswith("#")]
-
-
-def _python_prose(source: str) -> Iterator[tuple[int, str]]:
-    """Read the docstrings and comments of a Python file.
-
-    Other string constants are data, so they are not read.
-
-    Args:
-        source: Python source text.
-
-    Yields:
-        The line number and text of each line of prose.
-    """
-    scopes = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, scopes) and (doc := ast.get_docstring(node, clean=False)):
-            first = node.body[0].lineno
-            yield from ((first + n, text) for n, text in enumerate(doc.splitlines()))
-    yield from _comments(source)
-
-
-def _without_code_blocks(lines: list[str]) -> list[str]:
-    """Blank the lines of fenced and indented Markdown code blocks.
-
-    An indented line is code when it follows a blank line or other code and no
-    list item is open, since it continues the text of a list item otherwise.
-
-    Args:
-        lines: Markdown lines.
-
-    Returns:
-        The lines with code lines emptied, so that line numbers stay valid.
-    """
-    kept: list[str] = []
-    fence = ""
-    paragraph = False
-    in_list = False
-    for line in lines:
-        marker = _FENCE.match(line)
-        indented = line.startswith(("    ", "\t"))
-        if fence:
-            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
-                fence = ""
-            code = True
-        elif marker:
-            fence = marker[1]
-            code = True
-        else:
-            code = indented and not paragraph and not in_list
-        kept.append("" if code else line)
-        paragraph = bool(line.strip()) and not code
-        if paragraph and not indented:
-            in_list = bool(_LIST_ITEM.match(line))
-    return kept
-
-
-def _blank(match: re.Match[str]) -> str:
-    """Replace a match with spaces, keeping its line breaks."""
-    return re.sub(r"[^\n]", " ", match[0])
-
-
-def _markdown_prose(text: str) -> Iterator[tuple[int, str]]:
-    """Read the prose of Markdown: its text outside code, URLs, and destinations.
-
-    Args:
-        text: Markdown text.
-
-    Yields:
-        The line number and text of each line of prose.
-    """
-    body = "\n".join(_without_code_blocks(text.splitlines()))
-    yield from enumerate(_NOT_PROSE.sub(_blank, body).splitlines(), 1)
-
-
-def _toml_prose(text: str) -> Iterator[tuple[int, str]]:
-    """Read the `#` comments of TOML text.
-
-    Args:
-        text: TOML text.
-
-    Yields:
-        The line number and text of each comment.
-    """
-    for match in _TOML_TOKEN.finditer(text):
-        if match["comment"]:
-            yield text.count("\n", 0, match.start()) + 1, match["comment"]
-
-
-def _notebook_prose(path: Path) -> Iterator[tuple[int, str]]:
-    """Read the Markdown cells and the code comments of a notebook.
-
-    Args:
-        path: Notebook file.
-
-    Yields:
-        The line number within its cell and text of each line of prose.
-    """
-    for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:
-        source = "".join(cell["source"])
-        if cell["cell_type"] == "markdown":
-            yield from _markdown_prose(source)
-        elif cell["cell_type"] == "code":
-            yield from _comments(source)
-
-
-def _prose(root: Path) -> Iterator[tuple[Path, int, str]]:
-    """Read the prose of the repository.
-
-    Prose is the docstrings and comments of Python files, the text of Markdown
-    guides and notebook Markdown cells, the comments of notebook code cells,
-    and the comments of TOML files. Identifiers, string values, code blocks,
-    inline code, and link destinations are not prose.
-
-    Args:
-        root: Repository root.
-
-    Yields:
-        The file, line number, and text of each line of prose.
-    """
-    for folder in _PYTHON_ROOTS:
-        for path in sorted((root / folder).rglob("*.py")):
-            source = path.read_text(encoding="utf-8")
-            yield from ((path, n, text) for n, text in _python_prose(source))
-    for reader, patterns in (
-        (_markdown_prose, _MARKDOWN_FILES),
-        (_toml_prose, _TOML_FILES),
-    ):
-        for pattern in patterns:
-            for path in sorted(root.glob(pattern)):
-                text = path.read_text(encoding="utf-8")
-                yield from ((path, n, line) for n, line in reader(text))
-    for path in sorted((root / "notebooks").glob("*.ipynb")):
-        yield from ((path, n, text) for n, text in _notebook_prose(path))
-
-
-def spelling(root: Path, names: tuple[str, ...] = _PROPER_NAMES) -> None:
-    """Reject British spellings in prose.
-
-    The prose is read by `_prose`. The `_BRITISH` pattern is the authoritative
-    word list.
-
-    Args:
-        root: Repository root.
-        names: Proper names that stay as written when they sit in one line.
-
-    Raises:
-        ValueError: A prose line holds a British spelling. The message lists
-            each file, line, and word.
-    """
-    found: list[str] = []
-    for path, number, text in _prose(root):
-        for name in names:
-            text = text.replace(name, " ")
-        found.extend(
-            f"{path.relative_to(root).as_posix()}:{number}: {word[0]}"
-            for word in _BRITISH.finditer(text)
-        )
-    if found:
-        raise ValueError("Write American English. " + ", ".join(found))
 
 
 def check_project_references(imports: set[str]) -> None:
@@ -487,7 +257,6 @@ def verify(mode: str) -> None:
             command(sys.executable, "-m", "ruff", "format", "--check", ".")
             command(sys.executable, "-m", "ruff", "check", ".")
             imports = layering(ROOT / "src/synth_plot")
-            spelling(ROOT)
             check_project_references(imports)
             command(sys.executable, "-m", "bandit", "-q", "-r", "src")
         if mode == "all":

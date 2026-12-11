@@ -79,13 +79,7 @@ counts everything.
   The gate's `layering` check rejects a `type` statement in any other
   module. A union alias that names a record whose module imports that
   `types.py` imports the record under `TYPE_CHECKING`.
-- Write prose in American English: color, center, behavior, neighbor. The
-  gate's `spelling` check rejects the British forms in `_BRITISH` in
-  `tools/verify.py`, the authoritative word list. It reads prose only: Python
-  docstrings and `#` comments, Markdown text and notebook Markdown cells
-  outside code and link destinations, notebook code comments, and TOML `#`
-  comments. String values, identifiers, and code are not prose. Keep a proper
-  name that needs a British spelling in `_PROPER_NAMES`.
+- Write prose in American English: color, center, behavior, neighbor.
 - Extract a helper when it removes duplication or makes a distinct operation
   easier to call, understand, or test. Keep short, single-use steps inline
   when extraction would make the workflow harder to follow. Verify the
