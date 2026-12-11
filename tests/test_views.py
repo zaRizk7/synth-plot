@@ -774,11 +774,23 @@ def test_occlusion_hides_landmarks_without_landmark_maps() -> None:
     assert "landmark" not in result.maps
 
 
-def _warp_source(sample: Sample) -> JSON:
-    """Read the source size recorded in a sample's warp."""
+def _warp_document(sample: Sample) -> dict[str, JSON]:
+    """Read the warp recorded in a sample's metadata."""
     recorded = sample.metadata["warp"]
     assert isinstance(recorded, dict)
-    return recorded["source"]
+    return recorded
+
+
+def _warp_source(sample: Sample) -> JSON:
+    """Read the source size recorded in a sample's warp."""
+    return _warp_document(sample)["source"]
+
+
+def _warp_steps(sample: Sample) -> list[dict[str, JSON]]:
+    """Read the steps recorded in a sample's warp."""
+    steps = _warp_document(sample)["steps"]
+    assert isinstance(steps, list)
+    return [step for step in steps if isinstance(step, dict)]
 
 
 def test_warp_can_skip_maps() -> None:
@@ -1007,6 +1019,61 @@ def test_valid_region_is_false_wherever_the_image_is_fill(
     valid = valid_region(warped)
     assert not (valid & is_fill).any()
     assert valid.any() or is_fill.all()
+
+
+def test_valid_region_follows_an_antialiased_resize_of_a_chained_chart() -> None:
+    """Mark nothing valid where a resize leaves only fill in the image."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    fill = (12, 34, 56)
+    sample = chart()
+    assert not (sample.image == fill).all(-1).any()
+    crop = warp_sample(sample, Warp((1, 1), (0, 0), (2, 2)), fill=fill)
+    padded = warp_sample(crop, Warp((1, 1), (47, 31), (384, 256)), fill=fill)
+    small = warp_sample(
+        padded,
+        Warp((4 / 384, 4 / 256), (0, 0), (4, 4)),
+        antialias=True,
+        fill=fill,
+    )
+    # The 2 by 2 patch holds a chart weight of about 0.0008 in the corner pixel.
+    assert (small.image == fill).all()
+    assert not valid_region(small).any()
+
+
+def test_warp_sample_records_which_steps_were_antialiased() -> None:
+    """Keep the flag beside each step so that a replay can use the same sampler."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(128, 96))
+    half = warp_sample(sample, Warp((0.5, 0.5), (0, 0), (64, 48)), antialias=True)
+    shifted = warp_sample(half, Warp((1, 1), (1, 0), (64, 48)))
+    assert [step.get("antialias") for step in _warp_steps(half)] == [True]
+    assert [step.get("antialias") for step in _warp_steps(shifted)] == [True, None]
+    assert "antialias" not in _warp_document(shifted)
+    wide = warp_sample(shifted, Warp((2, 2), (0, 0), (128, 96)), antialias=True)
+    assert [step.get("antialias") for step in _warp_steps(wide)] == [True, None, True]
+
+
+def test_bilinear_chains_keep_their_record_and_sample_id() -> None:
+    """Pin the metadata of a chain without antialiasing to its earlier bytes."""
+    from synth_plot.views import Warp, warp_sample
+
+    once = warp_sample(chart(size=(128, 96)), Warp((0.5, 0.5), (1.25, 2.0), (64, 48)))
+    twice = warp_sample(once, Warp((2.0, 2.0), (0.0, 0.5), (128, 96)))
+    assert twice.metadata["warp"] == {
+        "scale": [1.0, 1.0],
+        "offset": [2.5, 4.5],
+        "size": [128, 96],
+        "source": [128, 96],
+        "steps": [
+            {"scale": [0.5, 0.5], "offset": [1.25, 2.0], "size": [64, 48]},
+            {"scale": [2.0, 2.0], "offset": [0.0, 0.5], "size": [128, 96]},
+        ],
+    }
+    assert twice.metadata["sample_id"] == (
+        "9c0c48427026e8f2021ef2bddab20f66ee2f5318c578f010b82b783a892f8819"
+    )
 
 
 def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:

@@ -271,7 +271,9 @@ def view_pair(
         metadata.pop("warp", None)
     else:
         height, width = sample.image.shape[:2]
-        metadata["warp"] = chain_document(warps, (width, height))
+        metadata["warp"] = chain_document(
+            [(warp, False) for warp in warps], (width, height)
+        )
     metadata.update(
         {
             "sample_id": view_id,

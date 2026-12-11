@@ -129,7 +129,8 @@ def apply_geometry(
 
     Returns:
         The warped chart and a boolean `(H, W)` mask that is true where the
-        output pixel centre lies inside the placed chart.
+        output pixel holds the placed chart at full weight, so it is false
+        outside the placed rectangle and wherever the chart had no pixels.
     """
     width, height = transform.source
     if transform.warp == Warp((1.0, 1.0), (0.0, 0.0), (width, height)):
@@ -137,10 +138,7 @@ def apply_geometry(
     warped = warp_sample(
         sample, transform.warp, maps=maps, antialias=True, fill=geometry.fill
     )
-    left, top, right, bottom = (int(edge) for edge in transform.content())
-    inside = np.zeros(warped.image.shape[:2], dtype=bool)
-    inside[top:bottom, left:right] = True
-    return warped, valid_region(warped) & inside
+    return warped, valid_region(warped)
 
 
 def choose_size(geometry: Geometry, *, key: str) -> int:

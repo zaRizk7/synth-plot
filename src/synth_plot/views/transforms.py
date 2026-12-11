@@ -374,20 +374,28 @@ def _antialiased_content(
     return int(warp.offset[0]), int(warp.offset[1]), sizes[0], sizes[1]
 
 
-def _paste_resized(
-    plane: Image.Image,
-    content: tuple[int, int, int, int],
+def _resized(
+    image: Image.Image,
+    warp: Warp,
     resample: Image.Resampling,
-    canvas: Image.Image,
-) -> Array:
-    """Resize one plane to the content size and paste it on a canvas.
+    fill: float | tuple[int, int, int],
+) -> Image.Image:
+    """Resize an image to the content rectangle of a warp and pad the rest.
+
+    Args:
+        image: An RGB image, or a float plane when the fill is a number.
+        warp: Affine source-to-output mapping and output dimensions, with the
+            whole-pixel content that an antialiased warp needs.
+        resample: Filter that resizes the content.
+        fill: Value of the pixels outside the content rectangle.
 
     Returns:
-        The canvas pixels.
+        The image on the warp's output canvas.
     """
-    left, top, width, height = content
-    canvas.paste(plane.resize((width, height), resample), (left, top))
-    return np.asarray(canvas)
+    left, top, width, height = _antialiased_content(warp, image.size)
+    canvas = Image.new(image.mode, warp.size, fill)
+    canvas.paste(image.resize((width, height), resample), (left, top))
+    return canvas
 
 
 def _nearest_resampler(
@@ -419,8 +427,7 @@ def _resampler(
     """
     if not antialias:
         return _nearest_resampler(*_centres(warp, source), source)
-    content = _antialiased_content(warp, source)
-    left, top, width, height = content
+    left, top, width, height = _antialiased_content(warp, source)
     x = np.floor((np.arange(warp.size[0]) - left + 0.5) * source[0] / width).astype(int)
     y = np.floor((np.arange(warp.size[1]) - top + 0.5) * source[1] / height).astype(int)
     valid = ((0 <= y) & (y < source[1]))[:, None] & ((0 <= x) & (x < source[0]))[
@@ -434,11 +441,8 @@ def _resampler(
         planes = values.reshape(-1, *values.shape[-2:]).astype(np.float32)
         averaged = np.empty((len(planes), warp.size[1], warp.size[0]), np.float32)
         for index, plane in enumerate(planes):
-            averaged[index] = _paste_resized(
-                Image.fromarray(plane),
-                content,
-                Image.Resampling.BOX,
-                Image.new("F", warp.size, 0.0),
+            averaged[index] = np.asarray(
+                _resized(Image.fromarray(plane), warp, Image.Resampling.BOX, 0.0)
             )
         shape = (*values.shape[:-2], warp.size[1], warp.size[0])
         return averaged.reshape(shape).astype(values.dtype)
@@ -480,6 +484,32 @@ def _bilinear(
     )
 
 
+def _sampled(
+    image: Image.Image,
+    warp: Warp,
+    antialias: bool,
+    fill: float | tuple[int, int, int],
+) -> Image.Image:
+    """Resample an image with the sampler that a warp step records.
+
+    The chart and the plane of weights that marks its pixels both go through
+    this one function, so that they cannot disagree about the filter.
+
+    Args:
+        image: An RGB image, or a float plane when the fill is a number.
+        warp: Affine source-to-output mapping and output dimensions.
+        antialias: Resize into the content rectangle with the bilinear filter
+            instead of sampling the affine at the output pixel centres.
+        fill: Value of the pixels that the chart does not reach.
+
+    Returns:
+        The image on the warp's output canvas.
+    """
+    if antialias:
+        return _resized(image, warp, Image.Resampling.BILINEAR, fill)
+    return _bilinear(image, warp, fill)
+
+
 def _warp_raster(
     source: Array, warp: Warp, *, antialias: bool, fill: tuple[int, int, int]
 ) -> tuple[Array, Callable[[Array], Array]]:
@@ -496,25 +526,17 @@ def _warp_raster(
     """
     old_height, old_width = source.shape[:2]
     resampler = _resampler(warp, (old_width, old_height), antialias)
-    image = Image.fromarray(source)
-    if antialias:
-        content = _antialiased_content(warp, (old_width, old_height))
-        warped = _paste_resized(
-            image, content, Image.Resampling.BILINEAR, Image.new("RGB", warp.size, fill)
-        )
-        return warped, resampler
-    return np.asarray(_bilinear(image, warp, fill)), resampler
+    warped = _sampled(Image.fromarray(source), warp, antialias, fill)
+    return np.asarray(warped), resampler
 
 
 def valid_region(sample: Sample) -> Array:
     """Mark the pixels that show the chart that was warped.
 
-    A plane of ones at the recorded source size is resampled through each
-    recorded step with the image's own bilinear sampling and a fill of zero. A
-    pixel is valid when no fill reached it, so it shows the chart at full
-    weight. Antialiased steps are replayed with the same bilinear sampling;
-    their content rectangle is exact because it has whole pixels, and only the
-    filter support inside it can differ next to fill that an earlier step left.
+    A plane of ones at the recorded source size goes through each recorded
+    step with the sampler that the image used there and a fill of zero. A pixel
+    is valid when its chart weight is at least `1 - 1e-6`, so a fill
+    contribution below one millionth is ignored.
 
     Args:
         sample: A chart, with or without a recorded warp.
@@ -527,8 +549,8 @@ def valid_region(sample: Sample) -> Array:
         return np.ones(sample.image.shape[:2], dtype=bool)
     source = convert(recorded["source"], tuple[int, int])
     weight = Image.fromarray(np.ones(source[::-1], dtype=np.float32))
-    for step in _recorded_steps(recorded):
-        weight = _bilinear(weight, step, 0.0)
+    for step, antialias in _recorded_steps(recorded):
+        weight = _sampled(weight, step, antialias, 0.0)
     return np.asarray(weight) >= 1 - 1e-6
 
 
@@ -579,16 +601,21 @@ def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:
     return None
 
 
-def _recorded_steps(recorded: dict[str, JSON]) -> list[Warp]:
+def _recorded_steps(recorded: dict[str, JSON]) -> list[tuple[Warp, bool]]:
     """Read the steps of a recorded warp chain.
 
     Returns:
-        Each step's warp in order. A record without steps is one step.
+        Each step's warp and whether the image was resized with an antialiased
+        filter, in order. A step without the flag was sampled bilinearly. A
+        record without steps is one bilinear step.
     """
     steps = recorded.get("steps")
     if steps is None:
-        return [convert(recorded, Warp)]
-    return convert(steps, list[Warp])
+        return [(convert(recorded, Warp), False)]
+    return [
+        (convert(step, Warp), isinstance(step, dict) and step.get("antialias") is True)
+        for step in cast("list[JSON]", steps)
+    ]
 
 
 def _composed(steps: list[Warp]) -> Warp:
@@ -606,28 +633,36 @@ def _composed(steps: list[Warp]) -> Warp:
     return composed
 
 
-def chain_document(steps: list[Warp], source: tuple[int, int]) -> dict[str, JSON]:
+def chain_document(
+    steps: list[tuple[Warp, bool]], source: tuple[int, int]
+) -> dict[str, JSON]:
     """Record a chain of warps from a source chart.
 
     Args:
-        steps: Warps in the order they were applied, at least one.
+        steps: Warps in the order they were applied, at least one, each with
+            whether its image was resized with an antialiased filter.
         source: Width and height of the chart that the first step warps.
 
     Returns:
         The composed affine, output size, and source size, with each step's
-        affine and output size under `steps`.
+        affine and output size under `steps`. An antialiased step also holds
+        `"antialias": true`, and every other step is bilinear.
     """
-    document = _composed(steps).document(source)
-    document["steps"] = [step.document() for step in steps]
+    document = _composed([warp for warp, _ in steps]).document(source)
+    document["steps"] = [
+        {**warp.document(), **({"antialias": True} if antialias else {})}
+        for warp, antialias in steps
+    ]
     return document
 
 
-def _chained_document(sample: Sample, warp: Warp) -> dict[str, JSON]:
+def _chained_document(sample: Sample, warp: Warp, antialias: bool) -> dict[str, JSON]:
     """Record a warp after any warp that produced the sample.
 
     Args:
         sample: The chart being warped.
         warp: Affine source-to-output mapping and output dimensions.
+        antialias: Whether the image was resized with an antialiased filter.
 
     Returns:
         A mapping from the first chart in the chain to the output, with the
@@ -636,13 +671,13 @@ def _chained_document(sample: Sample, warp: Warp) -> dict[str, JSON]:
     """
     if (recorded := _recorded_warp(sample)) is not None:
         source = convert(recorded["source"], tuple[int, int])
-        return chain_document([*_recorded_steps(recorded), warp], source)
+        return chain_document([*_recorded_steps(recorded), (warp, antialias)], source)
     height, width = sample.image.shape[:2]
-    return chain_document([warp], (width, height))
+    return chain_document([(warp, antialias)], (width, height))
 
 
 def _warp_metadata(
-    sample: Sample, warp: Warp, frame: Coordinates, warped: Array
+    sample: Sample, warp: Warp, frame: Coordinates, warped: Array, *, antialias: bool
 ) -> dict[str, JSON]:
     """Transform annotation geometry and record the source-to-output mapping.
 
@@ -660,7 +695,7 @@ def _warp_metadata(
         chart.update(
             {"pixel_scale": list(frame.scale), "pixel_offset": list(frame.offset)}
         )
-    metadata["warp"] = _chained_document(sample, warp)
+    metadata["warp"] = _chained_document(sample, warp, antialias)
     if "image_digest" in metadata:
         metadata["image_digest"] = byte_sha256(warped.tobytes())
     if isinstance(source_id := sample.metadata.get("sample_id"), str):
@@ -699,7 +734,9 @@ def warp_sample(
             other maps use the nearest pixel. This needs positive scales,
             integer offsets, and a source size times each scale that is a
             whole number of at least one pixel, so the content rectangle is
-            exact.
+            exact. The step is recorded with `"antialias": true`, and
+            `valid_region` replays it with the same filter, so it counts a
+            pixel as valid when its chart weight is at least `1 - 1e-6`.
         fill: Color of the output pixels outside the source canvas.
 
     Returns:
@@ -720,7 +757,7 @@ def warp_sample(
         name: dense[name] if name in dense else resample(sample.maps[name])
         for name in names
     }
-    metadata = _warp_metadata(sample, warp, frame, warped)
+    metadata = _warp_metadata(sample, warp, frame, warped, antialias=antialias)
     update_landmarks(
         instances,
         (height, width),

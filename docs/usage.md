@@ -504,11 +504,13 @@ evaluation includes each sample exactly once.
   `base_sample_id` to the view. A composed view records the combined
   geometry. `warp["source"]` is the width and height of the first chart in
   the chain, and warping a warped chart composes the two warps.
-  `warp["steps"]` lists each step's affine and output size. Call
-  `valid_region(view)` for the pixels that show the chart at full weight: it
-  resamples a plane of ones through the steps with the same bilinear
-  sampling as the image and drops every pixel that fill reached, so a crop
-  followed by a pad back marks only the kept pixels.
+  `warp["steps"]` lists each step's affine and output size, and marks a step
+  with `"antialias": true` when its image was resized with an antialiased
+  filter. Call `valid_region(view)` for the pixels that show the chart at full
+  weight: it resamples a plane of ones through the steps with the sampler the
+  image used at each step. A pixel is valid when its replayed chart weight is
+  at least 1 - 1e-6, so a fill contribution below one millionth is ignored,
+  and a crop followed by a pad back marks only the kept pixels.
   Pass a `profile` to change how a warp rebuilds its existing maps. Pass
   `maps=` to carry over only some maps, and `antialias=True` with whole-pixel
   offsets, positive scales, and a whole number of at least one pixel for the

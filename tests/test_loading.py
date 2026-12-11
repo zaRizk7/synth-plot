@@ -88,7 +88,7 @@ from synth_plot.storage.shards.records import (
     unpack_sample,
 )
 from synth_plot.storage.shards.writer import write_shards
-from synth_plot.views.transforms import Warp, warp_sample
+from synth_plot.views.transforms import Warp, valid_region, warp_sample
 
 
 def _level(item: Item, name: str) -> FieldMap:
@@ -1987,6 +1987,94 @@ def test_prepare_supervises_no_pixel_of_a_chart_cropped_away() -> None:
     item = loading(fields=["binary"]).prepare(wide, split="train")
     assert not item.valid.any()
     assert not _level(item, "binary").supervised.any()
+
+
+def test_prepare_supervises_no_pixel_of_a_chart_resized_to_fill() -> None:
+    """Load a 2 by 2 patch of chart that a 4 by 4 resize reduces to fill."""
+    fill = (12, 34, 56)
+    sample = chart()
+    assert not (sample.image == fill).all(-1).any()
+    crop = warp_sample(sample, Warp((1.0, 1.0), (0.0, 0.0), (2, 2)), fill=fill)
+    padded = warp_sample(crop, Warp((1.0, 1.0), (47.0, 31.0), (384, 256)), fill=fill)
+    size = {"width": 4, "height": 4}
+    geometry = {"mode": "resize", "size": size, "fill": list(fill)}
+    item = loading(fields=["binary"], geometry=geometry).prepare(padded, split="train")
+    assert (item.image == fill).all()
+    assert not item.valid.any()
+    assert not _level(item, "binary").supervised.any()
+
+
+def _triangle_resized(values: np.ndarray, size: int) -> np.ndarray:
+    """Average a row of weights with the triangle filter of a reduction.
+
+    The filter spans the scale on each side of the output centre and its
+    coefficients sum to one, as in a bilinear resize.
+
+    Returns:
+        `size` weights.
+    """
+    scale = len(values) / size
+    resized = np.empty(size)
+    for index in range(size):
+        centre = (index + 0.5) * scale
+        low = max(int(centre - scale + 0.5), 0)
+        high = min(int(centre + scale + 0.5), len(values))
+        columns = np.arange(low, high)
+        taps = np.clip(1 - np.abs((columns - centre + 0.5) / scale), 0, None)
+        resized[index] = (taps * values[low:high]).sum() / taps.sum()
+    return resized
+
+
+def test_letterbox_marks_the_pixels_that_hold_the_whole_chart_weight() -> None:
+    """Check the mask of a chained chart against an independent weight plane."""
+    fill = (12, 34, 56)
+    kept = warp_sample(
+        chart(size=(192, 128)), Warp((1.0, 1.0), (0.0, 0.0), (80, 128)), fill=fill
+    )
+    padded = warp_sample(kept, Warp((1.0, 1.0), (20.0, 0.0), (192, 128)), fill=fill)
+    columns = np.zeros(192)
+    columns[20:100] = 1.0
+    geometry = loading(
+        geometry={
+            "mode": "letterbox",
+            "size": {"width": 32, "height": 30},
+            "fill": list(fill),
+        }
+    ).geometry
+    transform = place((192, 128), Size(32, 30), geometry)
+    placed, mask = apply_geometry(padded, transform, geometry, maps=[])
+    left, top, right, bottom = (int(edge) for edge in transform.content())
+    expected = np.zeros((30, 32), dtype=bool)
+    expected[top:bottom, left:right] = _triangle_resized(columns, right - left) >= (
+        1 - 1e-6
+    )
+    assert (right - left, bottom - top) == (32, 21)
+    assert expected.sum() == 21 * 12
+    np.testing.assert_array_equal(mask, expected)
+    assert (placed.image[mask] != fill).any(-1).all()
+
+
+def test_placement_marks_the_content_rectangle_of_an_unwarped_chart() -> None:
+    """Let the replayed weights alone give the placed rectangle in every mode."""
+    for mode, align in product(
+        ("resize", "letterbox", "shorter_side"), ("center", "top_left")
+    ):
+        geometry = loading(
+            geometry={
+                "mode": mode,
+                "align": align,
+                "size": {"width": 512, "height": 384},
+            }
+        ).geometry
+        transform = place((1000, 600), Size(512, 384), geometry)
+        placed, mask = apply_geometry(
+            chart(size=(1000, 600)), transform, geometry, maps=[]
+        )
+        left, top, right, bottom = (int(edge) for edge in transform.content())
+        expected = np.zeros(placed.image.shape[:2], dtype=bool)
+        expected[top:bottom, left:right] = True
+        np.testing.assert_array_equal(valid_region(placed), expected, err_msg=mode)
+        np.testing.assert_array_equal(mask, expected, err_msg=mode)
 
 
 def test_items_keep_the_fingerprint_of_their_definition() -> None:
