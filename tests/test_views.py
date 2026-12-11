@@ -1055,6 +1055,32 @@ def test_warp_sample_records_which_steps_were_antialiased() -> None:
     assert [step.get("antialias") for step in _warp_steps(wide)] == [True, None, True]
 
 
+def test_the_antialias_flag_enters_the_sample_id() -> None:
+    """Give a different ID to the same affine when the pixels differ."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(192, 128))
+    # The bilinear ID is the value that bc918f5 gave for this chart and warp.
+    bilinear = warp_sample(sample, Warp((0.75, 1.5), (3.3, 2.1), (150, 200)))
+    assert bilinear.metadata["sample_id"] == (
+        "acec81a0d91a97508d0aa96558604e6ff7736ba42b12ac10ed24760bbb82b3a9"
+    )
+    warp = Warp((0.5, 0.5), (4, 2), (96, 64))
+    plain = warp_sample(sample, warp)
+    resized = warp_sample(sample, warp, antialias=True)
+    assert resized.metadata["sample_id"] != plain.metadata["sample_id"]
+    assert resized.metadata["base_sample_id"] == plain.metadata["base_sample_id"]
+    assert (
+        resized.metadata["sample_id"]
+        == warp_sample(sample, warp, antialias=True).metadata["sample_id"]
+    )
+    chained = warp_sample(resized, Warp((1, 1), (1, 0), (96, 64)))
+    assert (
+        chained.metadata["sample_id"]
+        != warp_sample(plain, Warp((1, 1), (1, 0), (96, 64))).metadata["sample_id"]
+    )
+
+
 def test_bilinear_chains_keep_their_record_and_sample_id() -> None:
     """Pin the metadata of a chain without antialiasing to its earlier bytes."""
     from synth_plot.views import Warp, warp_sample

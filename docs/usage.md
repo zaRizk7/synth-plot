@@ -503,7 +503,9 @@ evaluation includes each sample exactly once.
 - Read `view.metadata["warp"]` as the affine mapping from the chart named by
   `base_sample_id` to the view. A composed view records the combined
   geometry. `warp["source"]` is the width and height of the first chart in
-  the chain, and warping a warped chart composes the two warps.
+  the chain, and warping a warped chart composes the two warps. An
+  antialiased warp gets a different `sample_id` than a bilinear warp of the
+  same affine, because its pixels differ.
   `warp["steps"]` lists each step's affine and output size, and marks a step
   with `"antialias": true` when its image was resized with an antialiased
   filter. Call `valid_region(view)` for the pixels that show the chart at full

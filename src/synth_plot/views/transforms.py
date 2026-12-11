@@ -633,6 +633,17 @@ def _composed(steps: list[Warp]) -> Warp:
     return composed
 
 
+def _step_document(warp: Warp, antialias: bool) -> dict[str, JSON]:
+    """Record one step of a warp chain.
+
+    Returns:
+        The affine and output size, and `"antialias": true` for a step that
+        resized the image with an antialiased filter. A bilinear step has no
+        flag, so its document stays what it was before the flag existed.
+    """
+    return {**warp.document(), **({"antialias": True} if antialias else {})}
+
+
 def chain_document(
     steps: list[tuple[Warp, bool]], source: tuple[int, int]
 ) -> dict[str, JSON]:
@@ -649,10 +660,7 @@ def chain_document(
         `"antialias": true`, and every other step is bilinear.
     """
     document = _composed([warp for warp, _ in steps]).document(source)
-    document["steps"] = [
-        {**warp.document(), **({"antialias": True} if antialias else {})}
-        for warp, antialias in steps
-    ]
+    document["steps"] = [_step_document(warp, antialias) for warp, antialias in steps]
     return document
 
 
@@ -703,7 +711,7 @@ def _warp_metadata(
         chained = _recorded_warp(sample) is not None and isinstance(first, str)
         metadata["base_sample_id"] = first if chained else source_id
         metadata["sample_id"] = byte_sha256(
-            deterministic_msgpack([source_id, warp.document()])
+            deterministic_msgpack([source_id, _step_document(warp, antialias)])
         )
     return metadata
 
