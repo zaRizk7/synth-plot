@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Unpack
+from typing import TYPE_CHECKING, Any, Never, Unpack
 
 from msgspec import Struct, to_builtins
 from msgspec.structs import fields as struct_fields
@@ -289,16 +289,51 @@ _GEOMETRY_KEYS = frozenset(field.name for field in struct_fields(Geometry)) - {
 _SPLIT_KEYS = frozenset(field.name for field in struct_fields(SplitOverride))
 
 
+class ReadOnlyDict[K, V](dict[K, V]):
+    """A dict that rejects every change after it is built.
+
+    It stays a dict, so `to_builtins` and the fingerprint read it as one, and
+    it pickles through its items.
+    """
+
+    def _reject(self, *args: Any, **kwargs: Any) -> Never:
+        """Refuse a change.
+
+        Raises:
+            TypeError: Always.
+        """
+        raise TypeError(f"{type(self).__name__} is read-only")
+
+    __setitem__ = __delitem__ = __ior__ = _reject
+    clear = pop = popitem = setdefault = update = _reject
+
+    def __reduce__(self) -> tuple[type[ReadOnlyDict[K, V]], tuple[dict[K, V]]]:
+        """Rebuild the dict from its items, because a change would raise.
+
+        Returns:
+            The class and its items.
+        """
+        return type(self), (dict(self),)
+
+
 class Loading(Struct, frozen=True):
     """Fields, geometry, and options that turn stored charts into training targets.
 
-    Build it with `Loading.load`, which applies the packaged defaults.
+    Build it with `Loading.load`, which applies the packaged defaults. The
+    `options` and `splits` tables are read-only, because the fingerprint
+    covers them. Load a new definition to change them.
     """
 
     fields: field_types._Fields
     geometry: field_types._Geometry[Geometry]
     options: field_types._Options[Options]
     splits: field_types._Splits[SplitOverride]
+
+    def __post_init__(self) -> None:
+        """Make the `options` and `splits` tables read-only."""
+        for name in ("options", "splits"):
+            # A frozen struct rejects assignment, so write its slot directly.
+            Loading.__dict__[name].__set__(self, ReadOnlyDict(getattr(self, name)))
 
     @classmethod
     def load(

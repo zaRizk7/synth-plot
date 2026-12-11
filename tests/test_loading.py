@@ -1,5 +1,6 @@
 """Check the loader definition, placement, coordinate frames, and items."""
 
+import copy
 import math
 import pickle
 import re
@@ -1850,6 +1851,74 @@ def test_boxes_only_resize_keeps_the_coverage_slots() -> None:
     assert kept.series_present.tolist() == [True] * slots
     resized = _resize_boxes_only().prepare(bare, split="train")
     assert resized.series_present.tolist() == kept.series_present.tolist()
+
+
+def _frozen_definition() -> Loading:
+    """Return a definition with fields, options, and a named split."""
+    return loading(fields=["amodal"], splits={"train": {"add": ["soft"]}})
+
+
+@pytest.mark.parametrize(
+    ("name", "key"), (("options", "amodal"), ("splits", "train")), ids=str
+)
+def test_definition_mappings_reject_assignment(name: str, key: str) -> None:
+    definition = _frozen_definition()
+    fingerprint = definition.fingerprint()
+    mapping = getattr(definition, name)
+    with pytest.raises(TypeError):
+        mapping[key] = mapping[key]
+    assert definition.fingerprint() == fingerprint
+
+
+@pytest.mark.parametrize("name", ("options", "splits"))
+@pytest.mark.parametrize(
+    "change",
+    (
+        pytest.param(lambda m, k: m.__delitem__(k), id="delete"),
+        pytest.param(lambda m, k: m.update({k: m[k]}), id="update"),
+        pytest.param(lambda m, k: m.pop(k), id="pop"),
+        pytest.param(lambda m, k: m.popitem(), id="popitem"),
+        pytest.param(lambda m, k: m.clear(), id="clear"),
+        pytest.param(lambda m, k: m.setdefault("new", m[k]), id="setdefault"),
+        pytest.param(lambda m, k: m.__ior__({k: m[k]}), id="merge"),
+    ),
+)
+def test_definition_mappings_reject_every_change(
+    name: str, change: Callable[[Any, str], object]
+) -> None:
+    definition = _frozen_definition()
+    fingerprint = definition.fingerprint()
+    mapping = getattr(definition, name)
+    with pytest.raises(TypeError):
+        change(mapping, next(iter(mapping)))
+    assert definition.fingerprint() == fingerprint and len(mapping) > 0
+
+
+def _assert_read_only(definition: Loading) -> None:
+    """Check that assigning an option or a split raises a TypeError."""
+    for name, key in (("options", "amodal"), ("splits", "train")):
+        mapping: Any = getattr(definition, name)
+        with pytest.raises(TypeError):
+            mapping[key] = mapping[key]
+
+
+def test_definition_pickles_with_read_only_mappings() -> None:
+    definition = _frozen_definition()
+    restored = pickle.loads(pickle.dumps(definition))
+    assert restored == definition and restored.fingerprint() == definition.fingerprint()
+    _assert_read_only(restored)
+    for rebuilt in (
+        copy.deepcopy(definition),
+        replace(definition, options=dict(definition.options)),
+        Loading(
+            definition.fields,
+            definition.geometry,
+            dict(definition.options),
+            dict(definition.splits),
+        ),
+    ):
+        assert rebuilt.fingerprint() == definition.fingerprint()
+        _assert_read_only(rebuilt)
 
 
 def test_items_keep_the_fingerprint_of_their_definition() -> None:

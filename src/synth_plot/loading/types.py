@@ -1,5 +1,6 @@
 """Field types for the loader definition, placement, and coordinate frames."""
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from msgspec import Meta
@@ -172,12 +173,14 @@ type _Geometry[T] = Annotated[
     T, describe_field("Placement of each chart in the output image.")
 ]
 type _Options[T] = Annotated[
-    dict[str, T],
-    describe_field("Options of every field that takes them, keyed by field name."),
+    Mapping[str, T],
+    describe_field(
+        "Options of every field that takes them, keyed by field name. Read-only."
+    ),
 ]
 type _Splits[T] = Annotated[
-    dict[str, T],
-    describe_field("Changes for named splits, keyed by split name."),
+    Mapping[str, T],
+    describe_field("Changes for named splits, keyed by split name. Read-only."),
 ]
 type _Warp[T] = Annotated[
     T,
