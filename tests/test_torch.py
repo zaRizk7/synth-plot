@@ -1184,3 +1184,21 @@ def test_box_deltas_broadcast_and_carry_gradients() -> None:
         box_grad, torch.tensor([0.05, 0.1, 0.025, 0.05]).expand(2, 3, 4)
     )
     assert torch.isfinite(reference_grad).all()
+
+
+def test_half_precision_boxes_keep_their_width_and_height() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    box = torch.tensor([2048.0, 2048.0, 1.0, 1.0], dtype=torch.float16)
+    same = convert_boxes(box, "cxcywh", "cxcywh")
+    assert same is box
+    # The corner round trip gives 2047.5 and 2048.5, which round to 2048.
+    xywh = convert_boxes(box, "cxcywh", "xywh")
+    assert xywh.dtype == torch.float16 and xywh[2:].tolist() == [1.0, 1.0]
+    back = convert_boxes(xywh, "xywh", "cxcywh")
+    assert back[2:].tolist() == [1.0, 1.0]
+    deltas = convert_boxes(box, "cxcywh", "dxdydwdh", reference=box)
+    assert deltas.tolist() == [0.0, 0.0, 0.0, 0.0]
+    decoded = convert_boxes(deltas, "dxdydwdh", "cxcywh", reference=box)
+    assert decoded.tolist() == box.tolist()

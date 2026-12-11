@@ -6,12 +6,12 @@ against a reference box. The centre offset is measured in reference widths
 and heights, and the size is the log of the ratio to the reference size.
 """
 
-from typing import Literal
+from typing import Literal, get_args
 
 import torch
 
 type BoxCoding = Literal["xyxy", "xywh", "cxcywh", "dxdydwdh"]
-_CODINGS: tuple[BoxCoding, ...] = ("xyxy", "xywh", "cxcywh", "dxdydwdh")
+_CODINGS: tuple[BoxCoding, ...] = get_args(BoxCoding.__value__)
 
 
 def _to_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
@@ -32,6 +32,22 @@ def _from_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
     return torch.cat((start, high - low), dim=-1)
 
 
+def _layout(boxes: torch.Tensor, source: str, target: str) -> torch.Tensor:
+    """Convert boxes between two layouts, keeping a stored width and height.
+
+    Returns:
+        The boxes in the target layout. Equal layouts return the input, and
+        `xywh` and `cxcywh` move the start by half the size.
+    """
+    if source == target:
+        return boxes
+    if {source, target} == {"xywh", "cxcywh"}:
+        start, extent = boxes[..., :2], boxes[..., 2:]
+        half = extent / 2 if target == "cxcywh" else -extent / 2
+        return torch.cat((start + half, extent), dim=-1)
+    return _from_xyxy(_to_xyxy(boxes, source), target)
+
+
 def convert_boxes(
     boxes: torch.Tensor,
     source: BoxCoding,
@@ -44,7 +60,9 @@ def convert_boxes(
     With the box `g` and the reference `p` as centre and size, the deltas are
     `dx = (gx - px) / pw`, `dy = (gy - py) / ph`, `dw = log(gw / pw)`, and
     `dh = log(gh / ph)`. The conversion works on the last axis, keeps the
-    dtype and device, and is differentiable.
+    dtype and device, and is differentiable. Equal formats return `boxes`
+    itself. Layouts that store a width and height keep them as they are, so
+    a narrow box survives half precision.
 
     Args:
         boxes: `(..., 4)` boxes in the source format.
@@ -73,18 +91,18 @@ def convert_boxes(
     if not any(deltas):
         if reference is not None:
             raise ValueError("Only dxdydwdh takes a reference")
-        return _from_xyxy(_to_xyxy(boxes, source), target)
+        return _layout(boxes, source, target)
     if reference is None:
         raise ValueError("dxdydwdh needs a reference")
     other = target if deltas[0] else source
-    centre = _from_xyxy(_to_xyxy(reference, other), "cxcywh")
+    centre = _layout(reference, other, "cxcywh")
     if not bool((centre[..., 2:] > 0).all()):
         raise ValueError("The reference needs a positive width and height")
     if deltas[1]:
-        box = _from_xyxy(_to_xyxy(boxes, source), "cxcywh")
+        box = _layout(boxes, source, "cxcywh")
         offset = (box[..., :2] - centre[..., :2]) / centre[..., 2:]
         size = torch.log(box[..., 2:] / centre[..., 2:])
         return torch.cat((offset, size), dim=-1)
     start = boxes[..., :2] * centre[..., 2:] + centre[..., :2]
     extent = torch.exp(boxes[..., 2:]) * centre[..., 2:]
-    return _from_xyxy(_to_xyxy(torch.cat((start, extent), dim=-1), "cxcywh"), target)
+    return _layout(torch.cat((start, extent), dim=-1), "cxcywh", target)
