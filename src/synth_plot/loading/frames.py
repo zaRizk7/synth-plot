@@ -198,8 +198,10 @@ def _affine(options: CoordinateOptions, context: FrameContext) -> tuple[Points, 
         The x and y scale and the x and y offset.
 
     Raises:
-        ValueError: A normalized frame counts pixel centers on an axis of one
-            pixel, which has no span between its first and last center.
+        ValueError: The frame needs a plot box or a batch canvas that the
+            context lacks, or a normalized frame counts pixel centers on an
+            axis of one pixel, which has no span between its first and last
+            center.
     """
     frame = options.frame
     if frame in ("plot_area", "centered"):

@@ -76,7 +76,8 @@ def _extent(size: int, stride: int) -> Array:
 
     Returns:
         `ceil(size / stride)` counts. Every block holds `stride` pixels except
-        the last, which holds the remainder.
+        the last, which holds `size - stride * (count - 1)`. A full last block
+        holds a stride's worth, so `_extent(16, 8)` is `[8, 8]`.
     """
     count = math.ceil(size / stride)
     extent = np.full(count, stride, dtype=np.int64)
@@ -472,8 +473,9 @@ def _dense_support(
         and has the shape of `array` for `offset`, `tangent`, and `affinity`.
 
     Raises:
-        ValueError: `offset` or `tangent` has no `distance`, or the name is not
-            a dense path field.
+        ValueError: `offset` or `tangent` has no `distance` or a `distance`
+            whose shape is not the grid's, or the name is not a dense path
+            field.
     """
     if name == "distance":
         return np.isfinite(array) & grid

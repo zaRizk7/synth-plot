@@ -254,11 +254,12 @@ def _placed(
         sample: Source chart, before placement.
         split: Split name, which selects the geometry.
         size_index: Index into the split's `geometry.size`, which lists the
-            output sizes as width and height. None draws it by the chart's
-            identity with the geometry's `choose` rule.
+            output sizes as width and height. None picks it by the split's
+            `choose` rule from the source chart's width, height, and identity.
         index: Index of the chart in its dataset, kept in `SourceRef`.
-        ink: Whether the placed chart must carry the coverage maps, which
-            ink fields and the series slots read.
+        ink: Whether the placed chart must carry the coverage maps that the
+            ink fields read. `prepare` counts the series slots on the source
+            chart before this placement.
         definition_fingerprint: `loading.fingerprint()`, kept in the item.
 
     Returns:
