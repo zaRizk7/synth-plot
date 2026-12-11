@@ -1,43 +1,24 @@
-"""Pad prepared charts of one split into a batch of the fields that it loads.
+"""Batch records of padded charts, with chart and series selection.
 
-Pass `Collate` to a `DataLoader` as the collation function of `Prepared`
-items. Every chart sits at the top left of the batch canvas. Padding goes on
-the bottom and right, and the loss never counts it.
+`Batch` holds the charts of one split on one padded canvas, as `Collate`
+builds it. Index it for a `Chart`, slice it for a smaller `Batch`, and read a
+chart's present series with `Chart.series`.
 """
 
 from __future__ import annotations
 
-import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from typing import NamedTuple, overload
 
-import numpy as np
 import torch
 from msgspec import Struct
 from msgspec.structs import replace
 
-from ..loading.definition import (
-    INK_FIELDS,
-    PATH_FIELDS,
-    SERIES_MAPS,
-    Loading,
-    MapOptions,
-    option_of,
-)
+from ..loading.definition import SERIES_MAPS
 from ..loading.geometry import Transform
-from ..loading.prepare import FieldMap, Item, SourceRef
-from ..loading.records import BoxRecord, KeypointRecord, PointRecord
+from ..loading.prepare import SourceRef
 from ..sample.coordinates import Coordinates
-from ..sample.types import Array
 from . import types as batch_types
-
-_DENSE_FIELDS = frozenset((*INK_FIELDS, *PATH_FIELDS))
-_DTYPES: dict[str, type[np.generic]] = {
-    "b": np.bool_,
-    "i": np.int64,
-    "u": np.int64,
-    "f": np.float32,
-}
 
 
 class FieldTensor(NamedTuple):
@@ -311,7 +292,9 @@ class Chart(Struct):
         Raises:
             KeyError: The split loads no fields, so there are no series slots.
         """
-        present = _of(self.fields["series_present"], torch.Tensor)
+        present = self.fields["series_present"]
+        if not isinstance(present, torch.Tensor):
+            raise TypeError(f"Expected Tensor, not {type(present).__name__}")
         keypoints = self.fields.get("keypoints")
         views = []
         for slot in present.nonzero().flatten().tolist():
@@ -359,307 +342,6 @@ class Chart(Struct):
                 },
             ),
         )
-
-
-class Collate:
-    """Pad charts prepared for one split into a `Batch`. It pickles.
-
-    Attributes:
-        loading: Loader definition that prepared the charts.
-        split: Split that the charts were prepared for.
-        definition: Fingerprint of `loading`, which every item must carry.
-    """
-
-    def __init__(self, loading: Loading, split: str) -> None:
-        """Bind a definition to a split.
-
-        Args:
-            loading: Loader definition that prepared the charts.
-            split: Split that the charts were prepared for.
-        """
-        self.loading = loading
-        self.split = split
-        self.definition = loading.fingerprint()
-
-    def __call__(self, items: Sequence[Item]) -> Batch:
-        """Pad charts to one canvas and stack the fields that the split loads.
-
-        The canvas is the largest chart, rounded up to a common multiple of
-        the geometry's `pad_multiple` and the largest requested stride.
-        Each dense field at stride `s` is padded to ceil(canvas / s), and its
-        series axis to the most series slots in the batch. Its target is zero
-        wherever it is not supervised. Records come from `Loading.encode` with
-        the canvas, and padded entries are absent.
-
-        Args:
-            items: Charts prepared for this split, in batch order.
-
-        Returns:
-            The padded images and `valid`, the placements and sources, and the
-            fields. Every tensor is a copy of the item arrays.
-
-        Raises:
-            ValueError: The batch is empty, a chart was prepared for another
-                split or by another definition, a chart lacks a record that the split loads, or a
-                per-series field and `series_present` disagree on the number
-                of series slots of a chart.
-        """
-        if not items:
-            raise ValueError("Cannot collate an empty batch")
-        for item in items:
-            if item.source.split != self.split:
-                raise ValueError(
-                    f"Collate for the {self.split} split got a chart prepared "
-                    f"for the {item.source.split} split"
-                )
-            if item.definition != self.definition:
-                raise ValueError(
-                    f"Cannot collate chart {item.source.sample_id!r}: it was "
-                    f"prepared by definition {item.definition}, not "
-                    f"{self.definition}"
-                )
-        names = self.loading.split_fields(self.split)
-        geometry = self.loading.split_geometry(self.split)
-        canvas = _canvas(items, geometry.pad_multiple, self._largest_stride(names))
-        width, height = canvas
-        return Batch(
-            self.split,
-            _images(items, (height, width), geometry.fill),
-            _padded([item.valid for item in items], (height, width), np.bool_),
-            [item.transform for item in items],
-            [item.source for item in items],
-            BatchFields(
-                self.split, self._fields(items, names, canvas) if names else {}
-            ),
-        )
-
-    def _largest_stride(self, names: Sequence[str]) -> int:
-        """Return the largest stride of the requested dense fields.
-
-        Returns:
-            The stride, or 1 without dense fields.
-        """
-        return max(
-            (
-                stride
-                for name in names
-                if name in _DENSE_FIELDS
-                for stride in option_of(self.loading.options, name, MapOptions).strides
-            ),
-            default=1,
-        )
-
-    def _encoded(self, item: Item, canvas: tuple[int, int]) -> dict[str, object]:
-        """Encode one chart's records for the batch canvas.
-
-        Returns:
-            The record fields that the split loads.
-
-        Raises:
-            ValueError: The chart lacks a record or geometry that the split
-                loads. The message names the chart.
-        """
-        try:
-            return self.loading.encode(item, split=self.split, canvas=canvas)
-        except ValueError as error:
-            name = item.source.sample_id
-            raise ValueError(f"Cannot collate chart {name!r}: {error}") from error
-
-    def _fields(
-        self, items: Sequence[Item], names: Sequence[str], canvas: tuple[int, int]
-    ) -> dict[str, BatchField]:
-        """Stack each requested field, then `series_present`.
-
-        Returns:
-            The fields in request order.
-        """
-        width, height = canvas
-        present = [item.series_present for item in items]
-        encoded = [self._encoded(item, canvas) for item in items]
-        fields: dict[str, BatchField] = {}
-        for name in names:
-            if name in _DENSE_FIELDS:
-                fields[name] = {
-                    stride: _dense(
-                        name,
-                        [item.maps[name][stride] for item in items],
-                        present,
-                        (math.ceil(height / stride), math.ceil(width / stride)),
-                    )
-                    for stride in option_of(
-                        self.loading.options, name, MapOptions
-                    ).strides
-                }
-            else:
-                fields[name] = _record(name, [row[name] for row in encoded], present)
-        fields["series_present"] = _ragged(present, np.bool_)
-        return fields
-
-
-def _canvas(items: Sequence[Item], multiple: int, stride: int) -> tuple[int, int]:
-    """Return the batch canvas for charts placed at its top left.
-
-    Returns:
-        The largest chart's width and height, each rounded up to the least
-        common multiple of `multiple` and `stride`.
-    """
-    step = math.lcm(multiple, stride)
-    height = max(item.valid.shape[0] for item in items)
-    width = max(item.valid.shape[1] for item in items)
-    return _round_up(width, step), _round_up(height, step)
-
-
-def _round_up(value: int, step: int) -> int:
-    """Round a positive size up to a multiple of a step.
-
-    Returns:
-        The smallest multiple of `step` that is at least `value`.
-    """
-    return -(-value // step) * step
-
-
-def _images(
-    items: Sequence[Item], size: tuple[int, int], fill: tuple[int, int, int]
-) -> torch.Tensor:
-    """Place each chart's image at the top left of a canvas of the fill colour.
-
-    Returns:
-        An (N, 3, H, W) uint8 tensor.
-    """
-    images = np.empty((len(items), 3, *size), dtype=np.uint8)
-    images[...] = np.asarray(fill, dtype=np.uint8)[:, None, None]
-    for row, item in enumerate(items):
-        height, width = item.valid.shape
-        images[row, :, :height, :width] = item.image.transpose(2, 0, 1)
-    return torch.from_numpy(images)
-
-
-def _dense(
-    name: str,
-    fields: Sequence[FieldMap],
-    present: Sequence[Array],
-    grid: tuple[int, int],
-) -> FieldTensor:
-    """Pad one dense field at one stride to the canvas grid and the batch series.
-
-    Returns:
-        The target, zero wherever it is not supervised, and its supervision.
-
-    Raises:
-        ValueError: The field has no batch dtype, or a chart's series slots
-            disagree with its `series_present`.
-    """
-    first = fields[0].target
-    dtype = _DTYPES.get(first.dtype.kind)
-    if dtype is None:
-        raise ValueError(f"{name} has dtype {first.dtype}, which a batch cannot hold")
-    targets = [field.target for field in fields]
-    if name in SERIES_MAPS:
-        _check_series(name, targets, present)
-        shape = (max(map(len, present)), *first.shape[1:-2], *grid)
-    else:
-        shape = (*grid, *first.shape[2:])
-    supervised = _padded([field.supervised for field in fields], shape, np.bool_)
-    target = _padded(targets, shape, dtype)
-    return FieldTensor(target.masked_fill_(~supervised, 0), supervised)
-
-
-def _record(name: str, values: list[object], present: Sequence[Array]) -> BatchField:
-    """Stack one encoded record field of each chart.
-
-    Returns:
-        A keypoint, point, or box batch, the (N, 4) plot box, or the list of
-        coordinates.
-    """
-    if name == "coordinates":
-        return [_of(value, Coordinates) for value in values]
-    if name == "plot_box":
-        plot_boxes = [_of(value, np.ndarray) for value in values]
-        return torch.from_numpy(np.stack(plot_boxes).astype(np.float64, copy=False))
-    if name == "keypoints":
-        keypoints = [_of(value, KeypointRecord) for value in values]
-        return KeypointBatch(
-            _ragged([record.keypoints for record in keypoints], np.float64),
-            _ragged([record.present for record in keypoints], np.bool_),
-            _ragged([record.visible for record in keypoints], np.bool_),
-            _ragged([record.series for record in keypoints], np.int64, fill=-1),
-            _ragged([record.kind for record in keypoints], np.int64, fill=-1),
-        )
-    if name == "points":
-        points = [_of(value, PointRecord) for value in values]
-        _check_series(name, [record.points for record in points], present)
-        return PointBatch(
-            _ragged([record.points for record in points], np.float64),
-            _ragged([record.valid for record in points], np.bool_),
-            _ragged([record.links for record in points], np.bool_),
-        )
-    records = [_of(value, BoxRecord) for value in values]
-    return BoxBatch(
-        _ragged([record.boxes for record in records], np.float64),
-        _ragged([record.labels for record in records], np.int64, fill=-1),
-        _ragged([record.present for record in records], np.bool_),
-        _ragged([record.in_frame for record in records], np.bool_),
-        _ragged([record.series for record in records], np.int64, fill=-1),
-    )
-
-
-def _check_series(name: str, arrays: Sequence[Array], present: Sequence[Array]) -> None:
-    """Check that each chart's per-series array has one row per series slot.
-
-    Raises:
-        ValueError: A chart's array and its `series_present` differ in length.
-    """
-    for array, slots in zip(arrays, present, strict=True):
-        if len(array) != len(slots):
-            raise ValueError(
-                f"{name} has {len(array)} series slots, but its chart has "
-                f"{len(slots)} in series_present"
-            )
-
-
-def _ragged(
-    arrays: Sequence[Array], dtype: type[np.generic], *, fill: int = 0
-) -> torch.Tensor:
-    """Pad arrays of one rank to their largest extent on every axis.
-
-    Returns:
-        An (N, ...) tensor with `fill` in the padding.
-    """
-    shapes = zip(*(array.shape for array in arrays), strict=True)
-    return _padded(arrays, tuple(max(sizes) for sizes in shapes), dtype, fill=fill)
-
-
-def _padded(
-    arrays: Sequence[Array],
-    shape: tuple[int, ...],
-    dtype: type[np.generic],
-    *,
-    fill: int = 0,
-) -> torch.Tensor:
-    """Copy each array into the leading corner of its row of a new tensor.
-
-    Returns:
-        An (N, *shape) tensor with `fill` in the padding. It shares no memory
-        with the arrays.
-    """
-    output = np.full((len(arrays), *shape), fill, dtype=dtype)
-    for row, array in enumerate(arrays):
-        output[row][tuple(slice(size) for size in array.shape)] = array
-    return torch.from_numpy(output)
-
-
-def _of[T](value: object, kind: type[T]) -> T:
-    """Narrow an encoded record field to its type.
-
-    Returns:
-        The value.
-
-    Raises:
-        TypeError: The value is not a `kind`.
-    """
-    if not isinstance(value, kind):
-        raise TypeError(f"Expected {kind.__name__}, not {type(value).__name__}")
-    return value
 
 
 def _same(coordinates: list[Coordinates]) -> list[Coordinates]:

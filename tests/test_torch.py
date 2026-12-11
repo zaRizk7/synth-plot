@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from synth_plot.loading.prepare import Item
     from synth_plot.sample.records import Sample
     from synth_plot.torch import Batch, BoxCoding
-    from synth_plot.torch.collate import Chart, FieldTensor
+    from synth_plot.torch.batch import Chart, FieldTensor
     from synth_plot.torch.loader import Loader
 
 DENSE = frozenset((*INK_FIELDS, *PATH_FIELDS))
@@ -165,13 +165,10 @@ def test_root_package_does_not_reexport_torch_names() -> None:
 
 def test_torch_package_drops_the_old_collation() -> None:
     pytest.importorskip("torch")
-    from types import ModuleType
-
     import synth_plot.torch as adapter
 
-    for name in ("TorchDataset", "collate_targets", "TargetBatch"):
+    for name in ("TorchDataset", "collate_targets", "TargetBatch", "collate"):
         assert not hasattr(adapter, name)
-    assert isinstance(adapter.collate, ModuleType)
 
 
 def test_collate_pads_and_keeps_only_requested_fields() -> None:
@@ -252,7 +249,7 @@ def test_predict_batch_has_image_valid_and_transform_only() -> None:
 def test_series_axis_pads_to_the_batch_maximum() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import PointBatch
+    from synth_plot.torch.batch import PointBatch
 
     defn = loading(fields=["amodal", "landmark_heatmap", "points"])
     one, three = (
@@ -279,7 +276,7 @@ def test_series_axis_pads_to_the_batch_maximum() -> None:
 def test_collate_mixes_empty_and_full_charts() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import KeypointBatch
+    from synth_plot.torch.batch import KeypointBatch
 
     defn = loading(fields=FIELDS)
     full = defn.prepare(chart(), split="train")
@@ -382,7 +379,7 @@ def test_collate_copies_arrays_shared_with_the_chart() -> None:
 def test_boxes_pad_with_absent_entries() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import BoxBatch
+    from synth_plot.torch.batch import BoxBatch
 
     defn = loading(fields=["boxes"])
     items = [
@@ -411,7 +408,7 @@ def test_boxes_pad_with_absent_entries() -> None:
 def test_canvas_frame_uses_the_padded_canvas() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import KeypointBatch
+    from synth_plot.torch.batch import KeypointBatch
 
     defn = loading(fields=["keypoints"], options={"keypoints": {"frame": "canvas"}})
     items = [
@@ -440,7 +437,7 @@ def test_canvas_frame_uses_the_padded_canvas() -> None:
 def test_canvas_frame_scales_points_and_boxes() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import BoxBatch, PointBatch
+    from synth_plot.torch.batch import BoxBatch, PointBatch
 
     canvas = {"frame": "canvas"}
     defn = loading(
@@ -481,7 +478,7 @@ def test_canvas_frame_scales_points_and_boxes() -> None:
 def test_points_without_links_batch_an_empty_link_axis() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import PointBatch
+    from synth_plot.torch.batch import PointBatch
 
     defn = loading(fields=["points"], options={"points": {"links": False}})
     items = [defn.prepare(chart(index=i), split="train") for i in range(2)]
@@ -546,7 +543,7 @@ def _mixed_batch(
 def test_batch_index_and_slice_are_views() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Batch
-    from synth_plot.torch.collate import BatchFields, Chart, KeypointBatch
+    from synth_plot.torch.batch import BatchFields, Chart, KeypointBatch
 
     batch, items = _mixed_batch()
     chart1 = batch[1]
@@ -594,7 +591,7 @@ def test_batch_index_and_slice_are_views() -> None:
 
 def test_series_view_gathers_one_series() -> None:
     torch = pytest.importorskip("torch")
-    from synth_plot.torch.collate import PointBatch
+    from synth_plot.torch.batch import PointBatch
 
     batch, _ = _mixed_batch()
     present = _record(batch, "series_present", torch.Tensor)
@@ -680,7 +677,7 @@ def _assert_dense_crop(
 
 def test_unpadded_crops_to_the_chart() -> None:
     torch = pytest.importorskip("torch")
-    from synth_plot.torch.collate import BatchFields, KeypointBatch
+    from synth_plot.torch.batch import BatchFields, KeypointBatch
 
     batch, items = _mixed_batch(
         fields=[*FIELDS, "centerline"],
@@ -1209,7 +1206,7 @@ def test_half_precision_boxes_keep_their_width_and_height() -> None:
 def test_sparse_series_ids_collate_in_their_slots() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import KeypointBatch, PointBatch
+    from synth_plot.torch.batch import KeypointBatch, PointBatch
 
     sample = chart()
     defn = loading(fields=["points", "centerline", "landmark_heatmap", "keypoints"])
@@ -1266,7 +1263,7 @@ def test_collate_rejects_items_of_another_definition() -> None:
 def test_batch_moves_coordinates_in_a_chosen_dtype() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import BoxBatch, KeypointBatch, PointBatch
+    from synth_plot.torch.batch import BoxBatch, KeypointBatch, PointBatch
 
     defn = loading(fields=["binary", "keypoints", "points", "boxes", "plot_box"])
     batch = Collate(defn, "train")([defn.prepare(chart(), split="train")])
@@ -1296,7 +1293,7 @@ def test_record_batches_move_to_mps() -> None:
     torch = pytest.importorskip("torch")
     if not torch.backends.mps.is_available():
         pytest.skip("needs an MPS device")
-    from synth_plot.torch.collate import BoxBatch
+    from synth_plot.torch.batch import BoxBatch
 
     data = synth_plot.Dataset.online(
         synth_plot.Generator(
@@ -1345,7 +1342,7 @@ def test_online_and_archive_loaders_give_identical_batches(tmp_path: Path) -> No
 def test_mixed_letterboxed_batch_maps_records_back_to_source() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import Collate
-    from synth_plot.torch.collate import BoxBatch, KeypointBatch, PointBatch
+    from synth_plot.torch.batch import BoxBatch, KeypointBatch, PointBatch
 
     defn = loading(
         geometry={"mode": "letterbox", "size": {"width": 512, "height": 512}},

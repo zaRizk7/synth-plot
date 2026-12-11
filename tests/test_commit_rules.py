@@ -194,7 +194,7 @@ def test_core_coverage_omits_the_torch_layer(tmp_path: Path) -> None:
 
     files = {
         "src/synth_plot/loading/prepare.py": summary(90, 100),
-        "src/synth_plot/torch/collate.py": summary(0, 50),
+        "src/synth_plot/torch/collation.py": summary(0, 50),
     }
     totals = {
         "covered_lines": 90,

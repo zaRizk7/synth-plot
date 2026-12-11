@@ -21,7 +21,7 @@ from ..loading.definition import Loading
 from ..loading.prepare import Item, Prepared
 from ..sample.records import Sample
 from ..sample.types import JSON
-from .collate import Collate
+from .collation import Collate
 from .sampler import EpochSampler, SizedBatchSampler
 
 
