@@ -1232,3 +1232,30 @@ def test_sparse_series_ids_collate_in_their_slots() -> None:
     assert isinstance(keypoints, KeypointBatch)
     assert not ((keypoints.series[0] == 0) & keypoints.present[0]).any()
     assert [view.slot for view in batch[0].series] == [1, 2]
+
+
+def test_collate_rejects_items_of_another_definition() -> None:
+    pytest.importorskip("torch")
+    from synth_plot import Dataset, Generator, SplitSpace
+    from synth_plot.loading import Prepared
+    from synth_plot.torch import Collate
+
+    sample = chart()
+    one = loading(fields=["amodal"], options={"amodal": {"strides": [1]}})
+    both = loading(fields=["amodal"], options={"amodal": {"strides": [1, 8]}})
+    item = one.prepare(sample, split="train")
+    assert item.definition == one.fingerprint() != both.fingerprint()
+    message = (
+        f"Cannot collate chart {item.source.sample_id!r}: it was prepared by "
+        f"definition {one.fingerprint()}, not {both.fingerprint()}"
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        Collate(both, "train")([item])
+    space = SplitSpace(sizes=((192, 128),), quality=())
+    prepared = Prepared(
+        both, Dataset.online(Generator("bind", space=space), 1), "train"
+    )
+    assert prepared[0].definition == both.fingerprint()
+    batch = Collate(both, "train")([prepared[0]])
+    amodal = batch.fields["amodal"]
+    assert isinstance(amodal, dict) and list(amodal) == [1, 8]
