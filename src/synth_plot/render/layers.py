@@ -16,8 +16,10 @@ from matplotlib.patches import PathPatch
 from matplotlib.path import Path
 from matplotlib.transforms import Bbox
 from msgspec import Struct
+from numpy.typing import NDArray
 
 from ..sample.coordinates import Coordinates
+from ..sample.types import Box, Points
 from .artists import SeriesArtists
 from .geometry import native_points
 from .types import (
@@ -73,10 +75,10 @@ def raster(artist: Artist, layer: RendererAgg) -> np.ndarray:
 
 
 def stroke_segments(
-    paths: Sequence[tuple[np.ndarray, np.ndarray]],
+    paths: Sequence[tuple[Points, NDArray[np.int64]]],
     shape: tuple[int, int],
-    clip: tuple[float, float, float, float],
-) -> np.ndarray:
+    clip: Box,
+) -> NDArray[np.bool_]:
     """Draw path segments as solid one pixel Agg lines, one layer per path.
 
     Path simplification is off, as it is when a chart is rendered.
@@ -117,7 +119,7 @@ def stroke_segments(
     return lines
 
 
-def _segment_path(points: np.ndarray, edges: np.ndarray, height: int) -> Path:
+def _segment_path(points: Points, edges: NDArray[np.int64], height: int) -> Path:
     """Chain segments into runs, starting a new run where one does not continue.
 
     Returns:
