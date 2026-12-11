@@ -700,7 +700,8 @@ def _decode_geometry(values: Table, path: str) -> Geometry:
         if not isinstance(weights, list):
             raise ValueError(
                 f"{path}.size.weights must be an array with one weight per "
-                f"choice, got {count} choices"
+                f"choice, got {type(weights).__name__} {weights!r} for "
+                f"{count} choices"
             )
         if len(weights) != count:
             raise ValueError(

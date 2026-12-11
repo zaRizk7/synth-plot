@@ -1957,7 +1957,10 @@ def test_overlay_weight_errors_name_the_setting_and_counts(
     size: Table = {"choices": choices, "weights": [1, 2]}
     with pytest.raises(ValueError, match=re.escape(message)):
         loading(**place({"size": size}))
-    message = f"{path}.size.weights must be an array with one weight per choice, got 1 choices"
+    message = (
+        f"{path}.size.weights must be an array with one weight per choice, "
+        "got int 1 for 1 choices"
+    )
     size = {"choices": choices, "weights": 1}
     with pytest.raises(ValueError, match=re.escape(message)):
         loading(**place({"size": size}))
