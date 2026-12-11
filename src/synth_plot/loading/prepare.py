@@ -36,7 +36,7 @@ from .maps import (
     draw_order,
     ink_maps,
     ink_supervision,
-    path_maps,
+    path_fields,
     path_supervision,
     required_option,
     scale_instances,
@@ -395,9 +395,6 @@ def _path_grid(
 ) -> dict[str, FieldMap]:
     """Build path fields on one stride's grid from the placed paths.
 
-    Fields with the same radius share one projection. Offset and tangent are
-    supervised where the distance at their own radius is finite.
-
     Returns:
         The fields and their supervision, keyed by name.
     """
@@ -405,36 +402,24 @@ def _path_grid(
     shape = (math.ceil(height / stride), math.ceil(width / stride))
     paths = scale_instances(sample.paths_for_targets, stride)
     plot_box = _grid_box(sample.coordinates.plot_bounds, shape, stride)
-    by_radius: dict[float | None, list[str]] = {}
-    for name in names:
-        radius = option_of(loading.options, name, MapOptions).radius
-        by_radius.setdefault(radius, []).append(name)
+    arrays = path_fields(
+        paths, shape, names, loading.options, plot_box=plot_box, slots=len(present)
+    )
     fields: dict[str, FieldMap] = {}
-    for radius, group in by_radius.items():
-        # A radius group also builds the distance at its radius, which offset
-        # and tangent supervision need. The projection computes it anyway.
-        options = dict(loading.options)
-        built = group
-        if radius is not None:
-            distance = option_of(options, "distance", MapOptions)
-            options["distance"] = replace(distance, radius=radius)
-            built = [*group, "distance"]
-        arrays = path_maps(
-            paths, shape, built, options, plot_box=plot_box, slots=len(present)
+    for name in names:
+        array, distance = arrays[name]
+        options = option_of(loading.options, name, MapOptions)
+        supervised = path_supervision(
+            name,
+            array,
+            valid,
+            stride=stride,
+            distance=distance,
+            steps=options.steps or (),
+            empty=options.empty,
+            present=present,
         )
-        for name in group:
-            field = option_of(loading.options, name, MapOptions)
-            supervised = path_supervision(
-                name,
-                arrays[name],
-                valid,
-                stride=stride,
-                distance=arrays.get("distance"),
-                steps=field.steps or (),
-                empty=field.empty,
-                present=present,
-            )
-            fields[name] = FieldMap(arrays[name], supervised)
+        fields[name] = FieldMap(array, supervised)
     return fields
 
 

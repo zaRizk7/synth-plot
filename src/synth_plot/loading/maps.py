@@ -269,27 +269,65 @@ def path_maps(
         `landmark_heatmap` `(S, 4, h, w)`, and the dense fields follow
         `nearest_segments`.
     """
+    built = path_fields(
+        instances, shape, names, options, plot_box=plot_box, slots=slots
+    )
+    return {name: field for name, (field, _) in built.items()}
+
+
+def path_fields(
+    instances: list[Instance],
+    shape: tuple[int, int],
+    names: Collection[str],
+    options: Mapping[str, Options],
+    *,
+    plot_box: Box,
+    slots: int | None = None,
+) -> dict[str, tuple[Array, Array | None]]:
+    """Build the requested path fields on a grid, each with its own distance.
+
+    Fields with the same radius share one projection, which also gives the
+    distance at that radius. `path_supervision` needs it for offset and
+    tangent. The grid, options, and slots are as in `path_maps`.
+
+    Args:
+        instances: Series with native paths.
+        shape: Grid height and width.
+        names: Path field names to build.
+        options: Field options by name, as in `Loading.options`.
+        plot_box: Plot area `(left, top, right, bottom)` in grid pixels.
+        slots: Number of series slots, at least the largest series id. None
+            uses the largest series id.
+
+    Returns:
+        Each requested field keyed by name, with the distance field at the
+        field's radius, or None for a field without a radius.
+    """
     requested = set(names)
     if slots is None:
         slots = max((item.id for item in instances), default=0)
-    maps: dict[str, Array] = {}
+    fields: dict[str, tuple[Array, Array | None]] = {}
     by_radius: dict[float, set[str]] = {}
     for name in sorted(requested & set(DENSE_FIELDS)):
         radius = required_option(
             option_of(options, name, MapOptions).radius, name, "radius"
         )
         by_radius.setdefault(radius, set()).add(name)
-    for radius, fields in by_radius.items():
+    for radius, group in by_radius.items():
         steps = (
             required_option(
                 option_of(options, "affinity", MapOptions).steps, "affinity", "steps"
             )
-            if "affinity" in fields
+            if "affinity" in group
             else ()
         )
-        maps.update(nearest_segments(instances, shape, radius, steps, requested=fields))
+        built = nearest_segments(
+            instances, shape, radius, steps, requested=group | {"distance"}
+        )
+        fields.update((name, (built[name], built["distance"])) for name in group)
     if "centerline" in requested:
-        maps["centerline"] = centerline_raster(instances, shape, plot_box, slots=slots)
+        raster = centerline_raster(instances, shape, plot_box, slots=slots)
+        fields["centerline"] = (raster, None)
     if "landmark_heatmap" in requested:
         sigma = required_option(
             option_of(options, "landmark_heatmap", MapOptions).sigma,
@@ -299,8 +337,8 @@ def path_maps(
         rows = landmark_fields(instances, shape)[1]
         raster_ = np.zeros((slots, *shape), dtype=rows.dtype)
         raster_[: len(rows)] = rows
-        maps["landmark_heatmap"] = landmark_heatmaps(raster_, shape, sigma)
-    return maps
+        fields["landmark_heatmap"] = (landmark_heatmaps(raster_, shape, sigma), None)
+    return fields
 
 
 def path_supervision(
