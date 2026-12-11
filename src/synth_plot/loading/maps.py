@@ -311,18 +311,18 @@ def path_fields(
         )
         fields.update((name, (built[name], built["distance"])) for name in group)
     if "centerline" in requested:
-        raster = centerline_raster(instances, shape, plot_box, slots=slots)
-        fields["centerline"] = (raster, None)
+        centerline = centerline_raster(instances, shape, plot_box, slots=slots)
+        fields["centerline"] = (centerline, None)
     if "landmark_heatmap" in requested:
         sigma = required_option(
             option_of(options, "landmark_heatmap", MapOptions).sigma,
             "landmark_heatmap",
             "sigma",
         )
-        rows = landmark_fields(instances, shape)[1]
-        raster_ = np.zeros((slots, *shape), dtype=rows.dtype)
-        raster_[: len(rows)] = rows
-        fields["landmark_heatmap"] = (landmark_heatmaps(raster_, shape, sigma), None)
+        landmark_rows = landmark_fields(instances, shape)[1]
+        raster = np.zeros((slots, *shape), dtype=landmark_rows.dtype)
+        raster[: len(landmark_rows)] = landmark_rows
+        fields["landmark_heatmap"] = (landmark_heatmaps(raster, shape, sigma), None)
     return fields
 
 

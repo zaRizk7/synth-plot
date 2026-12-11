@@ -198,7 +198,7 @@ def prepare(
         loading,
         sample,
         split=split,
-        size=size,
+        size_index=size,
         index=index,
         ink=ink,
         definition_fingerprint=(
@@ -230,7 +230,7 @@ def _placed(
     sample: Sample,
     *,
     split: str,
-    size: int | None,
+    size_index: int | None,
     index: int | None,
     ink: bool,
     definition_fingerprint: str,
@@ -244,16 +244,16 @@ def _placed(
     geometry = loading.split_geometry(split)
     height, width = sample.image.shape[:2]
     sample_id = str(sample.metadata["sample_id"])
-    if size is None:
-        size = size_for(
+    if size_index is None:
+        size_index = size_for(
             geometry, source=(width, height), sample_id=sample_id, batch_key=None
         )
-    elif not 0 <= size < len(geometry.size):
+    elif not 0 <= size_index < len(geometry.size):
         raise ValueError(
-            f"size {size} is not an index into the {split} split's "
+            f"size {size_index} is not an index into the {split} split's "
             f"geometry.size, which lists {len(geometry.size)} sizes"
         )
-    transform = place((width, height), geometry.size[size], geometry)
+    transform = place((width, height), geometry.size[size_index], geometry)
     placed, valid = apply_geometry(
         sample, transform, geometry, maps=_INK_MAPS if ink else ()
     )
@@ -609,12 +609,12 @@ class Prepared:
         Returns:
             The prepared chart.
         """
-        index, size = key if isinstance(key, tuple) else (key, None)
+        index, size_index = key if isinstance(key, tuple) else (key, None)
         return prepare(
             self.loading,
             self.dataset[index],
             split=self.split,
-            size=size,
+            size=size_index,
             index=index,
             definition_fingerprint=self.definition_fingerprint,
         )

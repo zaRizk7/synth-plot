@@ -209,11 +209,11 @@ class SizedBatchSampler(torch.utils.data.Sampler[BatchKeys]):
             return
         indices = list(self.order)
         for number in range(len(self)):
-            size = self._size(geometry, number)
+            size_index = self._size_index(geometry, number)
             batch = indices[number * self.batch_size : (number + 1) * self.batch_size]
-            yield [(index, size) for index in batch]
+            yield [(index, size_index) for index in batch]
 
-    def _size(self, geometry: Geometry, number: int) -> int | None:
+    def _size_index(self, geometry: Geometry, number: int) -> int | None:
         """Return the size index of one batch of this replica.
 
         Returns:

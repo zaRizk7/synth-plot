@@ -654,9 +654,14 @@ class Dataset[T]:
     ) -> Dataset[Sample] | Dataset[T]:
         """Return a finite view over an online generator.
 
+        Call it as `Dataset.online(generator, count)`, or as
+        `Dataset.online(config, count, split=...)`, which builds the generator
+        of one split from a `Config`.
+
         Args:
             generator: Source that resolves and renders charts by sample index,
-                or a config that builds the generator of one split.
+                or a `Config` that builds the generator of `split`. The
+                parameter keeps the name `generator` for both forms.
             count: Number of samples or observations to process.
             transform: Mapping or callable applied to the supplied data or
                 sample.
