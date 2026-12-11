@@ -233,9 +233,10 @@ def _grid(
 def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """Map output pixels to the unit plot area with the origin at the bottom left.
 
-    The map is `(pixels - origin) / extent` of `plot_origin_extent`, written as
-    `pixels * scale + offset`. The y extent is `bottom - top`, as it always was,
-    so a degenerate box gives the same signed infinities and NaNs.
+    The map is `pixels * scale + offset`, with `1 / width` and `-left / width` on
+    x and `-1 / height` and `bottom / height` on y. The width and the `down`
+    height come from `plot_origin_extent`, so a degenerate box gives the same
+    signed infinities, NaNs, and warnings as the base.
 
     Returns:
         The x and y scale and the x and y offset.
@@ -245,9 +246,7 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """
     if plot_box is None:
         raise ValueError("The plot_area and centered frames need the chart's plot box")
-    (left, bottom), (width, _) = plot_origin_extent(plot_box)
-    # `bottom - top` and the owner's `top - bottom` differ in the sign of a zero.
-    height = bottom - plot_box[1]
+    (left, bottom), (width, height) = plot_origin_extent(plot_box, y_direction="down")
     return np.array([1 / width, -1 / height]), np.array(
         [-left / width, bottom / height]
     )

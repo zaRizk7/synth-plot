@@ -5,7 +5,7 @@ Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordina
 | Module | Responsibility |
 | --- | --- |
 | [`sample/__init__.py`](../../../../../src/synth_plot/sample/__init__.py) | Sample records and coordinate types. |
-| [`sample/coordinates.py`](../../../../../src/synth_plot/sample/coordinates.py) | Axis scales and conversions between chart coordinate systems, with `plot_origin_extent` for the plot origin `(left, bottom)` and signed extent `(right - left, top - bottom)`. `Coordinates` subtracts and divides by them, and the loader frames derive their coefficients from the same values. |
+| [`sample/coordinates.py`](../../../../../src/synth_plot/sample/coordinates.py) | Axis scales and conversions between chart coordinate systems, with `plot_origin_extent` for the plot origin `(left, bottom)` and the extent `(right - left, y)`. Its `y_direction` selects `y`: `up` is `top - bottom`, which `Coordinates` subtracts and divides by, and `down` is `bottom - top`, which the loader frames use. A call computes only its own subtraction, so a degenerate box gives the same signed infinities, NaNs, and warnings as the base. |
 | [`sample/fingerprints.py`](../../../../../src/synth_plot/sample/fingerprints.py) | Fingerprint the ground truth shared by samples and archives. |
 | [`sample/localization.py`](../../../../../src/synth_plot/sample/localization.py) | Typed anatomy, artist boxes, and landmark records. |
 | [`sample/records.py`](../../../../../src/synth_plot/sample/records.py) | Rendered samples and profiles that select their targets. |

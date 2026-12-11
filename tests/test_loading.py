@@ -3,8 +3,9 @@
 import math
 import pickle
 import re
+import warnings
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import product
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -382,6 +383,38 @@ def test_plot_area_frame_coefficients_keep_the_infinity_signs() -> None:
         assert scale[1] == np.inf
         scale, offset = _plot_area((-one, zero, -one, 2 * one))
         assert scale[0] == np.inf and offset[0] == np.inf
+
+
+@pytest.mark.parametrize(
+    "edges",
+    (
+        (0.0, math.inf, 10.0, math.inf),
+        (0.0, -1.7e308, 10.0, 1.7e308),
+    ),
+    ids=("invalid", "overflow"),
+)
+def test_plot_area_frame_warns_once_like_the_base(
+    edges: tuple[float, float, float, float],
+) -> None:
+    left, top, right, bottom = (np.float64(edge) for edge in edges)
+    box = (left, top, right, bottom)
+    points = np.array([[2.0, -1.0]])
+    transform = place((200, 100), Size(400, 400), loading().geometry)
+    context = FrameContext(transform, box, chart().coordinates, None)
+    options = CoordinateOptions("plot_area", "unit", "edges")
+
+    def warnings_of(work: Callable[[], object]) -> int:
+        with warnings.catch_warnings(record=True) as caught, np.errstate(all="warn"):
+            warnings.simplefilter("always")
+            work()
+        return len(caught)
+
+    def base() -> None:  # the a541efa coefficients
+        width, height = right - left, bottom - top
+        np.array([1 / width, -1 / height]), np.array([-left / width, bottom / height])
+
+    assert warnings_of(base) == 1
+    assert warnings_of(lambda: encode_points(points, options, context)) == 1
 
 
 def test_frames_encode_hand_computed_values() -> None:
