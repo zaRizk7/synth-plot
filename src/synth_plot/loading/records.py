@@ -81,27 +81,35 @@ def keypoint_record(
 
 
 def point_record(
-    instances: list[Instance], coordinates: Coordinates, count: int
+    instances: list[Instance],
+    coordinates: Coordinates,
+    count: int,
+    *,
+    slots: int | None = None,
 ) -> PointRecord:
     """Map the observed points of each series to output pixels.
 
     A series with more than `count` observed points keeps evenly spaced ones.
     A link joins two kept points only when every interval between them was
-    drawn.
+    drawn. Row `s` holds series id `s + 1`.
 
     Args:
-        instances: Series in slot order.
+        instances: Series with one-based ids.
         coordinates: Mapping from data units to output pixels.
         count: Number of point slots per series.
+        slots: Number of series rows, at least the largest series id. None
+            uses the largest series id.
 
     Returns:
-        Points, validity, and links, with shorter series padded as invalid.
+        Points, validity, and links, with shorter series padded as invalid and
+        a missing series as an invalid row.
     """
-    series = len(instances)
+    series = max((item.id for item in instances), default=0) if slots is None else slots
     points = np.zeros((series, count, 2), dtype=np.float64)
     valid = np.zeros((series, count), dtype=bool)
     links = np.zeros((series, count - 1), dtype=bool)
-    for slot, item in enumerate(instances):
+    for item in instances:
+        slot = item.id - 1
         keep = np.flatnonzero(item.observed)
         reasons = item.attributes.get("break_reasons")
         if not isinstance(reasons, list) or not reasons:

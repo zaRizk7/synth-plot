@@ -1467,7 +1467,7 @@ def test_points_without_break_reasons_link_every_kept_point() -> None:
     first = sample.instances[0]
     attributes = {k: v for k, v in first.attributes.items() if k != "break_reasons"}
     unbroken = replace(first, attributes=attributes)
-    hidden = replace(first, observed=np.zeros_like(first.observed))
+    hidden = replace(first, id=2, observed=np.zeros_like(first.observed))
     record = point_record([unbroken, hidden], sample.coordinates, 8)
     assert record.valid[0].tolist() == [True] * 8
     assert record.links[0].tolist() == [True] * 7
@@ -1478,3 +1478,30 @@ def test_points_without_break_reasons_link_every_kept_point() -> None:
 def test_dataset_rejects_a_negative_count() -> None:
     with pytest.raises(ValueError, match="nonnegative integer"):
         Dataset(Generator("count"), -1, lambda sample: sample)
+
+
+def test_sparse_series_ids_keep_their_slots() -> None:
+    sample = chart()
+    defn = loading(fields=["points", "centerline", "landmark_heatmap", "keypoints"])
+    full = defn.prepare(sample, split="train")
+    sparse = defn.prepare(
+        replace(sample, instances=sample.instances[1:]), split="train"
+    )
+    assert [item.id for item in sample.instances] == [1, 2, 3]
+    assert sparse.series_present.tolist() == [False, True, True]
+    assert sparse.points is not None and full.points is not None
+    assert not sparse.points.valid[0].any() and not sparse.points.points[0].any()
+    np.testing.assert_array_equal(sparse.points.points[1:], full.points.points[1:])
+    np.testing.assert_array_equal(sparse.points.valid[1:], full.points.valid[1:])
+    for name in ("centerline", "landmark_heatmap"):
+        field, whole = sparse.maps[name][1], full.maps[name][1]
+        assert field.target.shape == whole.target.shape and len(field.target) == 3
+        assert not field.target[0].any() and not field.supervised[0].any()
+        np.testing.assert_array_equal(field.target[1:], whole.target[1:])
+        np.testing.assert_array_equal(field.supervised[1:], whole.supervised[1:])
+    assert sparse.keypoints is not None and full.keypoints is not None
+    kept = full.keypoints.series > 0
+    assert sparse.keypoints.series.tolist() == full.keypoints.series[kept].tolist()
+    np.testing.assert_array_equal(
+        sparse.keypoints.keypoints, full.keypoints.keypoints[kept]
+    )

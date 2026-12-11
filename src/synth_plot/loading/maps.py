@@ -198,7 +198,7 @@ def scale_instances(instances: list[Instance], stride: int) -> list[Instance]:
 
 
 def centerline_raster(
-    instances: list[Instance], shape: tuple[int, int], clip: Box
+    instances: list[Instance], shape: tuple[int, int], clip: Box, *, slots: int
 ) -> Array:
     """Draw each series' path as a one pixel Agg line.
 
@@ -206,13 +206,17 @@ def centerline_raster(
         instances: Series whose `edges` select the drawn segments of `path_image`.
         shape: Raster height and width.
         clip: Clip box `(left, top, right, bottom)` in the raster's pixels.
+        slots: Number of series layers, at least the largest series id.
 
     Returns:
-        Boolean array of shape `(S, h, w)`, true where the line has coverage.
+        Boolean array of shape `(slots, h, w)`, true where the line has
+        coverage. Layer `s` holds series id `s + 1`.
     """
-    return stroke_segments(
-        [(item.path_image, item.edges) for item in instances], shape, clip
-    )
+    nothing = (np.zeros((0, 2)), np.zeros((0, 2), dtype=np.int64))
+    paths = [nothing] * slots
+    for item in instances:
+        paths[item.id - 1] = (item.path_image, item.edges)
+    return stroke_segments(paths, shape, clip)
 
 
 def required_option[T](value: T | None, name: str, key: str) -> T:
@@ -241,12 +245,14 @@ def path_maps(
     options: Mapping[str, Options],
     *,
     plot_box: Box,
+    slots: int | None = None,
 ) -> dict[str, Array]:
     """Build the requested path fields on a grid.
 
     Instances and `plot_box` are in the grid's own pixels, so use
     `scale_instances` first for a stride above 1. Each field takes its radius,
-    steps, and sigma from its entry in `options`, in grid pixels.
+    steps, and sigma from its entry in `options`, in grid pixels. Per-series
+    fields give slot `s` to series id `s + 1`, and a missing series is zero.
 
     Args:
         instances: Series with native paths.
@@ -254,6 +260,8 @@ def path_maps(
         names: Path field names to build.
         options: Field options by name, as in `Loading.options`.
         plot_box: Plot area `(left, top, right, bottom)` in grid pixels.
+        slots: Number of series slots, at least the largest series id. None
+            uses the largest series id.
 
     Returns:
         The requested fields keyed by name. `centerline` is `(S, h, w)`,
@@ -261,6 +269,8 @@ def path_maps(
         `nearest_segments`.
     """
     requested = set(names)
+    if slots is None:
+        slots = max((item.id for item in instances), default=0)
     maps: dict[str, Array] = {}
     by_radius: dict[float, set[str]] = {}
     for name in sorted(requested & set(DENSE_FIELDS)):
@@ -278,14 +288,16 @@ def path_maps(
         )
         maps.update(nearest_segments(instances, shape, radius, steps, requested=fields))
     if "centerline" in requested:
-        maps["centerline"] = centerline_raster(instances, shape, plot_box)
+        maps["centerline"] = centerline_raster(instances, shape, plot_box, slots=slots)
     if "landmark_heatmap" in requested:
         sigma = required_option(
             option_of(options, "landmark_heatmap", MapOptions).sigma,
             "landmark_heatmap",
             "sigma",
         )
-        raster_ = landmark_fields(instances, shape)[1]
+        rows = landmark_fields(instances, shape)[1]
+        raster_ = np.zeros((slots, *shape), dtype=rows.dtype)
+        raster_[: len(rows)] = rows
         maps["landmark_heatmap"] = landmark_heatmaps(raster_, shape, sigma)
     return maps
 

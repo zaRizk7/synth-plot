@@ -245,7 +245,9 @@ def prepare(
     if not fields:
         return item
     present = _series_present(placed)
-    keypoints, points, boxes = _records(loading, placed, item.transform, fields)
+    keypoints, points, boxes = _records(
+        loading, placed, item.transform, fields, len(present)
+    )
     return replace(
         item,
         coordinates=placed.coordinates,
@@ -440,7 +442,9 @@ def _path_grid(
             distance = option_of(options, "distance", MapOptions)
             options["distance"] = replace(distance, radius=radius)
             built = [*group, "distance"]
-        arrays = path_maps(paths, shape, built, options, plot_box=plot_box)
+        arrays = path_maps(
+            paths, shape, built, options, plot_box=plot_box, slots=len(present)
+        )
         for name in group:
             field = option_of(loading.options, name, MapOptions)
             supervised = path_supervision(
@@ -470,9 +474,15 @@ def _grid_box(plot_box: Box | None, shape: tuple[int, int], stride: int) -> Box:
 
 
 def _records(
-    loading: Loading, sample: Sample, transform: Transform, fields: Collection[str]
+    loading: Loading,
+    sample: Sample,
+    transform: Transform,
+    fields: Collection[str],
+    slots: int,
 ) -> tuple[KeypointRecord | None, PointRecord | None, BoxRecord | None]:
     """Build the requested keypoint, point, and box records in output pixels.
+
+    Point rows and keypoint series follow the `slots` series slots.
 
     Returns:
         Each record, or None if the split does not load it.
@@ -487,6 +497,7 @@ def _records(
             paths,
             sample.coordinates,
             option_of(loading.options, "points", PointOptions).count,
+            slots=slots,
         )
         if "points" in fields
         else None

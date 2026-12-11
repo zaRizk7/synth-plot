@@ -1202,3 +1202,33 @@ def test_half_precision_boxes_keep_their_width_and_height() -> None:
     assert deltas.tolist() == [0.0, 0.0, 0.0, 0.0]
     decoded = convert_boxes(deltas, "dxdydwdh", "cxcywh", reference=box)
     assert decoded.tolist() == box.tolist()
+
+
+def test_sparse_series_ids_collate_in_their_slots() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import KeypointBatch, PointBatch
+
+    sample = chart()
+    defn = loading(fields=["points", "centerline", "landmark_heatmap", "keypoints"])
+    full = defn.prepare(sample, split="train")
+    sparse = defn.prepare(
+        replace(sample, instances=sample.instances[1:]), split="train"
+    )
+    batch = Collate(defn, "train")([sparse, full])
+    present = batch.fields["series_present"]
+    assert isinstance(present, torch.Tensor)
+    assert present.tolist() == [[False, True, True], [True, True, True]]
+    points = batch.fields["points"]
+    assert isinstance(points, PointBatch)
+    assert not points.valid[0, 0].any()
+    assert torch.equal(points.points[0, 1:], points.points[1, 1:])
+    for name in ("centerline", "landmark_heatmap"):
+        field = batch.fields[name]
+        assert isinstance(field, dict)
+        assert not field[1].supervised[0, 0].any()
+        assert torch.equal(field[1].target[0, 1:], field[1].target[1, 1:])
+    keypoints = batch.fields["keypoints"]
+    assert isinstance(keypoints, KeypointBatch)
+    assert not ((keypoints.series[0] == 0) & keypoints.present[0]).any()
+    assert [view.slot for view in batch[0].series] == [1, 2]

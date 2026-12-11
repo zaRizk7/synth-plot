@@ -363,8 +363,10 @@ for series in chart.series:  # present series, in slot order
     series.keypoints  # this series' keypoints, or None without `keypoints`
 ```
 
-Slot `s` is the same series in every per-series field, and in `instance`
-series `s` has value `s + 1` with background 0. Padded slots have
+Slot `s` holds series id `s + 1` in every per-series field, and in `instance`
+series `s` has value `s + 1` with background 0. A series missing from a
+chart, such as one a dataset transform removed, keeps its slot with
+`series_present` false and zero, unsupervised rows. Padded slots have
 `series_present` false. Padded box labels, series, and keypoint kinds are
 `-1`, so use the `present` and `valid` masks, not the fill value. A Hungarian
 loss reads the batched arrays with `series_present`. The series view is for
