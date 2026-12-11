@@ -115,7 +115,11 @@ files = [
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/loading.md",
     "configs/default/loading.toml",
+    "docs/usage.md",
     "src/synth_plot/config/loader.py",
+    "src/synth_plot/fields/landmarks.py",
+    "src/synth_plot/fields/masks.py",
+    "src/synth_plot/fields/paths.py",
     "src/synth_plot/loading/__init__.py",
     "src/synth_plot/loading/definition.py",
     "src/synth_plot/loading/frames.py",
@@ -124,8 +128,11 @@ files = [
     "src/synth_plot/loading/prepare.py",
     "src/synth_plot/loading/records.py",
     "src/synth_plot/loading/types.py",
+    "src/synth_plot/render/layers.py",
+    "src/synth_plot/views/transforms.py",
     "tests/loading_support.py",
     "tests/test_loading.py",
+    "tests/test_views.py",
 ]
 
 [module-navigation]
