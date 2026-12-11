@@ -419,9 +419,11 @@ is a gathered copy, because a boolean selection cannot be a view.
 | `plot_box` | `N × 4` |
 | `coordinates` | One `Coordinates` per chart, in output pixels |
 
-A dense field is a table keyed by stride. Each stride holds a `target` and
-a bool `supervised` of the same shape. Select the supervised entries with
-boolean indexing before reducing a loss, as in
+A dense field with an integer `strides`, the packaged default of 1, is one
+level with a `target` and a bool `supervised` of the same shape. A field with
+an array of strides, even one entry, is a table of levels keyed by stride in
+the array's order, and each level also holds its `stride`. Select the
+supervised entries with boolean indexing before reducing a loss, as in
 `loss(logits[line.supervised], line.target[line.supervised].float())`.
 Boolean maps stay bool, labels become int64, and continuous maps become
 float32. Unsupervised and padded entries contain zero in a batch. A prepared

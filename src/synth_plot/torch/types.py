@@ -12,7 +12,8 @@ if TYPE_CHECKING:
     from .batch import BoxBatch, FieldTensor, KeypointBatch, PointBatch
 
 type BatchField = (
-    dict[int, FieldTensor]
+    FieldTensor
+    | dict[int, FieldTensor]
     | KeypointBatch
     | PointBatch
     | BoxBatch
@@ -20,14 +21,15 @@ type BatchField = (
     | list[Coordinates]
 )
 type ChartField = (
-    dict[int, FieldTensor]
+    FieldTensor
+    | dict[int, FieldTensor]
     | KeypointBatch
     | PointBatch
     | BoxBatch
     | torch.Tensor
     | Coordinates
 )
-type SeriesField = dict[int, FieldTensor] | PointBatch
+type SeriesField = FieldTensor | dict[int, FieldTensor] | PointBatch
 type BoxCoding = BoxFormat | Literal["dxdydwdh"]
 type BatchKeys = list[ChartKey]
 
@@ -72,9 +74,10 @@ type _Fields[T] = Annotated[
     T,
     describe_field(
         "Fields that the split loads, in request order, then `series_present` "
-        "as an (N, S) bool tensor. Dense fields are keyed by stride. Empty for "
-        "a split without fields. A missing field raises a KeyError that names "
-        "the split."
+        "as an (N, S) bool tensor. A dense field with an integer `strides` is "
+        "one `FieldTensor`, and one with an array is a table keyed by stride. "
+        "Empty for a split without fields. A missing field raises a KeyError "
+        "that names the split."
     ),
 ]
 type _ChartImage = Annotated[
@@ -106,8 +109,9 @@ type _SeriesSlot = Annotated[
 type _SeriesFields[T] = Annotated[
     dict[str, T],
     describe_field(
-        "The series' view of each loaded per-series map at every stride, and "
-        "its `points` row, if the split loads them. Views of the chart's fields."
+        "The series' view of each loaded per-series map, as one `FieldTensor` "
+        "or a table keyed by stride like the chart's field, and its `points` "
+        "row, if the split loads them. Views of the chart's fields."
     ),
 ]
 type _SeriesKeypoints[T] = Annotated[
@@ -131,6 +135,13 @@ type _FieldSupervised = Annotated[
     describe_field(
         "Where the loss counts, as a bool tensor of the target's shape. False "
         "in padding."
+    ),
+]
+type _FieldStride = Annotated[
+    int,
+    describe_field(
+        "Output stride of the grid. A chart of H by W pixels has ceil(H / stride) "
+        "by ceil(W / stride) cells."
     ),
 ]
 type _Keypoints = Annotated[

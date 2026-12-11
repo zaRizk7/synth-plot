@@ -322,29 +322,35 @@ def _dense_fields(
     valid: Array,
     present: Array,
     fields: Collection[str],
-) -> dict[str, dict[int, FieldMap]]:
+) -> dict[str, FieldMap | dict[int, FieldMap]]:
     """Build each requested ink and path field at each of its strides.
 
     Returns:
-        The fields keyed by name, then stride, in request order.
+        The fields in request order. A field with an integer `strides` is one
+        `FieldMap`, and a field with an array is a table keyed by stride in
+        the array's order.
     """
     names = [name for name in fields if name in INK_FIELDS or name in PATH_FIELDS]
+    options = {name: option_of(loading.options, name, MapOptions) for name in names}
     by_stride: dict[int, list[str]] = {}
     for name in names:
-        for stride in option_of(loading.options, name, MapOptions).strides:
+        for stride in options[name].levels:
             by_stride.setdefault(stride, []).append(name)
-    built: dict[str, dict[int, FieldMap]] = {name: {} for name in names}
+    built: dict[int, dict[str, FieldMap]] = {}
     for stride, group in sorted(by_stride.items()):
         ink = [name for name in group if name in INK_FIELDS]
         path = [name for name in group if name in PATH_FIELDS]
-        grid: dict[str, FieldMap] = {}
+        built[stride] = {}
         if ink:
-            grid.update(_ink_grid(loading, sample, valid, present, ink, stride))
+            built[stride] |= _ink_grid(loading, sample, valid, present, ink, stride)
         if path:
-            grid.update(_path_grid(loading, sample, valid, present, path, stride))
-        for name, field in grid.items():
-            built[name][stride] = field
-    return built
+            built[stride] |= _path_grid(loading, sample, valid, present, path, stride)
+    return {
+        name: {stride: built[stride][name] for stride in option.strides}
+        if isinstance(option.strides, tuple)
+        else built[option.strides][name]
+        for name, option in options.items()
+    }
 
 
 def _ink_grid(

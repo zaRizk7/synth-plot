@@ -70,6 +70,7 @@ from synth_plot.loading.maps import (
 from synth_plot.loading.records import (
     KEYPOINT_KINDS,
     BoxRecord,
+    FieldMap,
     KeypointRecord,
     PointRecord,
     box_record,
@@ -87,6 +88,28 @@ from synth_plot.storage.shards.records import (
 )
 from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp, warp_sample
+
+
+def _level(item: Item, name: str) -> FieldMap:
+    """Return a dense field of an item that holds one level.
+
+    Returns:
+        The field, checked to be a single `FieldMap`.
+    """
+    field = item.maps[name]
+    assert isinstance(field, FieldMap)
+    return field
+
+
+def _levels(item: Item, name: str) -> dict[int, FieldMap]:
+    """Return a dense field of an item that holds a table of strides.
+
+    Returns:
+        The field, checked to be a table keyed by stride.
+    """
+    field = item.maps[name]
+    assert isinstance(field, dict)
+    return field
 
 
 def test_loading_merges_defaults_files_and_settings(tmp_path: Path) -> None:
@@ -739,7 +762,7 @@ def test_paint_order_reads_integral_values(order: object) -> None:
     sample = _overlapping(order)
     assert _stored_order(sample) == (1, 0)
     item = loading(fields=["instance"]).prepare(sample, split="train")
-    assert item.maps["instance"][1].target[15, 15] == 1
+    assert _level(item, "instance").target[15, 15] == 1
 
 
 @pytest.mark.parametrize("value", (True, 1.5, None))
@@ -1273,7 +1296,7 @@ def test_prepare_reads_no_stored_map_but_coverage() -> None:
     item = defn.prepare(sample, split="train")
     assert_items_equal(item, defn.prepare(replace(sample, maps=kept), split="train"))
     for name in ("binary", "instance", "amodal", "distance", "affinity"):
-        np.testing.assert_array_equal(item.maps[name][1].target, sample.maps[name])
+        np.testing.assert_array_equal(_level(item, name).target, sample.maps[name])
 
 
 def test_predict_carries_image_valid_and_transform_only() -> None:
@@ -1314,7 +1337,7 @@ def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
     )
     for i in range(2):
         a = defn.prepare(source[i], split="train")
-        amodal = a.maps["amodal"][8]
+        amodal = _levels(a, "amodal")[8]
         blocks = downsample(a.valid, 8, reduce="any")
         assert amodal.target.shape[-2:] == (64, 64) and (~blocks).any()
         assert not amodal.supervised[:, ~blocks].any()
@@ -1399,9 +1422,9 @@ def test_zero_and_hidden_series_prepare() -> None:
     letterbox = loading(fields=FIELDS, geometry={"mode": "letterbox"})
     item = defn.prepare(empty_chart(), split="train")
     assert item.series_present.shape == (0,)
-    assert item.maps["amodal"][1].target.shape == (0, 256, 384)
-    assert item.maps["centerline"][1].supervised.shape == (0, 256, 384)
-    assert not item.maps["binary"][1].target.any()
+    assert _level(item, "amodal").target.shape == (0, 256, 384)
+    assert _level(item, "centerline").supervised.shape == (0, 256, 384)
+    assert not _level(item, "binary").target.any()
     assert item.keypoints is not None and item.points is not None
     assert item.keypoints.keypoints.shape == (0, 2) and item.points.points.shape[0] == 0
     encoded = defn.encode(item, split="train")
@@ -1427,7 +1450,7 @@ def test_zero_and_hidden_series_prepare() -> None:
     for definition in (defn, letterbox):
         item = definition.prepare(hidden, split="train")
         assert item.keypoints is not None
-        assert item.series_present[0] and item.maps["amodal"][1].target[0].any()
+        assert item.series_present[0] and _level(item, "amodal").target[0].any()
         assert not item.keypoints.visible[item.keypoints.series == 0].any()
     assert item.image.shape[:2] == (512, 512)
 
@@ -1551,9 +1574,9 @@ def test_offset_is_supervised_within_its_own_radius() -> None:
         options={"distance": {"radius": 2.0}, "offset": {"radius": 6.0}},
     ).prepare(sample, split="train")
     wide = loading(fields=["distance"]).prepare(sample, split="train")
-    offset = item.maps["offset"][1].supervised
-    np.testing.assert_array_equal(offset[..., 0], wide.maps["distance"][1].supervised)
-    assert offset[..., 0].sum() > item.maps["distance"][1].supervised.sum()
+    offset = _level(item, "offset").supervised
+    np.testing.assert_array_equal(offset[..., 0], _level(wide, "distance").supervised)
+    assert offset[..., 0].sum() > _level(item, "distance").supervised.sum()
 
 
 def test_prepared_dataset_pickles_and_takes_a_size() -> None:
@@ -1700,7 +1723,7 @@ def test_chart_without_plot_area_loads_path_fields() -> None:
     sample = chart()
     bare = replace(sample, coordinates=replace(sample.coordinates, plot_bounds=None))
     item = loading(fields=["centerline"]).prepare(bare, split="train")
-    line = item.maps["centerline"][1]
+    line = _level(item, "centerline")
     assert item.plot_box is None and line.target.shape == (3, 256, 384)
     assert all(line.target[slot].any() for slot in range(3))
 
@@ -1744,7 +1767,7 @@ def test_sparse_series_ids_keep_their_slots() -> None:
     np.testing.assert_array_equal(sparse.points.points[1:], full.points.points[1:])
     np.testing.assert_array_equal(sparse.points.valid[1:], full.points.valid[1:])
     for name in ("centerline", "landmark_heatmap"):
-        field, whole = sparse.maps[name][1], full.maps[name][1]
+        field, whole = _level(sparse, name), _level(full, name)
         assert field.target.shape == whole.target.shape and len(field.target) == 3
         assert not field.target[0].any() and not field.supervised[0].any()
         np.testing.assert_array_equal(field.target[1:], whole.target[1:])
@@ -1765,7 +1788,7 @@ def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
     assert item.valid.shape == (256, 384)
     assert item.valid.sum() == 192 * 256 == 49_152
     assert item.valid[:, :192].all() and not item.valid[:, 192:].any()
-    supervised = item.maps["binary"][1].supervised
+    supervised = _level(item, "binary").supervised
     assert not supervised[:, 192:].any()
 
 
@@ -1780,3 +1803,60 @@ def test_items_keep_the_fingerprint_of_their_definition() -> None:
     direct = defn.prepare(data[0], split="predict")
     assert direct.definition_fingerprint == defn.fingerprint()
     assert loading(fields=["plot_box"]).fingerprint() != defn.fingerprint()
+
+
+def test_scalar_stride_gives_one_level() -> None:
+    names = ("binary", "amodal", "distance", "landmark_heatmap")
+    definition = loading(
+        fields=list(names), options={name: {"strides": 1} for name in names}
+    )
+    item = definition.prepare(chart(), split="train")
+    for name in names:
+        assert isinstance(_level(item, name).target, np.ndarray)
+    assert _level(item, "binary").target.shape == (256, 384)
+    assert _level(item, "binary").supervised.shape == (256, 384)
+    assert _level(item, "amodal").target.shape[-2:] == (256, 384)
+    assert _level(item, "distance").target.shape == (256, 384)
+    assert _level(item, "landmark_heatmap").target.shape[-2:] == (256, 384)
+    coarse = loading(fields=["binary"], options={"binary": {"strides": 4}})
+    assert _level(coarse.prepare(chart(), split="train"), "binary").target.shape == (
+        64,
+        96,
+    )
+
+
+def test_array_strides_give_a_stride_table() -> None:
+    sample = chart()
+    for strides in ([1, 8], [4], [8, 1]):
+        definition = loading(
+            fields=["binary", "distance"],
+            options={name: {"strides": strides} for name in ("binary", "distance")},
+        )
+        item = definition.prepare(sample, split="train")
+        for name in ("binary", "distance"):
+            table = _levels(item, name)
+            assert list(table) == strides
+            for stride, field in table.items():
+                grid = (-(-256 // stride), -(-384 // stride))
+                assert field.target.shape == grid
+                assert field.supervised.shape == grid
+
+
+@pytest.mark.parametrize("name", ("binary", "distance", "landmark_heatmap"))
+@pytest.mark.parametrize(
+    "strides",
+    (0, -1, [], [1, 1], [1, 0], 1.5, [1, 2.5], "8", True, [True], None),
+    ids=repr,
+)
+def test_strides_reject_invalid_values(name: str, strides: object) -> None:
+    with pytest.raises(ValueError, match=re.escape(f"options.{name}.strides")):
+        loading(options={name: {"strides": strides}})
+
+
+def test_packaged_defaults_are_single_scale() -> None:
+    definition = loading()
+    dense = (*INK_FIELDS, *PATH_FIELDS)
+    for name in dense:
+        assert option_of(definition.options, name, MapOptions).strides == 1, name
+    item = loading(fields=list(dense)).prepare(chart(), split="train")
+    assert all(isinstance(field, FieldMap) for field in item.maps.values())

@@ -68,11 +68,13 @@ type _Fill = Annotated[
     tuple[_Channel, _Channel, _Channel],
     describe_field("RGB colour of padding, from 0 to 255."),
 ]
+type _Stride = Annotated[int, Meta(ge=1)]
 type _Strides = Annotated[
-    tuple[Annotated[int, Meta(ge=1)], ...],
-    Meta(min_length=1),
+    _Stride | Annotated[tuple[_Stride, ...], Meta(min_length=1)],
     describe_field(
-        "Output strides. Stride s gives a field of ceil(H / s) by ceil(W / s) pixels."
+        "Output strides. An integer s gives one field of ceil(H / s) by ceil(W / s) "
+        "pixels. An array of distinct strides gives a table of fields keyed by "
+        "stride, in that order, even for one stride."
     ),
 ]
 type _Threshold = Annotated[
@@ -333,8 +335,12 @@ type _SeriesPresent = Annotated[
     ),
 ]
 type _ItemMaps[T] = Annotated[
-    dict[str, dict[int, T]],
-    describe_field("Requested ink and path fields, keyed by name, then stride."),
+    dict[str, T | dict[int, T]],
+    describe_field(
+        "Requested ink and path fields, keyed by name. A field with an integer "
+        "`strides` is one value. A field with an array of `strides` is a table "
+        "keyed by stride, in the order of the array."
+    ),
 ]
 type _ItemRecord[T] = Annotated[
     T | None,

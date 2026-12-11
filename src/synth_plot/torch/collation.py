@@ -121,7 +121,7 @@ class Collate:
                 stride
                 for name in names
                 if name in _DENSE_FIELDS
-                for stride in option_of(self.loading.options, name, MapOptions).strides
+                for stride in option_of(self.loading.options, name, MapOptions).levels
             ),
             default=1,
         )
@@ -142,6 +142,29 @@ class Collate:
             name = item.source.sample_id
             raise ValueError(f"Cannot collate chart {name!r}: {error}") from error
 
+    def _level(
+        self,
+        name: str,
+        items: Sequence[Item],
+        present: Sequence[Array],
+        canvas: tuple[int, int],
+    ) -> FieldTensor | dict[int, FieldTensor]:
+        """Stack one dense field at each of its strides.
+
+        Returns:
+            One `FieldTensor` for an integer `strides`, or a table keyed by
+            stride in the array's order.
+        """
+        strides = option_of(self.loading.options, name, MapOptions).strides
+
+        def stack(stride: int) -> FieldTensor:
+            fields = [_field(item, name, stride) for item in items]
+            return _dense(name, fields, present, canvas, stride)
+
+        if isinstance(strides, int):
+            return stack(strides)
+        return {stride: stack(stride) for stride in strides}
+
     def _fields(
         self, items: Sequence[Item], names: Sequence[str], canvas: tuple[int, int]
     ) -> dict[str, BatchField]:
@@ -150,27 +173,27 @@ class Collate:
         Returns:
             The fields in request order.
         """
-        width, height = canvas
         present = [item.series_present for item in items]
         encoded = [self._encoded(item, canvas) for item in items]
         fields: dict[str, BatchField] = {}
         for name in names:
             if name in _DENSE_FIELDS:
-                fields[name] = {
-                    stride: _dense(
-                        name,
-                        [item.maps[name][stride] for item in items],
-                        present,
-                        (math.ceil(height / stride), math.ceil(width / stride)),
-                    )
-                    for stride in option_of(
-                        self.loading.options, name, MapOptions
-                    ).strides
-                }
+                fields[name] = self._level(name, items, present, canvas)
             else:
                 fields[name] = _record(name, [row[name] for row in encoded], present)
         fields["series_present"] = _ragged(present, np.bool_)
         return fields
+
+
+def _field(item: Item, name: str, stride: int) -> FieldMap:
+    """Return an item's dense field at one stride.
+
+    Returns:
+        The field itself when the item holds one level, else its level at
+        `stride`.
+    """
+    value = item.maps[name]
+    return value if isinstance(value, FieldMap) else value[stride]
 
 
 def _canvas(items: Sequence[Item], multiple: int, stride: int) -> tuple[int, int]:
@@ -215,12 +238,14 @@ def _dense(
     name: str,
     fields: Sequence[FieldMap],
     present: Sequence[Array],
-    grid: tuple[int, int],
+    canvas: tuple[int, int],
+    stride: int,
 ) -> FieldTensor:
     """Pad one dense field at one stride to the canvas grid and the batch series.
 
     Returns:
-        The target, zero wherever it is not supervised, and its supervision.
+        The target, zero wherever it is not supervised, its supervision, and
+        the stride.
 
     Raises:
         ValueError: The field has no batch dtype, or a chart's series slots
@@ -231,6 +256,8 @@ def _dense(
     if dtype is None:
         raise ValueError(f"{name} has dtype {first.dtype}, which a batch cannot hold")
     targets = [field.target for field in fields]
+    width, height = canvas
+    grid = (math.ceil(height / stride), math.ceil(width / stride))
     if name in SERIES_MAPS:
         _check_series(name, targets, present)
         shape = (max(map(len, present)), *first.shape[1:-2], *grid)
@@ -238,7 +265,7 @@ def _dense(
         shape = (*grid, *first.shape[2:])
     supervised = _padded([field.supervised for field in fields], shape, np.bool_)
     target = _padded(targets, shape, dtype)
-    return FieldTensor(target.masked_fill_(~supervised, 0), supervised)
+    return FieldTensor(target.masked_fill_(~supervised, 0), supervised, stride)
 
 
 def _record(

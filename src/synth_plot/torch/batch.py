@@ -27,6 +27,7 @@ class FieldTensor(NamedTuple):
 
     target: batch_types._FieldTarget
     supervised: batch_types._FieldSupervised
+    stride: batch_types._FieldStride
 
 
 class KeypointBatch(NamedTuple):
@@ -93,7 +94,8 @@ class BatchFields[T](dict[str, T]):
 class Batch(Struct):
     """Charts of one split on one padded canvas, with the fields that it loads.
 
-    A dense field is a table of `FieldTensor` keyed by stride. `keypoints`,
+    A dense field is one `FieldTensor` when its `strides` is an integer, and a
+    table of `FieldTensor` keyed by stride when it is an array. `keypoints`,
     `points`, and `boxes` are `KeypointBatch`, `PointBatch`, and `BoxBatch`
     in their frames, as float64 until `to` casts them. `plot_box` is an
     (N, 4) float64 tensor,
@@ -285,10 +287,11 @@ class Chart(Struct):
             for name, value in self.fields.items():
                 if name == "points" and isinstance(value, PointBatch):
                     fields[name] = PointBatch(*(row[slot] for row in value))
+                elif name in SERIES_MAPS and isinstance(value, FieldTensor):
+                    fields[name] = _slot(value, slot)
                 elif name in SERIES_MAPS and isinstance(value, dict):
                     fields[name] = {
-                        stride: FieldTensor(field.target[slot], field.supervised[slot])
-                        for stride, field in value.items()
+                        stride: _slot(field, slot) for stride, field in value.items()
                     }
             views.append(
                 SeriesView(
@@ -357,7 +360,15 @@ def _mapped[T](
     value: BatchField,
     apply: Callable[[torch.Tensor], torch.Tensor],
     pick: Callable[[list[Coordinates]], T],
-) -> dict[int, FieldTensor] | KeypointBatch | PointBatch | BoxBatch | torch.Tensor | T:
+) -> (
+    FieldTensor
+    | dict[int, FieldTensor]
+    | KeypointBatch
+    | PointBatch
+    | BoxBatch
+    | torch.Tensor
+    | T
+):
     """Apply a tensor operation to the tensors of one field.
 
     Returns:
@@ -366,11 +377,10 @@ def _mapped[T](
     """
     if isinstance(value, torch.Tensor):
         return apply(value)
+    if isinstance(value, FieldTensor):
+        return _applied(value, apply)
     if isinstance(value, dict):
-        return {
-            stride: FieldTensor(apply(field.target), apply(field.supervised))
-            for stride, field in value.items()
-        }
+        return {stride: _applied(field, apply) for stride, field in value.items()}
     if isinstance(value, list):
         return pick(value)
     return type(value)._make(map(apply, value))
@@ -386,6 +396,26 @@ def _series_keypoints(keypoints: KeypointBatch, slot: int) -> KeypointBatch:
     return KeypointBatch(*(tensor[keep] for tensor in keypoints))
 
 
+def _applied(
+    field: FieldTensor, apply: Callable[[torch.Tensor], torch.Tensor]
+) -> FieldTensor:
+    """Apply a tensor operation to the target and the supervision of a field.
+
+    Returns:
+        The field with its tensors replaced and its stride kept.
+    """
+    return FieldTensor(apply(field.target), apply(field.supervised), field.stride)
+
+
+def _slot(field: FieldTensor, slot: int) -> FieldTensor:
+    """Select one series slot of a per-series field.
+
+    Returns:
+        The `[slot]` view of the target and the supervision.
+    """
+    return FieldTensor(field.target[slot], field.supervised[slot], field.stride)
+
+
 def _cropped(name: str, value: ChartField, size: tuple[int, int]) -> ChartField:
     """Crop a dense field of one chart at each stride to the chart's size.
 
@@ -395,21 +425,31 @@ def _cropped(name: str, value: ChartField, size: tuple[int, int]) -> ChartField:
         size: The chart's (height, width) in output pixels.
 
     Returns:
-        The field with ceil(height / s) by ceil(width / s) cells, or the field
-        itself when it is not dense.
+        The field with ceil(height / s) by ceil(width / s) cells at each of its
+        strides, in the same form as `value`, or the field itself when it is
+        not dense.
     """
-    if not isinstance(value, dict):
-        return value
+    if isinstance(value, FieldTensor):
+        return _crop(name, value, size)
+    if isinstance(value, dict):
+        return {stride: _crop(name, field, size) for stride, field in value.items()}
+    return value
+
+
+def _crop(name: str, field: FieldTensor, size: tuple[int, int]) -> FieldTensor:
+    """Crop one dense field to the chart's size at the field's stride.
+
+    Returns:
+        A view with ceil(height / s) by ceil(width / s) cells.
+    """
     height, width = size
-    cropped = {}
-    for stride, field in value.items():
-        rows, cols = -(-height // stride), -(-width // stride)
-        if name in SERIES_MAPS:
-            cropped[stride] = FieldTensor(
-                field.target[..., :rows, :cols], field.supervised[..., :rows, :cols]
-            )
-        else:
-            cropped[stride] = FieldTensor(
-                field.target[:rows, :cols], field.supervised[:rows, :cols]
-            )
-    return cropped
+    rows, cols = -(-height // field.stride), -(-width // field.stride)
+    if name in SERIES_MAPS:
+        return FieldTensor(
+            field.target[..., :rows, :cols],
+            field.supervised[..., :rows, :cols],
+            field.stride,
+        )
+    return FieldTensor(
+        field.target[:rows, :cols], field.supervised[:rows, :cols], field.stride
+    )

@@ -21,80 +21,82 @@ pad_multiple = 32        # Padded batch sides are multiples of this, in pixels.
 fill = [255, 255, 255]   # RGB padding colour.
 
 # Map options. Strides are output strides: stride s gives ceil(H/s) x ceil(W/s).
+# An integer gives one field. An array, such as [1, 8], gives a table of fields
+# keyed by stride, in that order, even for a single entry.
 # Threshold: a Boolean or label pixel is ink where coverage exceeds it.
 # The float fields, such as coverage and soft, take no threshold.
 # Radius, sigma, and steps are in pixels of each stride's own grid.
 
 [options.binary]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.semantic]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.instance]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.panoptic]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.amodal]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.multilabel]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.visible_multilabel]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.coverage]
-strides = [1]
+strides = 1
 
 [options.visible_coverage]
-strides = [1]
+strides = 1
 
 [options.occluded_coverage]
-strides = [1]
+strides = 1
 
 [options.soft]
-strides = [1]
+strides = 1
 
 [options.ambiguous]
-strides = [1]
+strides = 1
 threshold = 0.0
 
 [options.centerline]
-strides = [1]
+strides = 1
 
 [options.distance]
-strides = [1]
+strides = 1
 radius = 6.0             # Distance limit from each path.
 
 [options.offset]
-strides = [1]
+strides = 1
 radius = 6.0
 
 [options.tangent]
-strides = [1]
+strides = 1
 radius = 6.0
 
 [options.field_instance]
-strides = [1]
+strides = 1
 radius = 6.0
 
 [options.affinity]
-strides = [1]
+strides = 1
 radius = 6.0
 steps = [[1, 0], [0, 1]] # [dx, dy] neighbour offsets.
 
 [options.landmark_heatmap]
-strides = [1]
+strides = 1
 sigma = 1.5              # Gaussian spread of each keypoint.
 empty = "negative"       # Supervise a missing keypoint as zero, or ignore it.
 

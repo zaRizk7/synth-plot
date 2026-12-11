@@ -52,7 +52,7 @@ from synth_plot import Dataset, Loading
 
 loading = Loading.load(table={"fields": ["binary"]})
 for batch in loading.loader(Dataset.offline("data/train"), batch_size=2):
-    images, masks = batch.image, batch.fields["binary"][1].target
+    images, masks = batch.image, batch.fields["binary"].target
 ```
 
 See the [usage guide](docs/usage.md) for archive formats, loader options,

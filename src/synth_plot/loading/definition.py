@@ -133,6 +133,15 @@ class MapOptions(Struct, frozen=True):
     sigma: field_types._Sigma
     empty: field_types._Empty
 
+    @property
+    def levels(self) -> tuple[int, ...]:
+        """The strides to build, in request order.
+
+        Returns:
+            The one stride of an integer `strides`, or the array of strides.
+        """
+        return (self.strides,) if isinstance(self.strides, int) else self.strides
+
 
 class CoordinateOptions(Struct, frozen=True):
     """Frame and conventions of the coordinates in one record field."""
@@ -593,7 +602,7 @@ def _decode_options(name: str, values: object, path: str) -> Options:
         raise ValueError(f"{path}.{missing[0]} must be set")
     empty = dict.fromkeys(field.name for field in struct_fields(MapOptions))
     map_options = decode_record(MapOptions, empty | table, path)
-    if len(set(map_options.strides)) < len(map_options.strides):
+    if len(set(map_options.levels)) < len(map_options.levels):
         raise ValueError(f"{path}.strides lists a stride twice")
     return map_options
 
