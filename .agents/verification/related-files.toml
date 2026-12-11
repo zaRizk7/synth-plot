@@ -179,6 +179,7 @@ files = [
     "LICENSE",
     "assets/fonts/LICENSE_DEJAVU",
     "assets/fonts/fontlist-v3.11.0.json",
+    "configs/default/loading.toml",
     "py.typed",
 ]
 
