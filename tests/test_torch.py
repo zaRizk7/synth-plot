@@ -510,7 +510,7 @@ def test_collate_names_a_chart_without_a_plot_area() -> None:
 
     defn = loading(fields=["plot_box"])
     item = defn.prepare(chart(), split="train")
-    message = f"Cannot collate chart {item.source.sample_id!r}: plot_box needs"
+    message = f"Cannot collate chart {item.source.sample_id!r}: plot_box: the chart"
     with pytest.raises(ValueError, match=re.escape(message)):
         Collate(defn, "train")([item, replace(item, plot_box=None)])
 

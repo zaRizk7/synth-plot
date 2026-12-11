@@ -42,8 +42,9 @@ def encode_points(
         The points in the field's frame, in the same shape.
 
     Raises:
-        ValueError: The options do not apply together, or the frame needs a
-            canvas or plot box that the context lacks.
+        ValueError: The options do not apply together, the frame needs a
+            canvas or plot box that the context lacks, or a normalized frame
+            counts pixel centres on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=False)
     return _encode(points, options, context)
@@ -63,8 +64,9 @@ def decode_points(
         The points in output pixels, in the same shape.
 
     Raises:
-        ValueError: The options do not apply together, or the frame needs a
-            canvas or plot box that the context lacks.
+        ValueError: The options do not apply together, the frame needs a
+            canvas or plot box that the context lacks, or a normalized frame
+            counts pixel centres on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=False)
     return _decode(values, options, context)
@@ -87,8 +89,9 @@ def encode_boxes(
         The boxes in the field's frame and format, in the same shape.
 
     Raises:
-        ValueError: The options do not apply together, or the frame needs a
-            canvas or plot box that the context lacks.
+        ValueError: The options do not apply together, the frame needs a
+            canvas or plot box that the context lacks, or a normalized frame
+            counts pixel centres on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=True)
     corners = _encode(_corners(boxes), options, context)
@@ -109,8 +112,9 @@ def decode_boxes(
         `(..., 4)` left, top, right, bottom in output pixels.
 
     Raises:
-        ValueError: The options do not apply together, or the frame needs a
-            canvas or plot box that the context lacks.
+        ValueError: The options do not apply together, the frame needs a
+            canvas or plot box that the context lacks, or a normalized frame
+            counts pixel centres on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=True)
     corners = _corners(_corner_layout(values, options.format))
@@ -162,6 +166,10 @@ def _affine(options: CoordinateOptions, context: FrameContext) -> tuple[Points, 
 
     Returns:
         The x and y scale and the x and y offset.
+
+    Raises:
+        ValueError: A normalized frame counts pixel centres on an axis of one
+            pixel, which has no span between its first and last centre.
     """
     frame = options.frame
     if frame in ("plot_area", "centered"):
@@ -174,6 +182,12 @@ def _affine(options: CoordinateOptions, context: FrameContext) -> tuple[Points, 
         if centers:
             offset = offset - 0.5
         if frame in ("image", "canvas"):
+            if centers and min(size) < 2:
+                axis = "width" if size[0] < 2 else "height"
+                raise ValueError(
+                    f"the {frame} frame with pixel = 'centers' needs at least 2 "
+                    f"pixels on each axis, but its {axis} is {min(size)}"
+                )
             count = np.asarray(size, dtype=np.float64) - centers
             scale, offset = scale / count, offset / count
     if options.range == "signed":

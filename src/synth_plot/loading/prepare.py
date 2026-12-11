@@ -503,7 +503,9 @@ def encode(
 
     Raises:
         ValueError: The item lacks a record or chart geometry that the split
-            loads, or a frame needs a canvas or plot box that is missing.
+            loads, a frame needs a canvas or plot box that is missing, or a
+            normalized frame counts pixel centres on an axis of one pixel. A
+            record's message starts with its field name.
     """
     names = [name for name in loading.split_fields(split) if name in RECORD_FIELDS]
     if not names:
@@ -514,7 +516,13 @@ def encode(
             "for a split that loads no fields"
         )
     context = FrameContext(item.transform, item.plot_box, item.coordinates, canvas)
-    return {name: _encode_field(loading, item, name, context) for name in names}
+    encoded: dict[str, object] = {}
+    for name in names:
+        try:
+            encoded[name] = _encode_field(loading, item, name, context)
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
+    return encoded
 
 
 def _encode_field(
@@ -533,7 +541,7 @@ def _encode_field(
         return context.coordinates
     if name == "plot_box":
         if item.plot_box is None:
-            raise ValueError("plot_box needs the chart's plot area, which it lacks")
+            raise ValueError("the chart has no plot area")
         box = np.asarray(item.plot_box, dtype=np.float64)
         return encode_boxes(box, option_of(options, name, PlotBoxOptions), context)
     record = {"keypoints": item.keypoints, "points": item.points, "boxes": item.boxes}[
@@ -541,7 +549,7 @@ def _encode_field(
     ]
     if record is None:
         raise ValueError(
-            f"The item has no {name}. Prepare it for a split that loads {name}"
+            f"the item has no {name}. Prepare it for a split that loads {name}"
         )
     if isinstance(record, KeypointRecord):
         key_options = option_of(options, name, KeypointOptions)

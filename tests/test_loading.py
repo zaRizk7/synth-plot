@@ -422,6 +422,29 @@ def test_canvas_frame_needs_the_batch_canvas() -> None:
         encode_points(np.zeros((1, 2)), options, frame_context())
 
 
+def test_pixel_centres_on_a_one_pixel_axis_name_the_field() -> None:
+    geometry = {
+        "mode": "resize",
+        "size": {"width": 1, "height": 32},
+        "pad_multiple": 1,
+    }
+    for pixel, finite in (("edges", True), ("centers", False)):
+        defn = loading(
+            fields=["points"],
+            geometry=geometry,
+            options={"points": {"frame": "canvas", "pixel": pixel}},
+        )
+        item = defn.prepare(chart(), split="train")
+        if finite:
+            encoded = defn.encode(item, split="train", canvas=(1, 32))["points"]
+            assert isinstance(encoded, PointRecord)
+            assert np.isfinite(encoded.points).all()
+            continue
+        message = r"points: the canvas frame .*centers.* needs .* width is 1"
+        with pytest.raises(ValueError, match=message):
+            defn.encode(item, split="train", canvas=(1, 32))
+
+
 def test_frames_reject_missing_inputs_and_invalid_options() -> None:
     context = frame_context()
     centered = CoordinateOptions("centered", "unit", "edges")
