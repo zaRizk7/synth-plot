@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from synth_plot.torch import Batch, BoxCoding
     from synth_plot.torch.batch import Chart, FieldTensor
     from synth_plot.torch.loader import Loader
+    from synth_plot.torch.types import BatchKeys
 
 DENSE = frozenset((*INK_FIELDS, *PATH_FIELDS))
 FIELDS = [
@@ -102,7 +103,7 @@ def _sized(choose: str) -> Loading:
     return loading(fields=["binary"], geometry=geometry)
 
 
-def _keys(loader: Loader, epoch: int = 0) -> list[list[tuple[int, int | None]]]:
+def _keys(loader: Loader, epoch: int = 0) -> list[BatchKeys]:
     """List the chart and size keys of one epoch without preparing any chart.
 
     Returns:
@@ -866,21 +867,25 @@ def test_batch_sizes_are_shared_and_repeatable() -> None:
     loader = defn.loader(data, batch_size=2)
     first = _keys(loader)
     assert len(first) == len(loader) == 8
-    draws = [{size for _, size in batch} for batch in first]
+    draws = [{size_index for _, size_index in batch} for batch in first]
     assert all(len(sizes) == 1 for sizes in draws)
     assert set.union(*draws) == {0, 1}
     assert _keys(loader) == first
     assert _keys(defn.loader(data, batch_size=2)) == first
-    assert [{s for _, s in batch} for batch in _keys(loader, 1)] != draws
+    assert [
+        {size_index for _, size_index in batch} for batch in _keys(loader, 1)
+    ] != draws
     assert _keys(defn.loader(data, batch_size=2, seed="other")) != first
     loader.set_epoch(0)
     for batch, keys in zip(islice(loader, 2), first, strict=False):
-        size = defn.geometry.size[next(s for _, s in keys if s is not None)]
+        size = defn.geometry.size[
+            next(size_index for _, size_index in keys if size_index is not None)
+        ]
         assert tuple(batch.image.shape[-2:]) == (size.height, size.width)
         assert [source.index for source in batch.source] == [i for i, _ in keys]
     chart_rule = _sized("chart")
     charts = chart_rule.loader(data, batch_size=2)
-    assert {size for batch in _keys(charts) for _, size in batch} == {None}
+    assert {size_index for batch in _keys(charts) for _, size_index in batch} == {None}
     mixed = next(iter(charts))
     for transform, source in zip(mixed.transform, mixed.source, strict=True):
         own = choose_size(chart_rule.geometry, key=source.sample_id)
@@ -942,10 +947,15 @@ def test_aspect_batches_stay_within_one_group_in_epoch_order() -> None:
     order.set_epoch(2)
     epoch = list(order)
     for batch in keys:
-        assert {size for _, size in batch} == {groups[batch[0][0]]}
-        assert all(groups[index] == size for index, size in batch)
+        assert {size_index for _, size_index in batch} == {groups[batch[0][0]]}
+        assert all(groups[index] == size_index for index, size_index in batch)
     for group in (0, 1):
-        mine = [index for batch in keys for index, size in batch if size == group]
+        mine = [
+            index
+            for batch in keys
+            for index, size_index in batch
+            if size_index == group
+        ]
         assert mine == [index for index in epoch if groups[index] == group]
     first = next(iter(defn.loader(data, batch_size=2)))
     size = defn.geometry.size[groups[first.source[0].index]]
@@ -977,7 +987,9 @@ def test_aspect_batches_drop_and_deal_by_hand() -> None:
         keys = list(sampler)
         assert len(keys) == len(sampler)
         for batch in keys:
-            assert {size for _, size in batch} == {1 if batch[0][0] < 4 else 0}
+            assert {size_index for _, size_index in batch} == {
+                1 if batch[0][0] < 4 else 0
+            }
         return [[index for index, _ in batch] for batch in keys]
 
     assert sorted(map(len, batches(False))) == [1, 2, 2, 2]
@@ -1021,7 +1033,9 @@ def test_distributed_ranks_get_disjoint_charts() -> None:
     assert len(aspect[0]) == len(aspect[1])
     seen = {index for part in aspect for batch in part for index, _ in batch}
     assert seen == set(range(7))
-    assert all(len({size for _, size in batch}) == 1 for p in aspect for batch in p)
+    assert all(
+        len({size_index for _, size_index in batch}) == 1 for p in aspect for batch in p
+    )
 
 
 def test_loader_reads_rank_from_torch_distributed(
@@ -1331,7 +1345,7 @@ def test_online_and_archive_loaders_give_identical_batches(tmp_path: Path) -> No
     ]
     keys = _keys(loaders[0])
     assert keys == _keys(loaders[1]) and len(keys) == 3
-    assert {size for batch in keys for _, size in batch} == {0, 1}
+    assert {size_index for batch in keys for _, size_index in batch} == {0, 1}
     for left, right in zip(*loaders, strict=True):
         assert left.source == right.source and left.transform == right.transform
         assert list(left.fields) == list(right.fields)
