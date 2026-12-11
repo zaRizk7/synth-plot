@@ -53,7 +53,7 @@ type _Image = Annotated[
     torch.Tensor,
     describe_field(
         "Placed RGB images, as an (N, 3, H, W) uint8 tensor. Each chart sits at "
-        "the top left, and the bottom and right padding takes the fill colour."
+        "the top left, and the bottom and right padding takes the fill color."
     ),
 ]
 type _Valid = Annotated[
@@ -76,8 +76,10 @@ type _Fields[T] = Annotated[
         "Fields that the split loads, in request order, then `series_present` "
         "as an (N, S) bool tensor. A dense field with an integer `strides` is "
         "one `FieldTensor`, and one with an array is a table keyed by stride. "
-        "Empty for a split without fields. A missing field raises a KeyError "
-        "that names the split."
+        "`plot_box` is an (N, 4) float64 tensor and `coordinates` a list of "
+        "output-pixel `Coordinates`, one per chart. Record coordinates start "
+        "as float64, and `Batch.to` converts them. Empty for a split without "
+        "fields. A missing field raises a KeyError that names the split."
     ),
 ]
 type _ChartImage = Annotated[
@@ -99,8 +101,9 @@ type _ChartFields[T] = Annotated[
     T,
     describe_field(
         "Fields of this chart, as views of the batch fields without the "
-        "leading N axis, in the batch's order. A missing field raises a "
-        "KeyError that names the split."
+        "leading N axis, in the batch's order. `plot_box` is a (4,) view and "
+        "`coordinates` is this chart's `Coordinates`. A missing field raises "
+        "the same KeyError as the batch."
     ),
 ]
 type _SeriesSlot = Annotated[
@@ -111,7 +114,8 @@ type _SeriesFields[T] = Annotated[
     describe_field(
         "The series' view of each loaded per-series map, as one `FieldTensor` "
         "or a table keyed by stride like the chart's field, and its `points` "
-        "row, if the split loads them. Views of the chart's fields."
+        "row, if the split loads them. Views of the chart's fields without "
+        "the leading N and S axes."
     ),
 ]
 type _SeriesKeypoints[T] = Annotated[
@@ -124,17 +128,18 @@ type _SeriesKeypoints[T] = Annotated[
 type _FieldTarget = Annotated[
     torch.Tensor,
     describe_field(
-        "Values to predict on the stride's grid of the canvas. Per-series "
-        "fields are (N, S, ..., h, w) and the others (N, h, w, ...). Bool "
-        "stays bool, labels are int64, and floats are float32. Zero wherever "
-        "it is not supervised."
+        "Values to predict on the stride's grid of the canvas. In a `Batch`, "
+        "per-series fields are (N, S, ..., h, w) and the others (N, h, w, "
+        "...). A `Chart` drops the N axis, and a `SeriesView` the S axis too. "
+        "Bool stays bool, labels are int64, and floats are float32. Zero "
+        "wherever it is not supervised."
     ),
 ]
 type _FieldSupervised = Annotated[
     torch.Tensor,
     describe_field(
-        "Where the loss counts, as a bool tensor of the target's shape. False "
-        "in padding."
+        "Where the loss counts, as a bool tensor of the target's shape, with "
+        "the same leading axes. False in padding."
     ),
 ]
 type _FieldStride = Annotated[
@@ -148,7 +153,9 @@ type _Keypoints = Annotated[
     torch.Tensor,
     describe_field(
         "Keypoints as x, y in the field's frame, as an (N, K, 2) float64 "
-        "tensor. Zero in padding."
+        "tensor in a `Batch`, and (K, 2) in a `Chart`. A `SeriesView` keeps "
+        "the present keypoints of its slot. Zero in padding. `Batch.to` "
+        "converts the dtype."
     ),
 ]
 type _KeypointPresent = Annotated[
@@ -178,7 +185,9 @@ type _Points = Annotated[
     torch.Tensor,
     describe_field(
         "Observed curve points as x, y in the field's frame, as an (N, S, P, 2) "
-        "float64 tensor. Zero where a point slot is empty."
+        "float64 tensor in a `Batch`. A `Chart` drops the N axis, and a "
+        "`SeriesView` the S axis too. Zero where a point slot is empty. "
+        "`Batch.to` converts the dtype."
     ),
 ]
 type _PointValid = Annotated[
@@ -198,7 +207,8 @@ type _Boxes = Annotated[
     torch.Tensor,
     describe_field(
         "Boxes in the field's frame and format, as an (N, B, 4) float64 "
-        "tensor. Zero in padding."
+        "tensor in a `Batch`, and (B, 4) in a `Chart`. Zero in padding. "
+        "`Batch.to` converts the dtype."
     ),
 ]
 type _BoxLabels = Annotated[

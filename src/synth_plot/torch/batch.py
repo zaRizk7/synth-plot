@@ -31,7 +31,12 @@ class FieldTensor(NamedTuple):
 
 
 class KeypointBatch(NamedTuple):
-    """Endpoints and extrema of the series of each chart."""
+    """Endpoints and extrema of the series of each chart.
+
+    A `Batch` holds one row of keypoints per chart. A `Chart` holds its row
+    without the N axis, and a `SeriesView` holds only the present keypoints of
+    its slot.
+    """
 
     keypoints: batch_types._Keypoints
     present: batch_types._KeypointPresent
@@ -41,7 +46,11 @@ class KeypointBatch(NamedTuple):
 
 
 class PointBatch(NamedTuple):
-    """Observed curve points per series slot, with the links between them."""
+    """Observed curve points per series slot, with the links between them.
+
+    A `Batch` holds one set of slots per chart. A `Chart` drops the N axis,
+    and a `SeriesView` also drops the S axis to hold one series' row.
+    """
 
     points: batch_types._Points
     valid: batch_types._PointValid
@@ -49,7 +58,11 @@ class PointBatch(NamedTuple):
 
 
 class BoxBatch(NamedTuple):
-    """Labelled chart element boxes of each chart."""
+    """Labeled chart element boxes of each chart.
+
+    A `Batch` holds one list of boxes per chart, and a `Chart` holds its list
+    without the N axis.
+    """
 
     boxes: batch_types._Boxes
     labels: batch_types._BoxLabels
@@ -94,13 +107,8 @@ class BatchFields[T](dict[str, T]):
 class Batch(Struct):
     """Charts of one split on one padded canvas, with the fields that it loads.
 
-    A dense field is one `FieldTensor` when its `strides` is an integer, and a
-    table of `FieldTensor` keyed by stride when it is an array. `keypoints`,
-    `points`, and `boxes` are `KeypointBatch`, `PointBatch`, and `BoxBatch`
-    in their frames, as float64 until `to` casts them. `plot_box` is an
-    (N, 4) float64 tensor,
-    `coordinates` a list of output-pixel `Coordinates`, and `series_present`
-    an (N, S) bool tensor.
+    Every tensor has a leading N axis, one row per chart. The record
+    coordinates start as float64, and `to` converts them.
     """
 
     split: batch_types._Split
@@ -259,7 +267,11 @@ class Batch(Struct):
 
 
 class SeriesView(NamedTuple):
-    """One present series of a chart, gathered from every per-series field."""
+    """One present series of a chart, gathered from every per-series field.
+
+    Its per-series fields drop the chart's N and S axes. Its keypoints keep
+    only the present rows of the series.
+    """
 
     slot: batch_types._SeriesSlot
     fields: batch_types._SeriesFields[SeriesField]
@@ -289,8 +301,9 @@ class Chart(Struct):
         the present ones whose `series` is the slot.
 
         Returns:
-            One view per slot that `series_present` marks, none for an empty
-            chart.
+            One view per slot that `series_present` marks. An empty tuple for
+            a chart without present series, which differs from the `None` of
+            `SeriesView.keypoints`, a field that the split does not load.
 
         Raises:
             KeyError: The split loads no fields, so there are no series slots.
@@ -352,6 +365,9 @@ class Chart(Struct):
 def _same(coordinates: list[Coordinates]) -> list[Coordinates]:
     """Keep the coordinates of every chart.
 
+    Args:
+        coordinates: One `Coordinates` per chart.
+
     Returns:
         The list.
     """
@@ -368,6 +384,9 @@ def _item[T](key: slice) -> Callable[[list[T]], list[T]]: ...
 
 def _item[T](key: int | slice) -> Callable[[list[T]], T | list[T]]:
     """Pick the entries of the selected charts from a list of one per chart.
+
+    Args:
+        key: Chart index or slice, as `Batch.__getitem__` takes it.
 
     Returns:
         A function that takes the list.
@@ -430,6 +449,10 @@ def _mapped[T](
 def _series_keypoints(keypoints: KeypointBatch, slot: int) -> KeypointBatch:
     """Keep the present keypoints of one series slot.
 
+    Args:
+        keypoints: One chart's keypoints, without the N axis.
+        slot: Series slot, which is series ID `slot + 1`.
+
     Returns:
         The rows of each keypoint tensor whose `series` is the slot.
     """
@@ -442,6 +465,10 @@ def _applied(
 ) -> FieldTensor:
     """Apply a tensor operation to the target and the supervision of a field.
 
+    Args:
+        field: Dense field at one stride.
+        apply: Operation for the target and the supervision.
+
     Returns:
         The field with its tensors replaced and its stride kept.
     """
@@ -450,6 +477,10 @@ def _applied(
 
 def _slot(field: FieldTensor, slot: int) -> FieldTensor:
     """Select one series slot of a per-series field.
+
+    Args:
+        field: Per-series field of one chart, with the S axis first.
+        slot: Series slot, which is series ID `slot + 1`.
 
     Returns:
         The `[slot]` view of the target and the supervision.
@@ -479,6 +510,12 @@ def _cropped(name: str, value: ChartField, size: tuple[int, int]) -> ChartField:
 
 def _crop(name: str, field: FieldTensor, size: tuple[int, int]) -> FieldTensor:
     """Crop one dense field to the chart's size at the field's stride.
+
+    Args:
+        name: Field name, which gives the layout of its target.
+        field: Dense field of one chart at one stride.
+        size: The chart's (height, width) in output pixels, which is an array
+            shape and not the (width, height) of `Warp.size`.
 
     Returns:
         A view with ceil(height / s) by ceil(width / s) cells.
