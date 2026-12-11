@@ -5,6 +5,7 @@ import math
 import pickle
 import re
 import warnings
+import weakref
 from collections.abc import Callable, Iterator, Sequence
 from itertools import product
 from pathlib import Path
@@ -12,17 +13,26 @@ from typing import Any, Literal, get_args
 
 import numpy as np
 import pytest
-from loading_support import chart, frame_context, loading
+from loading_support import (
+    assert_items_equal,
+    chart,
+    empty_chart,
+    frame_context,
+    loading,
+)
 from msgspec.msgpack import decode as decode_msgpack
 from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
-from synth_plot import Dataset, Generator, Profile, write_dataset
+from synth_plot import Dataset, Generator, Profile, SplitSpace, write_dataset
 from synth_plot.config.types import Table
-from synth_plot.loading import Loading, Size
+from synth_plot.fields.paths import DENSE_FIELDS, nearest_segments
+from synth_plot.loading import Item, Loading, Prepared, Size, SourceRef
 from synth_plot.loading.definition import (
     BOX_CLASSES,
     INK_FIELDS,
+    PATH_FIELDS,
+    RECORD_FIELDS,
     BoxOptions,
     CoordinateOptions,
     Geometry,
@@ -49,6 +59,7 @@ from synth_plot.loading.geometry import (
     size_for,
 )
 from synth_plot.loading.maps import (
+    centerline_raster,
     downsample,
     draw_order,
     ink_maps,
@@ -57,15 +68,49 @@ from synth_plot.loading.maps import (
     path_supervision,
     scale_instances,
 )
+from synth_plot.loading.records import (
+    KEYPOINT_KINDS,
+    BoxRecord,
+    FieldMap,
+    KeypointRecord,
+    PointRecord,
+    box_record,
+    keypoint_record,
+    point_record,
+)
 from synth_plot.loading.types import BoxFormat, EmptyPolicy, FrameName
 from synth_plot.sample.records import Sample
+from synth_plot.sample.types import Array
 from synth_plot.storage.shards.records import (
     LazyMaps,
     Record,
     pack_sample,
     unpack_sample,
 )
+from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp, valid_region, warp_sample
+
+
+def _level(item: Item, name: str) -> FieldMap:
+    """Return a dense field of an item that holds one level.
+
+    Returns:
+        The field, checked to be a single `FieldMap`.
+    """
+    field = item.maps[name]
+    assert isinstance(field, FieldMap)
+    return field
+
+
+def _levels(item: Item, name: str) -> dict[int, FieldMap]:
+    """Return a dense field of an item that holds a table of strides.
+
+    Returns:
+        The field, checked to be a table keyed by stride.
+    """
+    field = item.maps[name]
+    assert isinstance(field, dict)
+    return field
 
 
 def test_loading_merges_defaults_files_and_settings(tmp_path: Path) -> None:
@@ -628,6 +673,39 @@ def test_canvas_frame_needs_the_batch_canvas() -> None:
         encode_points(np.zeros((1, 2)), options, frame_context())
 
 
+def _one_pixel_wide(pixel: str) -> tuple[Loading, Item]:
+    """Prepare a chart that is one pixel wide, with points on the canvas frame.
+
+    Returns:
+        The definition and the prepared item.
+    """
+    geometry = {
+        "mode": "resize",
+        "size": {"width": 1, "height": 32},
+        "pad_multiple": 1,
+    }
+    defn = loading(
+        fields=["points"],
+        geometry=geometry,
+        options={"points": {"frame": "canvas", "pixel": pixel}},
+    )
+    return defn, defn.prepare(chart(), split="train")
+
+
+def test_edge_pixels_on_a_one_pixel_axis_stay_finite() -> None:
+    defn, item = _one_pixel_wide("edges")
+    encoded = defn.encode(item, split="train", canvas=(1, 32))["points"]
+    assert isinstance(encoded, PointRecord)
+    assert np.isfinite(encoded.points).all()
+
+
+def test_pixel_centers_on_a_one_pixel_axis_name_the_field() -> None:
+    defn, item = _one_pixel_wide("centers")
+    message = r"points: the canvas frame .*centers.* needs .* width is 1"
+    with pytest.raises(ValueError, match=message):
+        defn.encode(item, split="train", canvas=(1, 32))
+
+
 def test_frames_reject_missing_inputs_and_invalid_options() -> None:
     context = frame_context()
     centered = CoordinateOptions("centered", "unit", "edges")
@@ -853,6 +931,14 @@ def _stored_order(sample: Sample) -> tuple[int, ...] | None:
     return maps.draw_order
 
 
+@pytest.mark.parametrize("order", ([2, 1], [2.0, 1.0], ["2", "1"]))
+def test_paint_order_reads_integral_values(order: object) -> None:
+    sample = _overlapping(order)
+    assert _stored_order(sample) == (1, 0)
+    item = loading(fields=["instance"]).prepare(sample, split="train")
+    assert _level(item, "instance").target[15, 15] == 1
+
+
 @pytest.mark.parametrize("value", (True, 1.5, None))
 def test_paint_order_rejects_other_values(value: object) -> None:
     with pytest.raises(ValueError, match=f"draw_order.*{re.escape(repr(value))}"):
@@ -942,6 +1028,108 @@ def test_path_maps_match_stored_maps_at_identity() -> None:
     # The stored centerline is drawn from the original vertices and the redraw
     # from the densified path, so a faint Agg pixel differs. Measured: 15 of 294912.
     assert np.count_nonzero(got["centerline"] != sample.maps["centerline"]) <= 15
+
+
+def test_path_maps_keep_the_dense_field_order() -> None:
+    sample = chart()
+    options = Loading.load().options
+    # A set carries no order, so the order below comes from the fields alone.
+    built = path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        set(DENSE_FIELDS),
+        options,
+        plot_box=_plot_box(sample),
+    )
+    assert list(built) == list(DENSE_FIELDS)
+    item = loading(fields=list(DENSE_FIELDS)).prepare(sample, split="train")
+    assert list(item.maps) == list(DENSE_FIELDS)
+    # Radius groups come in the order of their alphabetically first field, as at
+    # a541efa: affinity (radius 7) before distance (radius 3).
+    radii = {
+        name: {"radius": 7.0 if name in ("tangent", "affinity") else 3.0}
+        for name in DENSE_FIELDS
+    }
+    mixed = path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        ("offset", "tangent", "distance", "affinity"),
+        loading(options=radii).options,
+        plot_box=_plot_box(sample),
+    )
+    assert list(mixed) == ["tangent", "affinity", "distance", "offset"]
+
+
+def test_path_error_order_matches_the_base() -> None:
+    sample = chart()
+    first = sample.instances[0]
+    edges = np.array([[0, len(first.path_image) + 5]], dtype=first.edges.dtype)
+    broken = replace(
+        sample,
+        instances=[replace(first, edges=edges), *sample.instances[1:]],
+        target_paths=None,
+    )
+    with pytest.raises(IndexError):
+        loading(fields=["centerline", "offset"]).prepare(broken, split="train")
+    with pytest.raises(ValueError, match="path edge"):
+        loading(fields=["offset", "centerline"]).prepare(broken, split="train")
+
+
+def test_distance_is_requested_only_for_offset_and_tangent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sample = chart()
+    seen: list[set[str]] = []
+
+    def spy(*args: Any, requested: set[str], **kwargs: Any) -> dict[str, Array]:
+        seen.append(set(requested))
+        return nearest_segments(*args, requested=requested, **kwargs)
+
+    monkeypatch.setattr("synth_plot.loading.maps.nearest_segments", spy)
+    path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        ("affinity", "field_instance"),
+        Loading.load().options,
+        plot_box=_plot_box(sample),
+    )
+    loading(fields=["affinity"]).prepare(sample, split="train")
+    assert seen == [{"affinity", "field_instance"}, {"affinity"}]
+    seen.clear()
+    loading(fields=["tangent", "affinity"]).prepare(sample, split="train")
+    assert seen == [{"tangent", "affinity", "distance"}]
+
+
+def test_path_distance_is_released_after_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    sample = chart()
+    distances: list[weakref.ReferenceType[Array]] = []
+    alive: dict[str, bool] = {}
+
+    def project(*args: Any, requested: set[str], **kwargs: Any) -> dict[str, Array]:
+        if distances:
+            alive["next group"] = any(ref() is not None for ref in distances)
+        built = nearest_segments(*args, requested=requested, **kwargs)
+        if "distance" in built:
+            distances.append(weakref.ref(built["distance"]))
+        return built
+
+    def raster(*args: Any, **kwargs: Any) -> Array:
+        alive["raster"] = any(ref() is not None for ref in distances)
+        return centerline_raster(*args, **kwargs)
+
+    def supervise(name: str, *args: Any, **kwargs: Any) -> Array:
+        if name == "centerline":
+            alive["supervision"] = any(ref() is not None for ref in distances)
+        return path_supervision(name, *args, **kwargs)
+
+    monkeypatch.setattr("synth_plot.loading.maps.nearest_segments", project)
+    monkeypatch.setattr("synth_plot.loading.maps.centerline_raster", raster)
+    monkeypatch.setattr("synth_plot.loading.prepare.path_supervision", supervise)
+    options = {"offset": {"radius": 3.0}, "tangent": {"radius": 7.0}}
+    defn = loading(fields=["offset", "centerline", "tangent"], options=options)
+    defn.prepare(sample, split="train")
+    assert len(distances) == 2
+    assert alive == {"raster": False, "supervision": False, "next group": False}
 
 
 def test_centerline_survives_stride_8() -> None:
@@ -1140,6 +1328,459 @@ def test_path_supervision_limits_series_fields_to_present_slots() -> None:
         )
 
 
+def test_keypoints_need_no_landmark_raster() -> None:
+    space = SplitSpace(sizes=((384, 256),), quality=())
+    full = Generator(
+        "keys", space=space, profile=Profile(targets=("distance", "landmark"))
+    )[0]
+    bare = Generator("keys", space=space, profile=Profile(targets=("distance",)))[0]
+    record = keypoint_record(bare.paths_for_targets, (384, 256))
+    expected = full.landmarks
+    assert expected is not None
+    np.testing.assert_array_equal(record.keypoints, [p.image for p in expected])
+    np.testing.assert_array_equal(record.visible, [p.visible for p in expected])
+    np.testing.assert_array_equal(
+        record.kind, [KEYPOINT_KINDS.index(p.kind) for p in expected]
+    )
+    np.testing.assert_array_equal(record.series, [p.instance - 1 for p in expected])
+    assert record.present.all()
+
+
+def test_keypoints_outside_the_canvas_are_not_visible() -> None:
+    sample = chart()
+    wide = keypoint_record(sample.paths_for_targets, (384, 256))
+    narrow = keypoint_record(sample.paths_for_targets, (100, 256))
+    outside = wide.keypoints[:, 0] >= 100
+    assert outside.any()
+    assert not narrow.visible[outside].any()
+    np.testing.assert_array_equal(narrow.visible[~outside], wide.visible[~outside])
+    assert (narrow.present == wide.present).all()
+
+
+@pytest.mark.parametrize(
+    ("missing", "kept"), [((), [0, 3, 6, 9]), ((2,), [0, 4, 6, 9])]
+)
+def test_points_keep_exact_links_when_subsampled(
+    missing: tuple[int, ...], kept: list[int]
+) -> None:
+    sample = chart()
+    data = np.stack([np.linspace(0.0, 9.0, 10), np.zeros(10)], axis=1)
+    observed = np.ones(10, bool)
+    observed[list(missing)] = False
+    reasons: list[str | None] = [None] * 9
+    reasons[4] = "gap"  # a break between observations 4 and 5
+    series = replace(
+        sample.instances[0],
+        observations_data=data,
+        observed=observed,
+        attributes={**sample.instances[0].attributes, "break_reasons": reasons},
+    )
+    record = point_record([series], sample.coordinates, 4)
+    assert record.valid[0].tolist() == [True] * 4
+    np.testing.assert_allclose(
+        record.points[0], sample.coordinates.to_image(data[kept])
+    )
+    assert record.links[0].tolist() == [True, False, True]
+
+
+def test_points_pad_short_series_as_invalid() -> None:
+    sample = chart()
+    record = point_record(sample.instances, sample.coordinates, 4096)
+    counts = [int(path.observed.sum()) for path in sample.instances]
+    assert record.valid.sum(axis=1).tolist() == counts
+    assert not record.points[~record.valid].any()
+
+
+def test_points_outside_axes_keep_values() -> None:
+    sample = chart("space.clip_rate=1.0")
+    record = point_record(sample.instances, sample.coordinates, 128)
+    context = FrameContext(
+        place((384, 256), Size(384, 256), Loading.load().geometry),
+        sample.coordinates.plot_bounds,
+        sample.coordinates,
+    )
+    plot = encode_points(
+        record.points[record.valid],
+        CoordinateOptions("plot_area", "unit", "edges"),
+        context,
+    )
+    assert (plot < 0).any() or (plot > 1).any()
+
+
+def test_boxes_follow_class_order_and_slots() -> None:
+    sample = chart("space.drawing.legend_rate=1.0")
+    assert sample.anatomy is not None and sample.anatomy.legend is not None
+    record = box_record(
+        sample.anatomy, ("legend_entry", "axes"), (0, 0, 384, 256), clip=True
+    )
+    entries = record.labels == 0
+    assert (record.labels == 1).sum() == 1
+    assert sorted(record.series[entries]) == sorted(
+        e.instance - 1 for e in sample.anatomy.legend.entries
+    )
+    assert (record.series[~entries] == -1).all()
+
+
+def test_boxes_use_the_documented_order() -> None:
+    sample = chart("space.drawing.legend_rate=1.0")
+    anatomy = sample.anatomy
+    assert anatomy is not None and anatomy.legend is not None
+    record = box_record(anatomy, BOX_CLASSES, (0, 0, 384, 256), clip=False)
+    names = [BOX_CLASSES[label] for label in record.labels]
+    assert names == sorted(names, key=BOX_CLASSES.index)
+    assert names[0] == "axes"
+    assert names.count("x_tick_label") == len(anatomy.x_ticks)
+    assert names.count("legend") == 1
+    assert names.count("legend_entry") == len(anatomy.legend.entries)
+    assert record.boxes[0].tolist() == list(anatomy.axes)
+    assert record.present.all()
+    empty = box_record(None, BOX_CLASSES, (0, 0, 384, 256), clip=True)
+    assert empty.boxes.shape == (0, 4) and empty.labels.shape == (0,)
+
+
+def test_boxes_clip_and_mark_in_frame() -> None:
+    source = chart().anatomy
+    assert source is not None
+    anatomy = replace(source, axes=(150.0, 10.0, 200.0, 50.0))
+    record = box_record(anatomy, ("axes",), (0, 0, 100, 100), clip=True)
+    assert not record.in_frame[0] and record.present[0]
+    assert record.boxes[0, 2] - record.boxes[0, 0] == 0
+    kept = box_record(anatomy, ("axes",), (0, 0, 100, 100), clip=False)
+    assert kept.boxes[0].tolist() == [150, 10, 200, 50]
+    assert not kept.in_frame[0]
+    inside = box_record(
+        replace(anatomy, axes=(50.0, 10.0, 200.0, 50.0)),
+        ("axes",),
+        (0, 0, 100, 100),
+        clip=True,
+    )
+    assert inside.in_frame[0] and inside.boxes[0].tolist() == [50, 10, 100, 50]
+
+
+def test_prepare_returns_only_requested_fields() -> None:
+    item = loading(fields=["centerline", "boxes"]).prepare(chart(), split="train")
+    assert set(item.maps) == {"centerline"} and item.boxes is not None
+    assert item.keypoints is None and item.points is None
+
+
+def test_prepare_reads_no_stored_map_but_coverage() -> None:
+    sample = chart()
+    defn = loading(fields=[*INK_FIELDS, *PATH_FIELDS, *RECORD_FIELDS])
+    kept = {name: sample.maps[name] for name in ("coverage", "visible_coverage")}
+    item = defn.prepare(sample, split="train")
+    assert_items_equal(item, defn.prepare(replace(sample, maps=kept), split="train"))
+    for name in ("binary", "instance", "amodal", "distance", "affinity"):
+        np.testing.assert_array_equal(_level(item, name).target, sample.maps[name])
+
+
+def test_predict_carries_image_valid_and_transform_only() -> None:
+    sample = chart()
+    defn = loading(fields=["centerline"])
+    item = defn.prepare(sample, split="predict", index=3)
+    assert item.maps == {} and item.boxes is None and item.points is None
+    assert item.keypoints is None and item.coordinates is None
+    assert item.plot_box is None and item.series_present.shape == (0,)
+    assert item.image.shape == (256, 384, 3) and item.valid.all()
+    assert item.source == SourceRef("predict", 3, str(sample.metadata["sample_id"]))
+    assert defn.encode(item, split="predict") == {}
+
+
+def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
+    source = Generator(
+        "parity", space=SplitSpace(sizes=((1437, 808), (384, 256)), quality=())
+    )
+    write_dataset(source, tmp_path / "zip", 2)
+    write_shards(source, tmp_path / "tar", 2)
+    defn = loading(
+        geometry={"mode": "letterbox"},
+        fields=[
+            *("centerline", "amodal", "soft", "visible_coverage", "distance"),
+            *("offset", "tangent", "affinity", "landmark_heatmap"),
+            *("keypoints", "points", "boxes"),
+        ],
+        options={
+            name: {"strides": strides}
+            for name, strides in (
+                ("centerline", [1, 8]),
+                ("amodal", [1, 8]),
+                ("soft", [1, 4]),
+                ("affinity", [1, 4]),
+                ("landmark_heatmap", [1, 4]),
+            )
+        },
+    )
+    for i in range(2):
+        a = defn.prepare(source[i], split="train")
+        amodal = _levels(a, "amodal")[8]
+        blocks = downsample(a.valid, 8, reduce="any")
+        assert amodal.target.shape[-2:] == (64, 64) and (~blocks).any()
+        assert not amodal.supervised[:, ~blocks].any()
+        for root in ("zip", "tar"):
+            b = defn.prepare(Dataset.offline(tmp_path / root)[i], split="train")
+            assert_items_equal(a, b)
+
+
+def test_missing_stored_data_names_the_setting() -> None:
+    bare = Generator("bare", profile=Profile(targets=("binary",)))[0]
+    with pytest.raises(
+        ValueError, match=r"distance.*profile\.fields.*profile\.targets"
+    ):
+        loading(fields=["distance"]).prepare(bare, split="train")
+    with pytest.raises(ValueError, match=r"boxes.*anatomy.*profile\.anatomy.*targets"):
+        loading(fields=["boxes"]).prepare(bare, split="train")
+    paths = Generator("bare", profile=Profile(targets=("distance",)))[0]
+    with pytest.raises(ValueError, match=r"amodal.*coverage.*profile\.masks.*targets"):
+        loading(fields=["amodal"]).prepare(paths, split="train")
+    assert loading(fields=["distance"]).prepare(bare, split="predict").maps == {}
+
+
+def test_fields_need_a_series_slot_source() -> None:
+    anatomy = Generator("slots", profile=Profile(targets=("anatomy",)))[0]
+    metadata = {k: v for k, v in anatomy.metadata.items() if k != "curve_provenance"}
+    with pytest.raises(ValueError, match=r"series_present.*profile\.masks.*targets"):
+        loading(fields=["boxes"]).prepare(
+            replace(anatomy, metadata=metadata), split="train"
+        )
+    stored = Generator("slots", profile=Profile(targets=("anatomy", "coverage")))[0]
+    item = loading(fields=["boxes"]).prepare(stored, split="train")
+    slots = len(stored.maps["coverage"])
+    assert slots > 0 and item.series_present.tolist() == [True] * slots
+    sample = chart()
+    fewer = replace(
+        sample, maps={**sample.maps, "coverage": sample.maps["coverage"][:1]}
+    )
+    with pytest.raises(ValueError, match="coverage map has 1 series slots, but"):
+        loading(fields=["boxes"]).prepare(fewer, split="train")
+    metadata = {k: v for k, v in fewer.metadata.items() if k != "curve_provenance"}
+    with pytest.raises(ValueError, match=r"id \d+, but the chart has 1 series slots"):
+        loading(fields=["boxes"]).prepare(
+            replace(fewer, metadata=metadata), split="train"
+        )
+
+
+def test_anatomy_only_charts_count_series_from_provenance(tmp_path: Path) -> None:
+    source = Generator("slots", profile=Profile(targets=("anatomy",)))
+    write_dataset(source, tmp_path / "zip", 1)
+    archived = Dataset.offline(tmp_path / "zip")[0]
+    provenance = source[0].metadata["curve_provenance"]
+    assert isinstance(provenance, list)
+    count = len(provenance)
+    assert count == 4 and not source[0].maps and not source[0].instances
+    for fields in (["boxes"], ["plot_box"]):
+        defn = loading(fields=fields)
+        for sample in (source[0], archived):
+            item = defn.prepare(sample, split="train")
+            assert item.series_present.tolist() == [True] * count
+        assert_items_equal(
+            defn.prepare(source[0], split="train"),
+            defn.prepare(archived, split="train"),
+        )
+    metadata = {**source[0].metadata, "curve_provenance": []}
+    item = loading(fields=["boxes"]).prepare(
+        replace(source[0], metadata=metadata), split="train"
+    )
+    assert item.series_present.shape == (0,) and item.boxes is not None
+
+
+def test_size_index_must_name_a_split_size() -> None:
+    sizes = [{"width": 64, "height": 64}]
+    defn = loading(fields=["centerline"], geometry={"mode": "letterbox", "size": sizes})
+    for size in (1, -1):
+        with pytest.raises(ValueError, match=r"train split's geometry\.size, which"):
+            defn.prepare(chart(), split="train", size=size)
+
+
+FIELDS = ["binary", "amodal", "centerline", "keypoints", "points", "boxes"]
+
+
+def test_zero_and_hidden_series_prepare() -> None:
+    sample, defn = chart(), loading(fields=FIELDS)
+    letterbox = loading(fields=FIELDS, geometry={"mode": "letterbox"})
+    item = defn.prepare(empty_chart(), split="train")
+    assert item.series_present.shape == (0,)
+    assert _level(item, "amodal").target.shape == (0, 256, 384)
+    assert _level(item, "centerline").supervised.shape == (0, 256, 384)
+    assert not _level(item, "binary").target.any()
+    assert item.keypoints is not None and item.points is not None
+    assert item.keypoints.keypoints.shape == (0, 2) and item.points.points.shape[0] == 0
+    encoded = defn.encode(item, split="train")
+    assert isinstance(encoded["keypoints"], KeypointRecord)
+    assert encoded["keypoints"].keypoints.shape == (0, 2)
+
+    paths = sample.paths_for_targets
+    visible = sample.maps["visible_coverage"].copy()
+    visible[0] = 0
+    hidden = replace(
+        sample,
+        target_paths=None,
+        maps={**sample.maps, "visible_coverage": visible},
+        instances=[
+            replace(
+                paths[0],
+                visible=np.zeros_like(paths[0].visible),
+                visibility=np.zeros_like(paths[0].visibility),
+            ),
+            *paths[1:],
+        ],
+    )
+    for definition in (defn, letterbox):
+        item = definition.prepare(hidden, split="train")
+        assert item.keypoints is not None
+        assert item.series_present[0] and _level(item, "amodal").target[0].any()
+        assert not item.keypoints.visible[item.keypoints.series == 0].any()
+    assert item.image.shape[:2] == (512, 512)
+
+
+def test_letterboxed_records_map_back_to_source() -> None:
+    defn = loading(
+        geometry={"mode": "letterbox"},
+        fields=["keypoints", "points", "boxes"],
+        options={
+            "boxes": {"format": "cxcywh", "frame": "image"},
+            "keypoints": {"frame": "image"},
+            "points": {"frame": "image"},
+        },
+    )
+    box_options = option_of(defn.options, "boxes", BoxOptions)
+    for size in ((384, 256), (320, 320), (512, 288), (1437, 808)):
+        sample = chart(size=size)
+        item = defn.prepare(sample, split="train")
+        encoded = defn.encode(item, split="train")
+        assert item.coordinates is not None and sample.landmarks is not None
+        context = FrameContext(item.transform, item.plot_box, item.coordinates)
+        keypoints = encoded["keypoints"]
+        assert isinstance(keypoints, KeypointRecord)
+        keys = decode_points(
+            keypoints.keypoints,
+            option_of(defn.options, "keypoints", KeypointOptions),
+            context,
+        )
+        np.testing.assert_allclose(
+            item.transform.to_source(keys),
+            [p.image for p in sample.landmarks],
+            atol=1e-6,
+        )
+        boxes = encoded["boxes"]
+        assert isinstance(boxes, BoxRecord)
+        decoded = decode_boxes(boxes.boxes, box_options, context)
+        source = box_record(
+            sample.anatomy, box_options.classes, (0, 0, *size), clip=False
+        ).boxes
+        # Clipping at a rounded content edge moves a box, so compare boxes
+        # that lie inside the chart.
+        inside = (
+            box_record(
+                sample.anatomy, box_options.classes, (0, 0, *size), clip=True
+            ).boxes
+            == source
+        ).all(axis=1)
+        assert inside.any()
+        np.testing.assert_allclose(
+            item.transform.to_source(decoded[inside].reshape(-1, 2)),
+            source[inside].reshape(-1, 2),
+            atol=1e-6,
+        )
+        _check_points_map_back(defn, sample, item, encoded["points"], context)
+
+
+def _check_points_map_back(
+    defn: Loading, sample: Sample, item: Item, points: object, context: FrameContext
+) -> None:
+    """Check that the kept observations decode to their source pixels."""
+    assert isinstance(points, PointRecord)
+    options = option_of(defn.options, "points", PointOptions)
+    values = decode_points(points.points, options, context)
+    expected = point_record(sample.instances, sample.coordinates, options.count)
+    np.testing.assert_array_equal(points.valid, expected.valid)
+    for slot in range(len(sample.instances)):
+        valid = expected.valid[slot]
+        assert valid.any()
+        np.testing.assert_allclose(
+            item.transform.to_source(values[slot, valid]),
+            expected.points[slot, valid],
+            atol=1e-6,
+        )
+
+
+def test_encode_converts_the_split_records() -> None:
+    defn = loading(
+        fields=["plot_box", "coordinates", "keypoints", "points"],
+        options={"keypoints": {"frame": "canvas"}, "points": {"count": 4096}},
+        splits={"test": {"remove": ["keypoints", "points"]}},
+    )
+    item = defn.prepare(chart(), split="train")
+    assert item.keypoints is not None and item.plot_box is not None
+    with pytest.raises(ValueError, match="canvas"):
+        defn.encode(item, split="train")
+    encoded = defn.encode(item, split="train", canvas=(512, 512))
+    assert list(encoded) == ["plot_box", "coordinates", "keypoints", "points"]
+    np.testing.assert_array_equal(encoded["plot_box"], item.plot_box)
+    assert encoded["coordinates"] == item.coordinates
+    keys, points = encoded["keypoints"], encoded["points"]
+    assert isinstance(keys, KeypointRecord) and isinstance(points, PointRecord)
+    np.testing.assert_allclose(keys.keypoints * 512, item.keypoints.keypoints)
+    assert not points.valid.all() and not points.points[~points.valid].any()
+    assert list(defn.encode(item, split="test")) == ["plot_box", "coordinates"]
+    with pytest.raises(ValueError, match="plot_box"):
+        defn.encode(replace(item, plot_box=None), split="test")
+    with pytest.raises(ValueError, match="keypoints"):
+        defn.encode(defn.prepare(chart(), split="test"), split="train", canvas=(1, 1))
+
+
+def test_points_without_links_carry_an_empty_link_axis() -> None:
+    linked = loading(fields=["points"], options={"points": {"count": 8}})
+    unlinked = loading(
+        fields=["points"], options={"points": {"count": 8, "links": False}}
+    )
+    item = linked.prepare(chart(), split="train")
+    with_links = linked.encode(item, split="train")["points"]
+    without = unlinked.encode(item, split="train")["points"]
+    assert isinstance(with_links, PointRecord) and isinstance(without, PointRecord)
+    assert item.points is not None
+    assert with_links.links.shape == (len(item.points.points), 7)
+    assert without.links.shape == (len(item.points.points), 0)
+    assert without.links.dtype == bool
+    np.testing.assert_array_equal(without.points, with_links.points)
+
+
+def test_offset_is_supervised_within_its_own_radius() -> None:
+    sample = chart()
+    item = loading(
+        fields=["distance", "offset"],
+        options={"distance": {"radius": 2.0}, "offset": {"radius": 6.0}},
+    ).prepare(sample, split="train")
+    wide = loading(fields=["distance"]).prepare(sample, split="train")
+    offset = _level(item, "offset").supervised
+    np.testing.assert_array_equal(offset[..., 0], _level(wide, "distance").supervised)
+    assert offset[..., 0].sum() > _level(item, "distance").supervised.sum()
+
+
+def test_prepared_dataset_pickles_and_takes_a_size() -> None:
+    data = Dataset.online(
+        Generator("prepared", space=SplitSpace(sizes=((192, 128),), quality=())), 3
+    )
+    sizes = [{"width": 64, "height": 64}, {"width": 96, "height": 64}]
+    defn = loading(fields=["centerline"], geometry={"mode": "letterbox", "size": sizes})
+    prepared = pickle.loads(pickle.dumps(Prepared(defn, data, "train")))
+    assert len(prepared) == 3
+    item = prepared[(1, 1)]
+    assert item.image.shape == (64, 96, 3) and item.source.index == 1
+    assert_items_equal(item, defn.prepare(data[1], split="train", size=1, index=1))
+    geometry, chosen = defn.split_geometry("train"), data[2]
+    height, width = chosen.image.shape[:2]
+    drawn = size_for(
+        geometry,
+        source=(width, height),
+        sample_id=str(chosen.metadata["sample_id"]),
+        batch_key=None,
+    )
+    expected = geometry.size[drawn]
+    assert prepared[2].image.shape[:2] == (expected.height, expected.width)
+    assert_items_equal(
+        prepared[2], defn.prepare(chosen, split="train", size=drawn, index=2)
+    )
+
+
 def test_online_dataset_from_config_names_its_split() -> None:
     from synth_plot.config import load_config
 
@@ -1241,9 +1882,160 @@ def test_required_options_and_path_fields_name_the_problem() -> None:
             )
 
 
+def test_paths_without_coverage_count_slots_by_series_id() -> None:
+    sample = chart()
+    maps = {
+        name: array
+        for name, array in sample.maps.items()
+        if name not in ("coverage", "visible_coverage")
+    }
+    later = replace(sample, maps=maps, instances=sample.instances[1:])
+    item = loading(fields=["distance"]).prepare(later, split="train")
+    assert item.series_present.tolist() == [False, True, True]
+
+
+def test_chart_without_plot_area_loads_path_fields() -> None:
+    sample = chart()
+    bare = replace(sample, coordinates=replace(sample.coordinates, plot_bounds=None))
+    item = loading(fields=["centerline"]).prepare(bare, split="train")
+    line = _level(item, "centerline")
+    assert item.plot_box is None and line.target.shape == (3, 256, 384)
+    assert all(line.target[slot].any() for slot in range(3))
+
+
+def test_encode_needs_an_item_prepared_with_fields() -> None:
+    defn = loading(fields=["boxes"])
+    item = defn.prepare(chart(), split="predict")
+    with pytest.raises(ValueError, match="boxes needs the chart geometry"):
+        defn.encode(item, split="train")
+
+
+def test_points_without_break_reasons_link_every_kept_point() -> None:
+    sample = chart()
+    first = sample.instances[0]
+    attributes = {k: v for k, v in first.attributes.items() if k != "break_reasons"}
+    unbroken = replace(first, attributes=attributes)
+    hidden = replace(first, id=2, observed=np.zeros_like(first.observed))
+    record = point_record([unbroken, hidden], sample.coordinates, 8)
+    assert record.valid[0].tolist() == [True] * 8
+    assert record.links[0].tolist() == [True] * 7
+    assert not record.valid[1].any() and not record.links[1].any()
+    assert not record.points[1].any()
+
+
 def test_dataset_rejects_a_negative_count() -> None:
     with pytest.raises(ValueError, match="nonnegative integer"):
         Dataset(Generator("count"), -1, lambda sample: sample)
+
+
+def test_sparse_series_ids_keep_their_slots() -> None:
+    sample = chart()
+    defn = loading(fields=["points", "centerline", "landmark_heatmap", "keypoints"])
+    full = defn.prepare(sample, split="train")
+    sparse = defn.prepare(
+        replace(sample, instances=sample.instances[1:]), split="train"
+    )
+    assert [item.id for item in sample.instances] == [1, 2, 3]
+    assert sparse.series_present.tolist() == [False, True, True]
+    assert sparse.points is not None and full.points is not None
+    assert not sparse.points.valid[0].any() and not sparse.points.points[0].any()
+    np.testing.assert_array_equal(sparse.points.points[1:], full.points.points[1:])
+    np.testing.assert_array_equal(sparse.points.valid[1:], full.points.valid[1:])
+    for name in ("centerline", "landmark_heatmap"):
+        field, whole = _level(sparse, name), _level(full, name)
+        assert field.target.shape == whole.target.shape and len(field.target) == 3
+        assert not field.target[0].any() and not field.supervised[0].any()
+        np.testing.assert_array_equal(field.target[1:], whole.target[1:])
+        np.testing.assert_array_equal(field.supervised[1:], whole.supervised[1:])
+    assert sparse.keypoints is not None and full.keypoints is not None
+    kept = full.keypoints.series > 0
+    assert sparse.keypoints.series.tolist() == full.keypoints.series[kept].tolist()
+    np.testing.assert_array_equal(
+        sparse.keypoints.keypoints, full.keypoints.keypoints[kept]
+    )
+
+
+def test_placement_with_an_inexact_factor_keeps_whole_pixel_content() -> None:
+    """Place a 1000 pixel chart at a factor of 0.512, which is not exact."""
+    size = {"width": 512, "height": 512}
+    for mode in ("resize", "letterbox", "shorter_side"):
+        defn = loading(fields=["binary"], geometry={"mode": mode, "size": size})
+        item = defn.prepare(chart(size=(1000, 600)), split="train")
+        left, top, right, bottom = item.transform.content()
+        assert item.valid.sum() == (right - left) * (bottom - top), mode
+        assert _level(item, "binary").supervised.any(), mode
+
+
+def test_absent_series_slots_have_zero_ink_rows() -> None:
+    sample = chart()
+    ink = [*("coverage", "visible_coverage", "occluded_coverage", "amodal")]
+    ink += ["multilabel", "visible_multilabel"]
+    defn = loading(fields=ink)
+    full = defn.prepare(sample, split="train")
+    sparse = defn.prepare(
+        replace(sample, instances=sample.instances[1:]), split="train"
+    )
+    assert sparse.series_present.tolist() == [False, True, True]
+    for name in ink:
+        field, whole = _level(sparse, name), _level(full, name)
+        assert not field.target[0].any(), name
+        assert not field.supervised[0].any(), name
+        np.testing.assert_array_equal(field.target[1:], whole.target[1:])
+    assert whole.target[0].any() and sample.maps["coverage"][0].any()
+    again = defn.prepare(sample, split="train")
+    assert_items_equal(again, full)
+
+
+def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
+    sample = chart()
+    crop = warp_sample(sample, Warp((1.0, 1.0), (0.0, 0.0), (192, 256)))
+    padded = warp_sample(crop, Warp((1.0, 1.0), (0.0, 0.0), (384, 256)))
+    item = loading(fields=["binary"]).prepare(padded, split="train")
+    assert item.valid.shape == (256, 384)
+    assert item.valid.sum() == 192 * 256 == 49_152
+    assert item.valid[:, :192].all() and not item.valid[:, 192:].any()
+    supervised = _level(item, "binary").supervised
+    assert not supervised[:, 192:].any()
+
+
+def _resize_boxes_only() -> Loading:
+    """Return a definition that resizes charts and loads only boxes."""
+    return loading(
+        fields=["boxes"],
+        geometry={"mode": "resize", "size": {"width": 192, "height": 128}},
+    )
+
+
+def test_boxes_only_resize_checks_coverage_against_provenance() -> None:
+    sample = chart()
+    short = {name: sample.maps[name][:1] for name in ("coverage", "visible_coverage")}
+    broken = replace(sample, maps={**sample.maps, **short})
+    provenance = broken.metadata["curve_provenance"]
+    assert isinstance(provenance, list) and len(provenance) == 3
+    message = r"coverage map has 1 series slots.*curve_provenance.*3 series"
+    for mode in ("none", "resize"):
+        definition = loading(
+            fields=["boxes"],
+            geometry={"mode": mode, "size": {"width": 192, "height": 128}},
+        )
+        with pytest.raises(ValueError, match=message):
+            definition.prepare(broken, split="train")
+
+
+def test_boxes_only_resize_keeps_the_coverage_slots() -> None:
+    sample = chart()
+    stored = {
+        key: value
+        for key, value in sample.metadata.items()
+        if key not in ("curve_provenance", "field_tiers")
+    }
+    bare = replace(sample, instances=[], target_paths=None, metadata=stored)
+    slots = len(bare.maps["coverage"])
+    assert slots == 3
+    kept = loading(fields=["boxes"]).prepare(bare, split="train")
+    assert kept.series_present.tolist() == [True] * slots
+    resized = _resize_boxes_only().prepare(bare, split="train")
+    assert resized.series_present.tolist() == kept.series_present.tolist()
 
 
 def _frozen_definition() -> Loading:
@@ -1356,6 +2148,48 @@ def test_overlay_weight_errors_name_the_setting_and_counts(
         loading(**place({"size": size}))
 
 
+def test_prepare_supervises_no_pixel_of_a_chart_cropped_away() -> None:
+    """Load a chart whose crop left only fill, and supervise nothing of it."""
+    fill = (12, 34, 56)
+    sample = chart(size=(128, 96))
+    cropped = warp_sample(sample, Warp((1.0, 1.0), (7.75, 0.0), (8, 96)), fill=fill)
+    wide = warp_sample(cropped, Warp((16.0, 1.0), (0.0, 0.0), (128, 96)), fill=fill)
+    assert (wide.image == fill).all()
+    item = loading(fields=["binary"]).prepare(wide, split="train")
+    assert not item.valid.any()
+    assert not _level(item, "binary").supervised.any()
+
+
+def test_prepare_supervises_no_pixel_of_a_chart_resized_to_fill() -> None:
+    """Load a 2 by 2 patch of chart that a 4 by 4 resize reduces to fill."""
+    fill = (12, 34, 56)
+    sample = chart()
+    assert not (sample.image == fill).all(-1).any()
+    crop = warp_sample(sample, Warp((1.0, 1.0), (0.0, 0.0), (2, 2)), fill=fill)
+    padded = warp_sample(crop, Warp((1.0, 1.0), (47.0, 31.0), (384, 256)), fill=fill)
+    size = {"width": 4, "height": 4}
+    geometry = {"mode": "resize", "size": size, "fill": list(fill)}
+    item = loading(fields=["binary"], geometry=geometry).prepare(padded, split="train")
+    assert (item.image == fill).all()
+    assert not item.valid.any()
+    assert not _level(item, "binary").supervised.any()
+
+
+def test_prepare_drops_a_column_whose_weight_is_just_below_the_cutoff() -> None:
+    """Load a chain whose first resized column holds a weight of 0.99999898."""
+    shifted = warp_sample(
+        chart(size=(128, 96)), Warp((1.0, 1.0), (1.0, 0.0), (128, 96))
+    )
+    nudged = warp_sample(
+        shifted, Warp((1.0, 1.0), (2.3550785340314135e-6, 0.0), (128, 96))
+    )
+    cropped = warp_sample(nudged, Warp((1.0, 1.0), (-1.0, 0.0), (127, 96)))
+    geometry = {"mode": "resize", "size": {"width": 64, "height": 48}}
+    item = loading(fields=["binary"], geometry=geometry).prepare(cropped, split="train")
+    assert not item.valid[:, 0].any()
+    assert item.valid[:, 1:].all()
+
+
 def _triangle_resized(values: np.ndarray, size: int) -> np.ndarray:
     """Average a row of weights with the triangle filter of a reduction.
 
@@ -1429,6 +2263,56 @@ def test_placement_marks_the_content_rectangle_of_an_unwarped_chart() -> None:
         np.testing.assert_array_equal(mask, expected, err_msg=mode)
 
 
+def test_items_keep_the_fingerprint_of_their_definition() -> None:
+    data = Dataset.online(
+        Generator("bound", space=SplitSpace(sizes=((192, 128),), quality=())), 1
+    )
+    defn = loading(fields=["boxes"])
+    prepared = pickle.loads(pickle.dumps(Prepared(defn, data, "train")))
+    assert prepared.definition_fingerprint == defn.fingerprint()
+    assert prepared[0].definition_fingerprint == defn.fingerprint()
+    direct = defn.prepare(data[0], split="predict")
+    assert direct.definition_fingerprint == defn.fingerprint()
+    assert loading(fields=["plot_box"]).fingerprint() != defn.fingerprint()
+
+
+def test_scalar_stride_gives_one_level() -> None:
+    names = ("binary", "amodal", "distance", "landmark_heatmap")
+    definition = loading(
+        fields=list(names), options={name: {"strides": 1} for name in names}
+    )
+    item = definition.prepare(chart(), split="train")
+    for name in names:
+        assert isinstance(_level(item, name).target, np.ndarray)
+    assert _level(item, "binary").target.shape == (256, 384)
+    assert _level(item, "binary").supervised.shape == (256, 384)
+    assert _level(item, "amodal").target.shape[-2:] == (256, 384)
+    assert _level(item, "distance").target.shape == (256, 384)
+    assert _level(item, "landmark_heatmap").target.shape[-2:] == (256, 384)
+    coarse = loading(fields=["binary"], options={"binary": {"strides": 4}})
+    assert _level(coarse.prepare(chart(), split="train"), "binary").target.shape == (
+        64,
+        96,
+    )
+
+
+def test_array_strides_give_a_stride_table() -> None:
+    sample = chart()
+    for strides in ([1, 8], [4], [8, 1]):
+        definition = loading(
+            fields=["binary", "distance"],
+            options={name: {"strides": strides} for name in ("binary", "distance")},
+        )
+        item = definition.prepare(sample, split="train")
+        for name in ("binary", "distance"):
+            table = _levels(item, name)
+            assert list(table) == strides
+            for stride, field in table.items():
+                grid = (-(-256 // stride), -(-384 // stride))
+                assert field.target.shape == grid
+                assert field.supervised.shape == grid
+
+
 @pytest.mark.parametrize("name", ("binary", "distance", "landmark_heatmap"))
 @pytest.mark.parametrize(
     "strides",
@@ -1438,3 +2322,12 @@ def test_placement_marks_the_content_rectangle_of_an_unwarped_chart() -> None:
 def test_strides_reject_invalid_values(name: str, strides: object) -> None:
     with pytest.raises(ValueError, match=re.escape(f"options.{name}.strides")):
         loading(options={name: {"strides": strides}})
+
+
+def test_packaged_defaults_are_single_scale() -> None:
+    definition = loading()
+    dense = (*INK_FIELDS, *PATH_FIELDS)
+    for name in dense:
+        assert option_of(definition.options, name, MapOptions).strides == 1, name
+    item = loading(fields=list(dense)).prepare(chart(), split="train")
+    assert all(isinstance(field, FieldMap) for field in item.maps.values())
