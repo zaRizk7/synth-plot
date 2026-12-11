@@ -478,11 +478,11 @@ def _warp_raster(
 
 
 def valid_region(sample: Sample) -> Array:
-    """Mark the pixels whose centre maps inside the chart that was warped.
+    """Mark the pixels that show the chart that was warped.
 
-    The region comes from the composed warp of a chain. Intermediate
-    canvases are not clipped, so a crop followed by a shift back reads as
-    valid where the crop removed content.
+    A pixel is valid when its centre maps inside the canvas of every step of
+    the recorded chain, so a crop followed by a pad back marks only the kept
+    pixels. Each step reads the previous step's region at the nearest pixel.
 
     Args:
         sample: A chart, with or without a recorded warp.
@@ -493,9 +493,14 @@ def valid_region(sample: Sample) -> Array:
     """
     if (recorded := _recorded_warp(sample)) is None:
         return np.ones(sample.image.shape[:2], dtype=bool)
-    warp = convert(recorded, Warp)
-    source = convert(recorded["source"], tuple[int, int])
-    return _centres(warp, source)[2]
+    width, height = convert(recorded["source"], tuple[int, int])
+    region = np.ones((height, width), dtype=bool)
+    for step in _recorded_steps(recorded):
+        x, y, inside = _centres(step, (width, height))
+        rows, cols = np.clip(y, 0, height - 1), np.clip(x, 0, width - 1)
+        region = inside & region[rows[:, None], cols[None, :]]
+        width, height = step.size
+    return region
 
 
 def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:
@@ -545,6 +550,37 @@ def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:
     return None
 
 
+def _recorded_steps(recorded: dict[str, JSON]) -> list[Warp]:
+    """Read the steps of a recorded warp chain.
+
+    Returns:
+        Each step's warp in order. A record without steps is one step.
+    """
+    steps = recorded.get("steps")
+    if steps is None:
+        return [convert(recorded, Warp)]
+    return convert(steps, list[Warp])
+
+
+def _chain_document(steps: list[Warp], source: tuple[int, int]) -> dict[str, JSON]:
+    """Record a chain of warps from a source chart.
+
+    Args:
+        steps: Warps in the order they were applied, at least one.
+        source: Width and height of the chart that the first step warps.
+
+    Returns:
+        The composed affine, output size, and source size, with each step's
+        affine and output size under `steps`.
+    """
+    composed = steps[0]
+    for step in steps[1:]:
+        composed = composed.then(step)
+    document = composed.document(source)
+    document["steps"] = [step.document() for step in steps]
+    return document
+
+
 def _chained_document(sample: Sample, warp: Warp) -> dict[str, JSON]:
     """Record a warp after any warp that produced the sample.
 
@@ -554,13 +590,14 @@ def _chained_document(sample: Sample, warp: Warp) -> dict[str, JSON]:
 
     Returns:
         A mapping from the first chart in the chain to the output, with the
-        first chart's size. A recorded warp without a source starts a new chain.
+        first chart's size and every step. A recorded warp without a source
+        starts a new chain.
     """
     if (recorded := _recorded_warp(sample)) is not None:
         source = convert(recorded["source"], tuple[int, int])
-        return convert(recorded, Warp).then(warp).document(source)
+        return _chain_document([*_recorded_steps(recorded), warp], source)
     height, width = sample.image.shape[:2]
-    return warp.document((width, height))
+    return _chain_document([warp], (width, height))
 
 
 def _warp_metadata(

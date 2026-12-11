@@ -71,7 +71,7 @@ from synth_plot.loading.records import (
 from synth_plot.loading.types import BoxFormat, FrameName
 from synth_plot.sample.records import Sample
 from synth_plot.storage.shards.writer import write_shards
-from synth_plot.views.transforms import Warp
+from synth_plot.views.transforms import Warp, warp_sample
 
 
 def test_loading_merges_defaults_files_and_settings(tmp_path: Path) -> None:
@@ -1505,3 +1505,15 @@ def test_sparse_series_ids_keep_their_slots() -> None:
     np.testing.assert_array_equal(
         sparse.keypoints.keypoints, full.keypoints.keypoints[kept]
     )
+
+
+def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
+    sample = chart()
+    crop = warp_sample(sample, Warp((1.0, 1.0), (0.0, 0.0), (192, 256)))
+    padded = warp_sample(crop, Warp((1.0, 1.0), (0.0, 0.0), (384, 256)))
+    item = loading(fields=["binary"]).prepare(padded, split="train")
+    assert item.valid.shape == (256, 384)
+    assert item.valid.sum() == 192 * 256 == 49_152
+    assert item.valid[:, :192].all() and not item.valid[:, 192:].any()
+    supervised = item.maps["binary"][1].supervised
+    assert not supervised[:, 192:].any()

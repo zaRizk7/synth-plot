@@ -908,9 +908,18 @@ def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:
 
 def test_view_pair_warp_records_its_source_size() -> None:
     """Record the base chart's size in a composed view's warp."""
-    from synth_plot.views import Step, valid_region, view_pair
+    from msgspec import convert
+
+    from synth_plot.views import Step, Warp, valid_region, view_pair
 
     base = chart(size=(192, 128))
     _, view = view_pair(base, (Step("shift", 5), Step("thumbnail", 3)))
     assert _warp_source(view) == [192, 128]
     assert not valid_region(view).all()
+    recorded = view.metadata["warp"]
+    assert isinstance(recorded, dict) and isinstance(recorded["steps"], list)
+    first, second = convert(recorded["steps"], list[Warp])
+    composed = first.then(second)
+    assert recorded["scale"] == list(composed.scale)
+    assert recorded["offset"] == list(composed.offset)
+    assert first.size == (192, 128) and second.size == composed.size

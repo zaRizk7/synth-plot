@@ -21,7 +21,13 @@ from ..spec.replay import make_sample
 from ..utils.digest import byte_sha256
 from ..utils.resources import bundled_toml
 from ..utils.serialization import deterministic_msgpack
-from .transforms import Warp, _rebuild_dense_fields, _visibility, warp_sample
+from .transforms import (
+    Warp,
+    _chain_document,
+    _rebuild_dense_fields,
+    _visibility,
+    warp_sample,
+)
 from .types import (
     _BootstrapDraws,
     _Family,
@@ -243,7 +249,7 @@ def view_pair(
     view_id = byte_sha256(deterministic_msgpack(payload))
     view = sample
     active = profile or sample.target_profile or Profile()
-    composed: Warp | None = None
+    warps: list[Warp] = []
     occurrences: dict[Step, int] = {}
     for step in steps:
         magnitude = configuration.family[step.kind].levels[step.severity - 1]
@@ -259,13 +265,13 @@ def view_pair(
         )
         view, warp = _apply_step(view, step.kind, magnitude, entropy, active)
         if warp is not None:
-            composed = warp if composed is None else composed.then(warp)
+            warps.append(warp)
     metadata = dict(view.metadata)
-    if composed is None:
+    if not warps:
         metadata.pop("warp", None)
     else:
         height, width = sample.image.shape[:2]
-        metadata["warp"] = {**composed.document((width, height))}
+        metadata["warp"] = _chain_document(warps, (width, height))
     metadata.update(
         {
             "sample_id": view_id,
