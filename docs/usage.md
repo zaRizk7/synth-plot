@@ -283,7 +283,7 @@ setting that stores it.
 | `points` | Observations in `instances` | From the series paths |
 | `boxes` | `sample.anatomy` | From the anatomy (`profile.anatomy = true`) |
 | `plot_box`, `coordinates` | `sample.coordinates` | From the chart coordinates |
-| `series_present` | No | In every split that loads fields |
+| `series_present` | No | In every split that loads fields. The slot count comes from `coverage`, else the series paths, else the curve provenance that every chart stores, so an anatomy-only chart loads `boxes` and `plot_box` |
 | `geometric_coverage`, `unclipped`, `landmark` | `sample.maps`, when the profile requests them | Not yet. Use `keypoints` or `landmark_heatmap` for landmarks |
 | The `legend` field: legend entries with their line-sample boxes and series slots | Not yet | Not yet. The `legend` box class is in `boxes` |
 

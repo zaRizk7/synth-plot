@@ -42,14 +42,17 @@ def empty_chart() -> Sample:
 
     Returns:
         The chart without instances or retained paths, with its coverage and
-        visible coverage sliced to zero series.
+        visible coverage sliced to zero series and no curve provenance.
     """
     sample = chart()
     maps = {
         **sample.maps,
         **{name: sample.maps[name][:0] for name in ("coverage", "visible_coverage")},
     }
-    return replace(sample, instances=[], target_paths=None, maps=maps)
+    metadata = {**sample.metadata, "curve_provenance": []}
+    return replace(
+        sample, instances=[], target_paths=None, maps=maps, metadata=metadata
+    )
 
 
 def loading(**table: object) -> Loading:

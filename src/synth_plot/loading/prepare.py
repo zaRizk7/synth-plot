@@ -17,7 +17,7 @@ from msgspec.structs import replace
 
 from ..fields import RETAINED_PATH_FIELDS
 from ..sample.coordinates import Coordinates
-from ..sample.records import Instance, Sample
+from ..sample.records import Sample
 from ..sample.types import Array, Box
 from .definition import (
     FLOAT_INK_FIELDS,
@@ -87,7 +87,7 @@ _BOX_NEED = (
     "profile.anatomy = true, or with anatomy in profile.targets",
 )
 _SLOT_NEED = (
-    "the series paths or the coverage map",
+    'the series paths, the coverage map, or metadata["curve_provenance"]',
     "profile.points, profile.fields, or profile.masks = true, "
     "or with coverage or a path field in profile.targets",
 )
@@ -135,7 +135,7 @@ def requirements(sample: Sample, fields: Collection[str]) -> None:
     Ink fields need the coverage and visible coverage maps. Path fields,
     keypoints, and points need the retained series paths. Boxes need the chart
     anatomy. Every split with fields loads `series_present`, which counts the
-    series from the paths or the coverage map.
+    series from the coverage map, the paths, or the curve provenance.
 
     Args:
         sample: Chart to load.
@@ -153,7 +153,8 @@ def requirements(sample: Sample, fields: Collection[str]) -> None:
                 f"{name} needs {data}, which this chart does not store. "
                 f"Generate the charts with {setting}"
             )
-    if fields and not (_has_paths(sample) or "coverage" in sample.maps):
+    slots = _has_paths(sample) or "coverage" in sample.maps
+    if fields and not (slots or _provenance(sample) is not None):
         data, setting = _SLOT_NEED
         raise ValueError(
             f"series_present needs {data}, which this chart does not store. "
@@ -189,6 +190,19 @@ def _has_paths(sample: Sample) -> bool:
         return True
     stored = sample.metadata.get("field_tiers")
     return isinstance(stored, dict) and not _PATH_TIERS.isdisjoint(stored)
+
+
+def _provenance(sample: Sample) -> int | None:
+    """Return the number of series in a chart's curve provenance.
+
+    Every generated and archived chart stores one provenance entry per
+    series, whatever its profile stores.
+
+    Returns:
+        The number of entries, or None without a provenance list.
+    """
+    provenance = sample.metadata.get("curve_provenance")
+    return len(provenance) if isinstance(provenance, list) else None
 
 
 def prepare(
@@ -230,10 +244,7 @@ def prepare(
     )
     if not fields:
         return item
-    coverage = sample.maps.get("coverage")
-    present = _series_present(
-        placed.paths_for_targets, None if coverage is None else len(coverage)
-    )
+    present = _series_present(placed)
     keypoints, points, boxes = _records(loading, placed, item.transform, fields)
     return replace(
         item,
@@ -286,34 +297,44 @@ def _placed(
     return item, placed
 
 
-def _series_present(paths: list[Instance], coverage: int | None) -> Array:
+def _series_present(sample: Sample) -> Array:
     """Mark the series slots whose instance exists.
 
-    The coverage map sets the slot count when the chart stores it, and the
-    largest series id sets it otherwise. A chart without retained paths has a
-    series in every coverage slot.
+    The coverage map sets the slot count when the chart stores it, then the
+    largest series id of the retained paths, then the number of curve
+    provenance entries. Slot `s` holds series id `s + 1`. A chart without
+    retained paths has a series in every slot.
 
     Args:
-        paths: Retained series paths, with one-based series ids.
-        coverage: Number of coverage slots, or None without a coverage map.
+        sample: Placed chart.
 
     Returns:
         A `(slots,)` bool array.
 
     Raises:
-        ValueError: A series id exceeds the coverage slots.
+        ValueError: The coverage map and the curve provenance disagree on the
+            number of series, or a series id exceeds the slots.
     """
-    ids = [item.id for item in paths]
-    if coverage is None:
-        return np.isin(np.arange(1, max(ids, default=0) + 1), ids)
-    if not ids:
-        return np.ones(coverage, dtype=bool)
-    if max(ids) > coverage:
+    ids = [item.id for item in sample.paths_for_targets]
+    coverage = sample.maps.get("coverage")
+    provenance = _provenance(sample)
+    if coverage is not None:
+        slots = len(coverage)
+        if provenance is not None and provenance != slots:
+            raise ValueError(
+                f"The coverage map has {slots} series slots, but "
+                f'metadata["curve_provenance"] lists {provenance} series'
+            )
+    else:
+        slots = max(ids, default=0) if ids or provenance is None else provenance
+    if ids and max(ids) > slots:
         raise ValueError(
             f"A series path has id {max(ids)}, but the chart has "
-            f"{coverage} series slots in its coverage map"
+            f"{slots} series slots in its coverage map"
         )
-    return np.isin(np.arange(1, coverage + 1), ids)
+    if not _has_paths(sample):
+        return np.ones(slots, dtype=bool)
+    return np.isin(np.arange(1, slots + 1), ids)
 
 
 def _dense_fields(

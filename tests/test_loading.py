@@ -1096,8 +1096,11 @@ def test_missing_stored_data_names_the_setting() -> None:
 
 def test_fields_need_a_series_slot_source() -> None:
     anatomy = Generator("slots", profile=Profile(targets=("anatomy",)))[0]
+    metadata = {k: v for k, v in anatomy.metadata.items() if k != "curve_provenance"}
     with pytest.raises(ValueError, match="series_present.*profile.masks.*targets"):
-        loading(fields=["boxes"]).prepare(anatomy, split="train")
+        loading(fields=["boxes"]).prepare(
+            replace(anatomy, metadata=metadata), split="train"
+        )
     stored = Generator("slots", profile=Profile(targets=("anatomy", "coverage")))[0]
     item = loading(fields=["boxes"]).prepare(stored, split="train")
     slots = len(stored.maps["coverage"])
@@ -1106,8 +1109,37 @@ def test_fields_need_a_series_slot_source() -> None:
     fewer = replace(
         sample, maps={**sample.maps, "coverage": sample.maps["coverage"][:1]}
     )
-    with pytest.raises(ValueError, match=r"id \d+, but the chart has 1 series slots"):
+    with pytest.raises(ValueError, match="coverage map has 1 series slots, but"):
         loading(fields=["boxes"]).prepare(fewer, split="train")
+    metadata = {k: v for k, v in fewer.metadata.items() if k != "curve_provenance"}
+    with pytest.raises(ValueError, match=r"id \d+, but the chart has 1 series slots"):
+        loading(fields=["boxes"]).prepare(
+            replace(fewer, metadata=metadata), split="train"
+        )
+
+
+def test_anatomy_only_charts_count_series_from_provenance(tmp_path: Path) -> None:
+    source = Generator("slots", profile=Profile(targets=("anatomy",)))
+    write_dataset(source, tmp_path / "zip", 1)
+    archived = Dataset.offline(tmp_path / "zip")[0]
+    provenance = source[0].metadata["curve_provenance"]
+    assert isinstance(provenance, list)
+    count = len(provenance)
+    assert count == 4 and not source[0].maps and not source[0].instances
+    for fields in (["boxes"], ["plot_box"]):
+        defn = loading(fields=fields)
+        for sample in (source[0], archived):
+            item = defn.prepare(sample, split="train")
+            assert item.series_present.tolist() == [True] * count
+        assert_items_equal(
+            defn.prepare(source[0], split="train"),
+            defn.prepare(archived, split="train"),
+        )
+    metadata = {**source[0].metadata, "curve_provenance": []}
+    item = loading(fields=["boxes"]).prepare(
+        replace(source[0], metadata=metadata), split="train"
+    )
+    assert item.series_present.shape == (0,) and item.boxes is not None
 
 
 def test_size_index_must_name_a_split_size() -> None:
