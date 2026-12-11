@@ -16,7 +16,7 @@ import numpy as np
 from msgspec.structs import replace
 
 from ..fields.landmarks import landmark_fields, landmark_heatmaps
-from ..fields.masks import segmentation
+from ..fields.masks import paint_order, segmentation
 from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..render.layers import stroke_segments
 from ..sample.records import Instance, Sample
@@ -76,10 +76,8 @@ def draw_order(sample: Sample, count: int) -> tuple[int, ...]:
     Returns:
         Series indices from the first painted to the last.
     """
-    stored = sample.metadata.get("draw_order")
-    if isinstance(stored, list):
-        return tuple(int(str(value)) - 1 for value in stored)
-    return tuple(range(count))
+    stored = paint_order(sample.metadata)
+    return tuple(range(count)) if stored is None else stored
 
 
 def ink_maps(

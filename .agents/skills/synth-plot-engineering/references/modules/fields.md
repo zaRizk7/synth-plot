@@ -7,7 +7,7 @@ Start with `derive_targets` and `select_fields`. Follow native renderer geometry
 | [`fields/__init__.py`](../../../../../src/synth_plot/fields/__init__.py) | Select spatial targets and assemble the requested maps and metadata. |
 | [`fields/instances.py`](../../../../../src/synth_plot/fields/instances.py) | Derive per-instance paths, point flags, and mathematical attributes. |
 | [`fields/landmarks.py`](../../../../../src/synth_plot/fields/landmarks.py) | Describe landmark records, mark them on a raster, and rasterize their heatmaps. |
-| [`fields/masks.py`](../../../../../src/synth_plot/fields/masks.py) | Derive image-grid masks from ordered artist coverage. |
+| [`fields/masks.py`](../../../../../src/synth_plot/fields/masks.py) | Derive image-grid masks from ordered artist coverage, and read a chart's stored paint order with `paint_order`. |
 | [`fields/overlap.py`](../../../../../src/synth_plot/fields/overlap.py) | Measure nearby footprints and intersection regions on the image grid. |
 | [`fields/paths.py`](../../../../../src/synth_plot/fields/paths.py) | Sample native paths and measure their nearest segments and intersections. |
 
