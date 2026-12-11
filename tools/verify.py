@@ -60,11 +60,13 @@ def layering(root: Path) -> set[str]:
     """
     imports = set()
     for path in sorted(root.rglob("*.py")):
-        owner = path.relative_to(root).parts[0].removesuffix(".py")
+        relative = path.relative_to(root)
+        owner = relative.parts[0].removesuffix(".py")
+        where = relative.as_posix()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.TypeAlias) and path.name != "types.py":
                 raise ValueError(
-                    f"Type alias {node.name.id} in {path}:{node.lineno} belongs "
+                    f"Type alias {node.name.id} in {where}:{node.lineno} belongs "
                     "in the package's types.py"
                 )
             if isinstance(node, ast.Import):
@@ -82,7 +84,7 @@ def layering(root: Path) -> set[str]:
                     or (module == "torch" and owner != "torch")
                 ):
                     raise ValueError(
-                        f"Layer boundary for {name} in {path}:{node.lineno}"
+                        f"Layer boundary for {name} in {where}:{node.lineno}"
                     )
     return imports
 

@@ -268,7 +268,7 @@ def test_layering_keeps_type_aliases_in_types_modules(tmp_path: Path) -> None:
     (package / "types.py").write_text(alias, encoding="utf-8")
     assert layering(tmp_path) == set()
     (package / "module.py").write_text(alias, encoding="utf-8")
-    with pytest.raises(ValueError, match=r"Type alias Size in .*pkg/module\.py:1"):
+    with pytest.raises(ValueError, match=r"Type alias Size in pkg/module\.py:1 "):
         layering(tmp_path)
 
 
