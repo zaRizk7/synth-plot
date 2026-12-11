@@ -21,7 +21,13 @@ from ..fields.paths import DENSE_FIELDS, nearest_segments, step_slices
 from ..render.layers import stroke_segments
 from ..sample.records import Instance, Sample
 from ..sample.types import Array, Box
-from .definition import FLOAT_INK_FIELDS, SERIES_MAPS, MapOptions, option_of
+from .definition import (
+    FLOAT_INK_FIELDS,
+    SERIES_MAPS,
+    MapOptions,
+    option_of,
+    required_option,
+)
 from .types import EmptyPolicy, Options
 
 
@@ -216,25 +222,6 @@ def centerline_raster(
     for item in instances:
         paths[item.id - 1] = (item.path_image, item.edges)
     return stroke_segments(paths, shape, clip)
-
-
-def required_option[T](value: T | None, name: str, key: str) -> T:
-    """Return a field option that the field requires.
-
-    Args:
-        value: The option's value, None when it is not set.
-        name: Field name, used in the message.
-        key: Option name, used in the message.
-
-    Returns:
-        The value.
-
-    Raises:
-        ValueError: The option is not set.
-    """
-    if value is None:
-        raise ValueError(f"options.{name}.{key} is not set")
-    return value
 
 
 def path_maps(

@@ -29,6 +29,7 @@ from .definition import (
     PlotBoxOptions,
     PointOptions,
     option_of,
+    required_option,
 )
 from .frames import FrameContext, encode_boxes, encode_points
 from .geometry import Transform, apply_geometry, place, size_for
@@ -38,7 +39,6 @@ from .maps import (
     ink_supervision,
     path_fields,
     path_supervision,
-    required_option,
     scale_instances,
 )
 from .records import (

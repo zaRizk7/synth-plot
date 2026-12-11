@@ -34,6 +34,7 @@ from synth_plot.loading.definition import (
     PlotBoxOptions,
     PointOptions,
     option_of,
+    required_option,
 )
 from synth_plot.loading.frames import (
     FrameContext,
@@ -56,7 +57,6 @@ from synth_plot.loading.maps import (
     ink_supervision,
     path_maps,
     path_supervision,
-    required_option,
     scale_instances,
 )
 from synth_plot.loading.records import (

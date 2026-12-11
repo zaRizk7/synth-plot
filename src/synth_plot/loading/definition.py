@@ -193,6 +193,25 @@ def option_of[T](options: Mapping[str, Options], name: str, kind: type[T]) -> T:
     return value
 
 
+def required_option[T](value: T | None, name: str, key: str) -> T:
+    """Return a field option that the field requires.
+
+    Args:
+        value: The option's value, None when it is not set.
+        name: Field name, used in the message.
+        key: Option name, used in the message.
+
+    Returns:
+        The value.
+
+    Raises:
+        ValueError: The option is not set.
+    """
+    if value is None:
+        raise ValueError(f"options.{name}.{key} is not set")
+    return value
+
+
 def check_coordinates(options: CoordinateOptions, path: str, *, boxes: bool) -> None:
     """Check that a frame takes the range, the pixel convention, and the record.
 
