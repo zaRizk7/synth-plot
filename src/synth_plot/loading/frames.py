@@ -7,7 +7,7 @@ from collections.abc import Callable
 import numpy as np
 from msgspec import Struct
 
-from ..sample.coordinates import Coordinates, plot_area_affine
+from ..sample.coordinates import Coordinates, plot_origin_extent
 from ..sample.types import Array, Box, Points
 from .definition import (
     BoxOptions,
@@ -233,6 +233,9 @@ def _grid(
 def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """Map output pixels to the unit plot area with the origin at the bottom left.
 
+    The map is `(pixels - origin) / extent` of `plot_origin_extent`, written as
+    `pixels * scale + offset`.
+
     Returns:
         The x and y scale and the x and y offset.
 
@@ -241,7 +244,10 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """
     if plot_box is None:
         raise ValueError("The plot_area and centered frames need the chart's plot box")
-    return plot_area_affine(plot_box)
+    (left, bottom), (width, height) = plot_origin_extent(plot_box)
+    return np.array([1 / width, 1 / height]), np.array(
+        [-left / width, -bottom / height]
+    )
 
 
 def _corners(boxes: Array) -> Points:

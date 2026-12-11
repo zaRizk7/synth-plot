@@ -13,7 +13,7 @@ from msgspec.msgpack import decode as decode_msgpack
 from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
-from synth_plot import AxisScale, Generator, Profile, SplitSpace
+from synth_plot import AxisScale, Coordinates, Generator, Profile, SplitSpace
 
 SCALES = (
     AxisScale(),
@@ -340,6 +340,25 @@ def test_plot_area_frame_on_reversed_log_axes() -> None:
     origin = frame.to_image(frame.from_plot_area(np.array([[0.0, 0.0]])))
     corner = frame.to_image(frame.from_plot_area(np.array([[1.0, 1.0]])))
     assert origin[0, 0] < corner[0, 0] and origin[0, 1] > corner[0, 1]
+
+
+def test_plot_area_matches_the_subtract_divide_form() -> None:
+    left, right = 1.0, 1.0000000000000007
+    frame = Coordinates(
+        AxisScale(), AxisScale(), (1.0, 1.0), (0.0, 0.0), (left, 0.0, right, 1.0)
+    )
+    data = np.array([[1.0000000000000002, 0.25]])
+    plot = frame.to_plot_area(data)
+    np.testing.assert_array_equal(plot, [[0.3333333333333333, 0.75]])
+    np.testing.assert_array_equal(frame.from_plot_area(plot), data)
+
+
+def test_zero_width_plot_area_maps_to_the_edge() -> None:
+    frame = Coordinates(
+        AxisScale(), AxisScale(), (1.0, 1.0), (0.0, 0.0), (2.0, 0.0, 2.0, 1.0)
+    )
+    plot = np.array([[0.3, 0.4], [-5.0, 7.0]])
+    np.testing.assert_array_equal(frame.from_plot_area(plot)[:, 0], [2.0, 2.0])
 
 
 def test_plot_bounds_match_anatomy_after_reflection() -> None:

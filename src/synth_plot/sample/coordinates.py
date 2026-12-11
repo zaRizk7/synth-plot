@@ -13,6 +13,7 @@ from .types import (
     _Y,
     AxisKind,
     Box,
+    ImagePoint,
     Points,
     ScaleKnots,
     ScalePower,
@@ -190,8 +191,8 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        scale, offset = plot_area_affine(self.plot_bounds)
-        return self.to_image(data) * scale + offset
+        origin, extent = plot_origin_extent(self.plot_bounds)
+        return (self.to_image(data) - origin) / extent
 
     def from_plot_area(self, plot: Points) -> Points:
         """Map unit plot-area coordinates back to data coordinates.
@@ -207,8 +208,8 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        scale, offset = plot_area_affine(self.plot_bounds)
-        return self.to_data((plot - offset) / scale)
+        origin, extent = plot_origin_extent(self.plot_bounds)
+        return self.to_data(plot * extent + origin)
 
     def to_centered(self, data: Points) -> Points:
         """Map data to plot-area coordinates with the origin at the center.
@@ -253,22 +254,21 @@ class Coordinates(Struct, frozen=True):
         )
 
 
-def plot_area_affine(plot_bounds: Box) -> tuple[Points, Points]:
-    """Map top-left image pixels to the unit plot area with a bottom-left origin.
+def plot_origin_extent(plot_bounds: Box) -> tuple[ImagePoint, ImagePoint]:
+    """Return the plot-area origin and signed extent in top-left image pixels.
 
-    A plot-area value is `pixels * scale + offset`.
+    A plot-area value is `(pixels - origin) / extent`. The extent is negative
+    along y because image y grows downward and the plot area grows upward.
 
     Args:
         plot_bounds: Plot area edges in left, top, right, bottom order.
 
     Returns:
-        The x and y scale and the x and y offset.
+        The bottom-left origin `(left, bottom)` and the signed extent
+        `(right - left, top - bottom)`.
     """
     left, top, right, bottom = plot_bounds
-    width, height = right - left, bottom - top
-    return np.array([1 / width, -1 / height]), np.array(
-        [-left / width, bottom / height]
-    )
+    return (left, bottom), (right - left, top - bottom)
 
 
 def swap_archive_plot_bounds(coordinates: Coordinates) -> Coordinates:
