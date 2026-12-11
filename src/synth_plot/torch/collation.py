@@ -114,6 +114,10 @@ class Collate:
     def _largest_stride(self, names: Sequence[str]) -> int:
         """Return the largest stride of the requested dense fields.
 
+        Args:
+            names: Names of the fields that the split loads. Records are
+                skipped.
+
         Returns:
             The stride, or 1 without dense fields.
         """
@@ -129,6 +133,10 @@ class Collate:
 
     def _encoded(self, item: Item, canvas: tuple[int, int]) -> dict[str, EncodedField]:
         """Encode one chart's records for the batch canvas.
+
+        Args:
+            item: Chart prepared for this collator's split.
+            canvas: Batch canvas as `(width, height)` in pixels.
 
         Returns:
             The record fields that the split loads.
@@ -152,6 +160,12 @@ class Collate:
     ) -> FieldTensor | dict[int, FieldTensor]:
         """Stack one dense field at each of its strides.
 
+        Args:
+            name: Name of an ink or path field.
+            items: Charts in batch order.
+            present: Each chart's `series_present`, in batch order.
+            canvas: Batch canvas as `(width, height)` in pixels.
+
         Returns:
             One `FieldTensor` for an integer `strides`, or a table keyed by
             stride in the array's order.
@@ -171,6 +185,11 @@ class Collate:
     ) -> dict[str, BatchField]:
         """Stack each requested field, then `series_present`.
 
+        Args:
+            items: Charts in batch order.
+            names: Names of the fields that the split loads.
+            canvas: Batch canvas as `(width, height)` in pixels.
+
         Returns:
             The fields in request order.
         """
@@ -189,6 +208,12 @@ class Collate:
 def _field(item: Item, name: str, stride: int) -> FieldMap:
     """Return an item's dense field at one stride.
 
+    Args:
+        item: Prepared chart.
+        name: Name of an ink or path field of the chart.
+        stride: Stride to read when the field holds a table of levels. A field
+            with one level ignores it.
+
     Returns:
         The field itself when the item holds one level, else its level at
         `stride`.
@@ -199,6 +224,11 @@ def _field(item: Item, name: str, stride: int) -> FieldMap:
 
 def _canvas(items: Sequence[Item], multiple: int, stride: int) -> tuple[int, int]:
     """Return the batch canvas for charts placed at its top left.
+
+    Args:
+        items: Charts in batch order. Each `valid` mask is `(height, width)`.
+        multiple: The geometry's `pad_multiple`.
+        stride: The largest stride of the requested dense fields.
 
     Returns:
         The largest chart's width and height, each rounded up to the least
@@ -213,6 +243,10 @@ def _canvas(items: Sequence[Item], multiple: int, stride: int) -> tuple[int, int
 def _round_up(value: int, step: int) -> int:
     """Round a positive size up to a multiple of a step.
 
+    Args:
+        value: Size in pixels.
+        step: Multiple to round up to.
+
     Returns:
         The smallest multiple of `step` that is at least `value`.
     """
@@ -220,14 +254,20 @@ def _round_up(value: int, step: int) -> int:
 
 
 def _images(
-    items: Sequence[Item], size: tuple[int, int], fill: tuple[int, int, int]
+    items: Sequence[Item], shape: tuple[int, int], fill: tuple[int, int, int]
 ) -> torch.Tensor:
-    """Place each chart's image at the top left of a canvas of the fill colour.
+    """Place each chart's image at the top left of a canvas of the fill color.
+
+    Args:
+        items: Charts in batch order. Each image is `(H, W, 3)` uint8.
+        shape: Canvas array shape as `(height, width)`. The image size is
+            `(width, height)`.
+        fill: Red, green, and blue values of the padding, from 0 to 255.
 
     Returns:
         An (N, 3, H, W) uint8 tensor.
     """
-    images = np.empty((len(items), 3, *size), dtype=np.uint8)
+    images = np.empty((len(items), 3, *shape), dtype=np.uint8)
     images[...] = np.asarray(fill, dtype=np.uint8)[:, None, None]
     for row, item in enumerate(items):
         height, width = item.valid.shape
@@ -243,6 +283,16 @@ def _dense(
     stride: int,
 ) -> FieldTensor:
     """Pad one dense field at one stride to the canvas grid and the batch series.
+
+    Args:
+        name: Field name, which selects the layout and names the field in
+            errors.
+        fields: Each chart's field at this stride, in batch order. A target is
+            `(S, ..., h, w)` for a per-series field, else `(h, w, ...)`.
+        present: Each chart's `series_present`, in batch order.
+        canvas: Batch canvas as `(width, height)` in pixels.
+        stride: Output stride of the grid, which has `ceil(height / stride)`
+            rows and `ceil(width / stride)` columns.
 
     Returns:
         The target, zero wherever it is not supervised, its supervision, and
@@ -273,6 +323,14 @@ def _record(
     name: str, values: list[EncodedField], present: Sequence[Array]
 ) -> BatchField:
     """Stack one encoded record field of each chart.
+
+    Args:
+        name: Record field name: `keypoints`, `points`, `boxes`, `plot_box`,
+            or `coordinates`.
+        values: The field's encoded value for each chart, in batch order, with
+            coordinates in the field's frame and format.
+        present: Each chart's `series_present`, which checks the series rows of
+            `points`.
 
     Returns:
         A keypoint, point, or box batch, the (N, 4) plot box, or the list of
@@ -313,6 +371,11 @@ def _record(
 def _check_series(name: str, arrays: Sequence[Array], present: Sequence[Array]) -> None:
     """Check that each chart's per-series array has one row per series slot.
 
+    Args:
+        name: Field name, used in the message.
+        arrays: Each chart's array with the series slots on its first axis.
+        present: Each chart's `series_present`, in the same order.
+
     Raises:
         ValueError: A chart's array and its `series_present` differ in length.
     """
@@ -329,6 +392,11 @@ def _ragged(
 ) -> torch.Tensor:
     """Pad arrays of one rank to their largest extent on every axis.
 
+    Args:
+        arrays: One array per chart, all of the same rank.
+        dtype: NumPy type of the result.
+        fill: Value of the padding.
+
     Returns:
         An (N, ...) tensor with `fill` in the padding.
     """
@@ -344,6 +412,12 @@ def _padded(
     fill: int = 0,
 ) -> torch.Tensor:
     """Copy each array into the leading corner of its row of a new tensor.
+
+    Args:
+        arrays: One array per row, each no larger than `shape` on any axis.
+        shape: Shape of one row, in array axis order (height before width).
+        dtype: NumPy type of the result.
+        fill: Value of the padding.
 
     Returns:
         An (N, *shape) tensor with `fill` in the padding. It shares no memory

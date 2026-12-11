@@ -1,8 +1,8 @@
 """Convert boxes between layouts and box deltas in PyTorch.
 
 `xyxy` is left, top, right, bottom. `xywh` is left, top, width, height.
-`cxcywh` is centre x, centre y, width, height. `dxdydwdh` encodes a box
-against a reference box. The centre offset is measured in reference widths
+`cxcywh` is center x, center y, width, height. `dxdydwdh` encodes a box
+against a reference box. The center offset is measured in reference widths
 and heights, and the size is the log of the ratio to the reference size.
 """
 
@@ -17,7 +17,16 @@ _CODINGS: tuple[BoxCoding, ...] = (*get_args(BoxFormat.__value__), "dxdydwdh")
 
 
 def _to_xyxy(boxes: torch.Tensor, kind: BoxFormat) -> torch.Tensor:
-    """Return boxes in a layout as two corners."""
+    """Return boxes in a layout as two corners.
+
+    Args:
+        boxes: `(..., 4)` boxes in the layout `kind`.
+        kind: Layout of `boxes`: `xyxy`, `xywh`, or `cxcywh`.
+
+    Returns:
+        `(..., 4)` boxes as x0, y0, x1, y1. The first corner is the lower one
+        on each axis when the width and height are positive.
+    """
     if kind == "xyxy":
         return boxes
     start, extent = boxes[..., :2], boxes[..., 2:]
@@ -26,7 +35,17 @@ def _to_xyxy(boxes: torch.Tensor, kind: BoxFormat) -> torch.Tensor:
 
 
 def _from_xyxy(boxes: torch.Tensor, kind: BoxFormat) -> torch.Tensor:
-    """Return corner boxes in a layout."""
+    """Return corner boxes in a layout.
+
+    Args:
+        boxes: `(..., 4)` boxes as x0, y0, x1, y1.
+        kind: Layout of the result: `xyxy`, `xywh`, or `cxcywh`.
+
+    Returns:
+        `(..., 4)` boxes in the layout `kind`. A corner and size layout gives
+        x, y, width, height, and a center and size layout gives center x,
+        center y, width, height.
+    """
     if kind == "xyxy":
         return boxes
     low, high = boxes[..., :2], boxes[..., 2:]
@@ -36,6 +55,11 @@ def _from_xyxy(boxes: torch.Tensor, kind: BoxFormat) -> torch.Tensor:
 
 def _layout(boxes: torch.Tensor, source: BoxFormat, target: BoxFormat) -> torch.Tensor:
     """Convert boxes between two layouts, keeping a stored width and height.
+
+    Args:
+        boxes: `(..., 4)` boxes in the source layout.
+        source: Layout of `boxes`: `xyxy`, `xywh`, or `cxcywh`.
+        target: Layout of the result, from the same three.
 
     Returns:
         The boxes in the target layout. Equal layouts return the input, and
@@ -59,7 +83,7 @@ def convert_boxes(
 ) -> torch.Tensor:
     """Convert boxes between layouts, or to and from deltas of a reference box.
 
-    With the box `g` and the reference `p` as centre and size, the deltas are
+    With the box `g` and the reference `p` as center and size, the deltas are
     `dx = (gx - px) / pw`, `dy = (gy - py) / ph`, `dw = log(gw / pw)`, and
     `dh = log(gh / ph)`. The conversion works on the last axis, keeps the
     dtype and device, and is differentiable. Equal formats return `boxes`
@@ -108,7 +132,7 @@ def convert_boxes(
 
 
 def _reference(reference: torch.Tensor | None, kind: BoxFormat) -> torch.Tensor:
-    """Return the reference boxes of a delta encoding as centre and size.
+    """Return the reference boxes of a delta encoding as center and size.
 
     Args:
         reference: Reference boxes, or None when none was given.

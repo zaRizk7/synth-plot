@@ -216,6 +216,13 @@ class SizedBatchSampler(torch.utils.data.Sampler[BatchKeys]):
     def _size_index(self, geometry: Geometry, number: int) -> int | None:
         """Return the size index of one batch of this replica.
 
+        Args:
+            geometry: The split's geometry, which lists the sizes and the
+                `choose` rule.
+            number: Zero-based number of the batch within this replica's
+                epoch, which `batch` draws mix into the seed with the epoch
+                and the rank.
+
         Returns:
             0 for a single size, None for the `chart` rule, or the batch's draw.
         """
@@ -233,6 +240,9 @@ class SizedBatchSampler(torch.utils.data.Sampler[BatchKeys]):
         batches follow, unless `drop_last`. In training, the batches are
         truncated or repeated to a multiple of the replica count R, as
         `order.drop_last` says. Replica r takes batches r, r + R, and so on.
+
+        Args:
+            geometry: The split's geometry. Its sizes define the aspect groups.
 
         Returns:
             Each batch's aspect group and chart indices.
@@ -262,6 +272,11 @@ class SizedBatchSampler(torch.utils.data.Sampler[BatchKeys]):
     def _chart_groups(self, geometry: Geometry) -> list[int]:
         """Return the aspect group of every chart, reading each source size once.
 
+        Args:
+            geometry: The split's geometry. Each chart's `source_size`, as
+                width and height, is compared with the aspect ratios of its
+                sizes.
+
         Returns:
             The size index whose aspect ratio is closest to each chart's.
 
@@ -283,6 +298,9 @@ class SizedBatchSampler(torch.utils.data.Sampler[BatchKeys]):
 
 def _grouped(geometry: Geometry) -> bool:
     """Return whether batches form within aspect groups.
+
+    Args:
+        geometry: The split's geometry.
 
     Returns:
         True for `choose = "aspect"` with several sizes.

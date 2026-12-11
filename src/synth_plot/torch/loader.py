@@ -177,6 +177,12 @@ def build_loader(
 def _replica(rank: int | None, world_size: int | None) -> tuple[int, int]:
     """Fill the rank and world size from `torch.distributed` when it is initialized.
 
+    Args:
+        rank: Index of this replica, or None to read it from
+            `torch.distributed`.
+        world_size: Number of replicas, or None to read it from
+            `torch.distributed`.
+
     Returns:
         The rank and world size, with 0 and 1 outside distributed training.
     """
