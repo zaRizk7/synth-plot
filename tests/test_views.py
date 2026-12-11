@@ -909,6 +909,12 @@ def test_antialiased_warp_needs_whole_pixel_content() -> None:
     # A size just past a whole pixel must print with enough digits to differ.
     with pytest.raises(ValueError, match=r"x axis gives .* = 1\.0000015 pixels"):
         warp_sample(sample, Warp((1.0000015 / 128, 1), (0, 0), (1, 96)), antialias=True)
+    # The digits must survive in a large size too, where 12 significant digits
+    # would print 1000000.
+    with pytest.raises(ValueError, match=r"x axis gives .* = 1000000\.0000015 pixels"):
+        warp_sample(
+            sample, Warp((1000000.0000015 / 128, 1), (0, 0), (1, 96)), antialias=True
+        )
     fill = (12, 34, 56)
     assert not (sample.image == fill).all(-1).any()
     half = warp_sample(

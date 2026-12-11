@@ -129,8 +129,9 @@ def apply_geometry(
 
     Returns:
         The warped chart and a boolean `(H, W)` mask that is true where the
-        output pixel holds the placed chart at full weight, so it is false
-        outside the placed rectangle and wherever the chart had no pixels.
+        output pixel's replayed chart weight is at least 1 - 1e-6, so a fill
+        contribution below one millionth is ignored. It is false outside the
+        placed rectangle and wherever the chart had no pixels.
     """
     width, height = transform.source
     if transform.warp == Warp((1.0, 1.0), (0.0, 0.0), (width, height)):

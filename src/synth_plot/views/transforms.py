@@ -371,8 +371,8 @@ def _antialiased_content(
         ):
             raise ValueError(
                 "An antialiased warp needs a whole-pixel content size of at least "
-                f"one pixel, but the {axis} axis gives {length} * {scale:.12g} = "
-                f"{size:.12g} pixels"
+                f"one pixel, but the {axis} axis gives {length} * {scale!r} = "
+                f"{size!r} pixels"
             )
         sizes.append(round(size))
     return int(warp.offset[0]), int(warp.offset[1]), sizes[0], sizes[1]
