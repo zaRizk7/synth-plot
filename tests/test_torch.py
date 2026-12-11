@@ -17,6 +17,8 @@ import synth_plot
 from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import torch
 
     from synth_plot.loading import Loading
@@ -1311,3 +1313,104 @@ def test_record_batches_move_to_mps() -> None:
     host = batch.fields["boxes"]
     assert isinstance(host, BoxBatch)
     torch.testing.assert_close(boxes.boxes.cpu(), host.boxes.float())
+
+
+def test_online_and_archive_loaders_give_identical_batches(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+
+    space = synth_plot.SplitSpace(sizes=((384, 256), (192, 128)), quality=())
+    source = synth_plot.Generator("parity", space=space)
+    synth_plot.write_dataset(source, tmp_path / "zip", 6)
+    online = synth_plot.Dataset.online(source, 6)
+    archive = synth_plot.Dataset.offline(tmp_path / "zip")
+    assert online.identity != archive.identity
+    sizes = [{"width": 128, "height": 128}, {"width": 160, "height": 96}]
+    defn = loading(
+        fields=["binary", "centerline", "keypoints", "points", "boxes"],
+        geometry={"mode": "letterbox", "size": sizes, "choose": "batch"},
+    )
+    loaders = [
+        defn.loader(data, batch_size=2, seed="shared") for data in (online, archive)
+    ]
+    keys = _keys(loaders[0])
+    assert keys == _keys(loaders[1]) and len(keys) == 3
+    assert {size for batch in keys for _, size in batch} == {0, 1}
+    for left, right in zip(*loaders, strict=True):
+        assert left.source == right.source and left.transform == right.transform
+        assert list(left.fields) == list(right.fields)
+        for a, b in zip(_tensors(left), _tensors(right), strict=True):
+            assert a.dtype == b.dtype and torch.equal(a, b)
+
+
+def test_mixed_letterboxed_batch_maps_records_back_to_source() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.collate import BoxBatch, KeypointBatch, PointBatch
+
+    defn = loading(
+        geometry={"mode": "letterbox", "size": {"width": 512, "height": 512}},
+        fields=["keypoints", "points", "boxes", "coordinates"],
+        options={
+            "keypoints": {"frame": "image", "pixel": "centers", "range": "signed"},
+            "points": {"frame": "canvas"},
+            "boxes": {"frame": "image", "format": "cxcywh"},
+        },
+    )
+    samples = [chart(size=size) for size in ((1437, 808), (384, 256), (256, 384))]
+    batch = Collate(defn, "train")(
+        [defn.prepare(sample, split="train") for sample in samples]
+    )
+    assert batch.image.shape[-2:] == (512, 512)
+    keypoints, points, boxes = (batch.fields[name] for name in FIELDS[8:11])
+    assert isinstance(keypoints, KeypointBatch) and isinstance(points, PointBatch)
+    assert isinstance(boxes, BoxBatch)
+    for row, sample in enumerate(samples):
+        first = sample.paths_for_targets[0]
+        # Series 1 starts at its first path point, in source pixels.
+        start = (keypoints.series[row] == 0) & (keypoints.kind[row] == 0)
+        values = keypoints.keypoints[row][start].numpy()
+        _assert_source(defn, batch, row, "keypoints", values, first.path_image[:1])
+        # Its first point slot is its first observed point.
+        observed = first.observations_data[np.flatnonzero(first.observed)[:1]]
+        expected = sample.coordinates.to_image(observed)
+        values = points.points[row, 0, :1].numpy()
+        _assert_source(defn, batch, row, "points", values, expected)
+        # The first box is the axes, which lie inside the chart.
+        assert sample.anatomy is not None and bool(boxes.labels[row, 0] == 0)
+        values = boxes.boxes[row, :1].numpy()
+        expected = np.reshape(sample.anatomy.axes, (-1, 2))
+        _assert_source(defn, batch, row, "boxes", values, expected)
+
+
+def _assert_source(
+    defn: Loading,
+    batch: Batch,
+    row: int,
+    name: str,
+    values: np.ndarray,
+    expected: np.ndarray,
+) -> None:
+    """Decode one chart's record values to source pixels and compare them."""
+    from synth_plot.loading.definition import (
+        BoxOptions,
+        KeypointOptions,
+        PointOptions,
+        option_of,
+    )
+    from synth_plot.loading.frames import FrameContext, decode_boxes, decode_points
+    from synth_plot.sample.coordinates import Coordinates
+
+    coordinates = batch[row].fields["coordinates"]
+    assert isinstance(coordinates, Coordinates)
+    canvas = (batch.image.shape[-1], batch.image.shape[-2])
+    transform = batch.transform[row]
+    context = FrameContext(transform, None, coordinates, canvas)
+    if name == "boxes":
+        options = option_of(defn.options, name, BoxOptions)
+        decoded = decode_boxes(values, options, context).reshape(-1, 2)
+    else:
+        kind = KeypointOptions if name == "keypoints" else PointOptions
+        decoded = decode_points(values, option_of(defn.options, name, kind), context)
+    np.testing.assert_allclose(
+        transform.to_source(decoded), expected, atol=1e-6, rtol=0
+    )
