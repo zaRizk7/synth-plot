@@ -24,7 +24,9 @@ from msgspec.msgpack import decode as decode_msgpack
 from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
+import synth_plot
 from synth_plot import Dataset, Generator, Profile, SplitSpace, write_dataset
+from synth_plot.config.loader import load_config
 from synth_plot.config.types import Table
 from synth_plot.fields.paths import DENSE_FIELDS, nearest_segments
 from synth_plot.loading import Item, Loading, Prepared, Size, SourceRef
@@ -1837,6 +1839,11 @@ def test_source_size_reads_the_untransformed_chart(tmp_path: Path) -> None:
     archive = Dataset.offline(tmp_path / "zip", lambda sample: sample.image[:2])
     height, width = generator[0].image.shape[:2]
     assert online.source_size(0) == archive.source_size(0) == (width, height)
+
+
+def test_root_exports_load_config_and_loading() -> None:
+    assert synth_plot.Loading is Loading
+    assert synth_plot.load_config is load_config
 
 
 def test_definition_rejects_unmatched_weights_and_non_tables() -> None:
