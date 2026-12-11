@@ -41,7 +41,8 @@ type _Sizes[T] = Annotated[
     tuple[T, ...],
     Meta(min_length=1),
     describe_field(
-        "Output sizes to choose from. Splits other than train use the first."
+        "Output sizes to choose from. A split other than train inherits the "
+        "first shared size unless its own geometry sets a size list."
     ),
 ]
 type _Weights = Annotated[
@@ -67,7 +68,7 @@ type _PadMultiple = Annotated[
 type _Channel = Annotated[int, Meta(ge=0, le=255)]
 type _Fill = Annotated[
     tuple[_Channel, _Channel, _Channel],
-    describe_field("RGB colour of padding, from 0 to 255."),
+    describe_field("RGB color of padding, from 0 to 255."),
 ]
 type _Stride = Annotated[int, Meta(ge=1)]
 type _Strides = Annotated[
@@ -95,7 +96,7 @@ type _Radius = Annotated[
 type _Steps = Annotated[
     tuple[tuple[int, int], ...] | None,
     describe_field(
-        "Neighbour offsets as (dx, dy) pairs in pixels of the stride's grid. "
+        "Neighbor offsets as (dx, dy) pairs in pixels of the stride's grid. "
         "None for fields other than affinity."
     ),
 ]
@@ -117,24 +118,27 @@ type _Frame = Annotated[
     FrameName,
     describe_field(
         "Coordinate frame: output pixels, source pixels, the placed image, the "
-        "padded batch canvas, the plot area with y up, the plot centre, or data units."
+        "padded batch canvas, the plot area with y up, the plot center, or data units."
     ),
 ]
 type _Range = Annotated[
     Literal["unit", "signed"],
-    describe_field("Range of a normalized frame: [0, 1], or [-1, 1]."),
+    describe_field(
+        "Range of a normalized frame. `unit` gives 0 to 1, or -0.5 to 0.5 in "
+        "the `centered` frame, and `signed` gives -1 to 1."
+    ),
 ]
 type _Pixel = Annotated[
     Literal["edges", "centers"],
     describe_field(
         "Pixel convention, as in grid_sample: values at pixel edges, or at pixel "
-        "centres (align_corners=True)."
+        "centers (align_corners=True)."
     ),
 ]
 type _Count = Annotated[int, Meta(ge=1), describe_field("Most points kept per series.")]
 type _Links = Annotated[
     bool,
-    describe_field("Mark whether the curve joins each pair of neighbouring points."),
+    describe_field("Mark whether the curve joins each pair of neighboring points."),
 ]
 type _Source = Annotated[
     Literal["observations"],
@@ -147,7 +151,7 @@ type _Classes = Annotated[
 type _Format = Annotated[
     BoxFormat,
     describe_field(
-        "Box layout: corners, corner and size, or centre and size, in that order."
+        "Box layout: corners, corner and size, or center and size, in that order."
     ),
 ]
 type _Clip = Annotated[
