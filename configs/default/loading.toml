@@ -11,14 +11,14 @@ fields = []
 mode = "none"
 # Output size in pixels. A list of tables chooses uniformly.
 # { choices = [...], weights = [...] } chooses with weights.
-# Splits other than train use the first size.
+# A split other than train inherits the first size unless it sets its own.
 size = { width = 512, height = 512 }
 # Choose a size per batch, per chart, or per aspect group.
 choose = "batch"
 # Use center or top_left to place a letterboxed chart.
 align = "center"
 pad_multiple = 32        # Padded batch sides are multiples of this, in pixels.
-fill = [255, 255, 255]   # RGB padding colour.
+fill = [255, 255, 255]   # RGB padding color.
 
 # Map options. Strides are output strides: stride s gives ceil(H/s) x ceil(W/s).
 # An integer gives one field. An array, such as [1, 8], gives a table of fields
@@ -93,7 +93,7 @@ radius = 6.0
 [options.affinity]
 strides = 1
 radius = 6.0
-steps = [[1, 0], [0, 1]] # [dx, dy] neighbour offsets.
+steps = [[1, 0], [0, 1]] # [dx, dy] neighbor offsets.
 
 [options.landmark_heatmap]
 strides = 1
@@ -115,7 +115,7 @@ count = 128              # Points kept per series.
 frame = "plot_area"
 range = "unit"
 pixel = "edges"
-links = true             # Mark which neighbouring points the curve joins.
+links = true             # Mark which neighboring points the curve joins.
 source = "observations"
 
 [options.boxes]
