@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from msgspec.json import decode as decode_json
 
-from ..config.types import FontRegistry
 from ..utils.digest import byte_sha256
 from .bundles import Archive
+from .types import ArchiveFonts
 
 if TYPE_CHECKING:
     from .shards.reader import ShardArchive
-
-
-type ArchiveFonts = FontRegistry | Callable[[str], FontRegistry]
 
 
 def open_archive(
