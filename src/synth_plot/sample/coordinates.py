@@ -12,6 +12,7 @@ from .types import (
     _X,
     _Y,
     AxisKind,
+    Box,
     Points,
     ScaleKnots,
     ScalePower,
@@ -189,8 +190,8 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        left, top, right, bottom = self.plot_bounds
-        return (self.to_image(data) - (left, bottom)) / (right - left, top - bottom)
+        scale, offset = plot_area_affine(self.plot_bounds)
+        return self.to_image(data) * scale + offset
 
     def from_plot_area(self, plot: Points) -> Points:
         """Map unit plot-area coordinates back to data coordinates.
@@ -206,8 +207,8 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        left, top, right, bottom = self.plot_bounds
-        return self.to_data(plot * (right - left, top - bottom) + (left, bottom))
+        scale, offset = plot_area_affine(self.plot_bounds)
+        return self.to_data((plot - offset) / scale)
 
     def to_centered(self, data: Points) -> Points:
         """Map data to plot-area coordinates with the origin at the center.
@@ -250,6 +251,24 @@ class Coordinates(Struct, frozen=True):
                 self.y.inverse(scaled[:, 1]),
             )
         )
+
+
+def plot_area_affine(plot_bounds: Box) -> tuple[Points, Points]:
+    """Map top-left image pixels to the unit plot area with a bottom-left origin.
+
+    A plot-area value is `pixels * scale + offset`.
+
+    Args:
+        plot_bounds: Plot area edges in left, top, right, bottom order.
+
+    Returns:
+        The x and y scale and the x and y offset.
+    """
+    left, top, right, bottom = plot_bounds
+    width, height = right - left, bottom - top
+    return np.array([1 / width, -1 / height]), np.array(
+        [-left / width, bottom / height]
+    )
 
 
 def swap_archive_plot_bounds(coordinates: Coordinates) -> Coordinates:

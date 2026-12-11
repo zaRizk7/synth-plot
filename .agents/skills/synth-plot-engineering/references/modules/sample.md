@@ -5,7 +5,7 @@ Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordina
 | Module | Responsibility |
 | --- | --- |
 | [`sample/__init__.py`](../../../../../src/synth_plot/sample/__init__.py) | Sample records and coordinate types. |
-| [`sample/coordinates.py`](../../../../../src/synth_plot/sample/coordinates.py) | Axis scales and conversions between chart coordinate systems. |
+| [`sample/coordinates.py`](../../../../../src/synth_plot/sample/coordinates.py) | Axis scales and conversions between chart coordinate systems, with `plot_area_affine` for the unit plot area. |
 | [`sample/fingerprints.py`](../../../../../src/synth_plot/sample/fingerprints.py) | Fingerprint the ground truth shared by samples and archives. |
 | [`sample/localization.py`](../../../../../src/synth_plot/sample/localization.py) | Typed anatomy, artist boxes, and landmark records. |
 | [`sample/records.py`](../../../../../src/synth_plot/sample/records.py) | Rendered samples and profiles that select their targets. |

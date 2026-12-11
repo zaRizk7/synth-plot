@@ -7,7 +7,7 @@ from collections.abc import Callable
 import numpy as np
 from msgspec import Struct
 
-from ..sample.coordinates import Coordinates
+from ..sample.coordinates import Coordinates, plot_area_affine
 from ..sample.types import Array, Box, Points
 from .definition import (
     BoxOptions,
@@ -241,11 +241,7 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """
     if plot_box is None:
         raise ValueError("The plot_area and centered frames need the chart's plot box")
-    left, top, right, bottom = plot_box
-    width, height = right - left, bottom - top
-    return np.array([1 / width, -1 / height]), np.array(
-        [-left / width, bottom / height]
-    )
+    return plot_area_affine(plot_box)
 
 
 def _corners(boxes: Array) -> Points:
