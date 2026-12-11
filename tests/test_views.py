@@ -4,8 +4,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from loading_support import chart
 
 from synth_plot import Generator, SplitSpace
+from synth_plot.sample.records import Sample
 from synth_plot.sample.types import JSON
 
 
@@ -644,6 +646,86 @@ def test_warp_moves_owned_geometry_and_keeps_caller_metadata() -> None:
             np.testing.assert_allclose(mapped.path_image, warp.points(item.path_image))
 
 
+def _crossing() -> Sample:
+    """Render one constructed chart in which two series cross.
+
+    Returns:
+        The first sample of a seeded crossing-scene generator.
+    """
+    from synth_plot.config import load_config
+
+    config = load_config(
+        settings=(
+            "space.scene_case=crossing",
+            "space.instances=[2,2]",
+            "space.sizes=[[192,128]]",
+            "space.quality=[]",
+        )
+    )
+    return config.generator(seed="relations")[0]
+
+
+def _relationships(sample: Sample, kind: str) -> list[dict[str, JSON]]:
+    """Collect stored relationship records of one kind.
+
+    Returns:
+        The matching records in stored order.
+    """
+    records = sample.metadata["relationships"]
+    assert isinstance(records, list)
+    return [r for r in records if isinstance(r, dict) and r["kind"] == kind]
+
+
+def test_warp_rescales_overlap_pixels() -> None:
+    """Scale stored ink-overlap areas by the warp's area factor."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = _crossing()
+    before = _relationships(sample, "ink_overlap")
+    assert before
+    warped = warp_sample(sample, Warp((2, 2), (0, 0), (384, 256)))
+    after = _relationships(warped, "ink_overlap")
+    assert [r["pixels"] for r in after] == [
+        round(int(str(r["pixels"])) * 4) for r in before
+    ]
+
+
+def test_warp_drops_contacts_outside_the_canvas() -> None:
+    """Remove crossings whose locations all leave the output canvas."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = _crossing()
+    assert _relationships(sample, "crosses")
+    warped = warp_sample(sample, Warp((1, 1), (10_000, 0), (192, 128)))
+    assert not _relationships(warped, "crosses")
+
+
+def test_warp_keeps_contacts_inside_the_canvas_and_recounts() -> None:
+    """Keep only in-view contact points, recount them, and compose warps."""
+    from synth_plot.views import Warp
+    from synth_plot.views.transforms import _warp_relationships
+
+    records: list[dict[str, JSON]] = [
+        {
+            "kind": "touches",
+            "count": 3,
+            "locations_image": [[10.0, 10.0], [60.0, 20.0], [50.0, 120.0]],
+        },
+        {"kind": "crosses", "count": 1, "locations_image": [[180.0, 5.0]]},
+        {"kind": "ink_overlap", "pixels": 40},
+    ]
+    _warp_relationships(records, Warp((2, 2), (-100, 0), (192, 128)))
+    assert records == [
+        {"kind": "touches", "count": 1, "locations_image": [[20.0, 40.0]]},
+        {"kind": "ink_overlap", "pixels": 160},
+    ]
+    _warp_relationships(records, Warp((0.5, 0.5), (0, 0), (96, 64)))
+    assert records == [
+        {"kind": "touches", "count": 1, "locations_image": [[10.0, 20.0]]},
+        {"kind": "ink_overlap", "pixels": 40},
+    ]
+
+
 def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
     """Clip stored landmark visibility when no landmark map rebuilds it."""
     from msgspec.structs import replace
@@ -668,3 +750,496 @@ def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
         assert not any(point.visible for point in moved.landmarks)
     same = warp_sample(stored, Warp((1, 1), (0, 0), (192, 128)))
     assert same.landmarks == base.landmarks
+
+
+def test_occlusion_hides_landmarks_without_landmark_maps() -> None:
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.views.corruptions import _occlude
+
+    source = Generator(
+        "occluded records",
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+        profile=Profile(targets=("distance", "landmark")),
+    )
+    sample = source[0]
+    stripped = replace(sample, maps={"distance": sample.maps["distance"]})
+    result = _occlude(stripped, 1, np.random.default_rng(0), Profile())
+    labels = result.metadata["landmarks"]
+    assert isinstance(labels, list) and labels
+    assert all(
+        isinstance(label, dict) and label["visible"] is False for label in labels
+    )
+    assert "landmark" not in result.maps
+
+
+def _warp_document(sample: Sample) -> dict[str, JSON]:
+    """Read the warp recorded in a sample's metadata."""
+    recorded = sample.metadata["warp"]
+    assert isinstance(recorded, dict)
+    return recorded
+
+
+def _warp_source(sample: Sample) -> JSON:
+    """Read the source size recorded in a sample's warp."""
+    return _warp_document(sample)["source"]
+
+
+def _warp_steps(sample: Sample) -> list[dict[str, JSON]]:
+    """Read the steps recorded in a sample's warp."""
+    steps = _warp_document(sample)["steps"]
+    assert isinstance(steps, list)
+    return [step for step in steps if isinstance(step, dict)]
+
+
+def test_warp_can_skip_maps() -> None:
+    """Resample no maps and still warp every piece of metadata geometry."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart()
+    warp = Warp((0.5, 0.5), (0, 0), (192, 128))
+    skipped, full = warp_sample(sample, warp, maps=()), warp_sample(sample, warp)
+    assert skipped.maps == {}
+    assert skipped.metadata["anatomy"] == full.metadata["anatomy"]
+    assert skipped.metadata["relationships"] == full.metadata["relationships"]
+    assert skipped.metadata["landmarks"] == full.metadata["landmarks"]
+    np.testing.assert_array_equal(skipped.image, full.image)
+
+
+def test_warp_resamples_only_the_selected_maps() -> None:
+    """Keep the named maps, and make them equal to a full warp's."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart()
+    warp = Warp((1, 1), (7, 3), (400, 270))
+    chosen = warp_sample(sample, warp, maps=("binary", "coverage"))
+    full = warp_sample(sample, warp)
+    assert set(chosen.maps) == {"binary", "coverage"}
+    for name in chosen.maps:
+        np.testing.assert_array_equal(chosen.maps[name], full.maps[name])
+
+
+def test_antialiased_downscale_keeps_thin_lines() -> None:
+    """Preserve the total ink and every series' presence when shrinking."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(768, 512))
+    small = warp_sample(
+        sample,
+        Warp((0.25, 0.25), (0, 0), (192, 128)),
+        maps=("coverage",),
+        antialias=True,
+    )
+    for big, little in zip(
+        sample.maps["coverage"], small.maps["coverage"], strict=True
+    ):
+        assert little.sum() == pytest.approx(big.sum() * 0.0625, rel=0.02)
+        assert (little > 0).any() == (big > 0).any()
+
+
+def test_antialiased_warp_keeps_empty_series_maps() -> None:
+    """Resample per-series float maps of a chart without series."""
+    from msgspec.structs import replace
+
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart()
+    empty = replace(
+        sample, maps={**sample.maps, "coverage": sample.maps["coverage"][:0]}
+    )
+    small = warp_sample(
+        empty,
+        Warp((0.5, 0.5), (0, 0), (192, 128)),
+        maps=("coverage",),
+        antialias=True,
+    )
+    assert small.maps["coverage"].shape == (0, 128, 192)
+    assert small.maps["coverage"].dtype == sample.maps["coverage"].dtype
+
+
+def test_antialiased_warp_pads_with_the_fill_and_uses_nearest_for_masks() -> None:
+    """Paste the content on a fill canvas, and keep masks binary."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(192, 128))
+    padded = warp_sample(
+        sample,
+        Warp((0.5, 0.5), (48, 32), (192, 128)),
+        maps=("binary", "coverage"),
+        antialias=True,
+        fill=(10, 20, 30),
+    )
+    assert (padded.image[:32] == (10, 20, 30)).all()
+    assert (padded.image[:, :48] == (10, 20, 30)).all()
+    assert padded.image[32:96, 48:144].std() > 0
+    assert padded.maps["binary"].dtype == sample.maps["binary"].dtype
+    assert not padded.maps["binary"][:32].any()
+    assert not padded.maps["coverage"][:, :32].any()
+    valid = valid_region(padded)
+    assert valid[32:96, 48:144].all() and valid.sum() == 64 * 96
+
+
+@pytest.mark.parametrize(
+    "warp",
+    [
+        pytest.param(((-1, 1), (192, 0)), id="reflection"),
+        pytest.param(((0.5, 0.5), (0.5, 0)), id="fractional-offset"),
+    ],
+)
+def test_antialiased_warp_needs_positive_scales_and_whole_offsets(
+    warp: tuple[tuple[float, float], tuple[float, float]],
+) -> None:
+    """Reject warps whose content rectangle is not a whole-pixel resize."""
+    from synth_plot.views import Warp, warp_sample
+
+    with pytest.raises(ValueError, match="antialias"):
+        warp_sample(chart(), Warp(*warp, (384, 256)), antialias=True)
+
+
+def test_antialiased_warp_needs_whole_pixel_content() -> None:
+    """Reject a scale that leaves a fraction of a pixel, and keep a whole one."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(128, 96))
+    with pytest.raises(ValueError, match=r"whole-pixel content.*x axis.*63\.6"):
+        warp_sample(sample, Warp((63.6 / 128, 1), (0, 0), (64, 96)), antialias=True)
+    with pytest.raises(ValueError, match=r"whole-pixel content.*y axis.*47\.5"):
+        warp_sample(sample, Warp((1, 47.5 / 96), (0, 0), (128, 48)), antialias=True)
+    # A size just past a whole pixel must print with enough digits to differ.
+    with pytest.raises(ValueError, match=r"x axis gives .* = 1\.0000015 pixels"):
+        warp_sample(sample, Warp((1.0000015 / 128, 1), (0, 0), (1, 96)), antialias=True)
+    # The digits must survive in a large size too, where 12 significant digits
+    # would print 1000000.
+    with pytest.raises(ValueError, match=r"x axis gives .* = 1000000\.0000015 pixels"):
+        warp_sample(
+            sample, Warp((1000000.0000015 / 128, 1), (0, 0), (1, 96)), antialias=True
+        )
+    fill = (12, 34, 56)
+    assert not (sample.image == fill).all(-1).any()
+    half = warp_sample(
+        sample, Warp((0.5, 1), (0, 0), (64, 96)), antialias=True, fill=fill
+    )
+    wide = warp_sample(half, Warp((8, 1), (0, 0), (512, 96)), antialias=True, fill=fill)
+    assert valid_region(wide).all()
+    assert not (wide.image == fill).all(-1).any()
+
+
+def test_antialiased_warp_needs_content_of_at_least_one_pixel() -> None:
+    """Reject a width within the tolerance of zero instead of clamping it to one."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(128, 96))
+    with pytest.raises(ValueError, match=r"at least one pixel.*x axis.*5e-07"):
+        warp_sample(sample, Warp((5e-7 / 128, 1), (0, 0), (1, 96)), antialias=True)
+    with pytest.raises(ValueError, match=r"at least one pixel.*y axis.*5e-07"):
+        warp_sample(sample, Warp((1, 5e-7 / 96), (0, 0), (128, 1)), antialias=True)
+
+
+def test_valid_region_marks_warp_borders_through_composition() -> None:
+    """Accumulate borders of repeated warps and keep the first source size."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(192, 128))
+    once = warp_sample(sample, Warp((1, 1), (10, 0), (192, 128)))
+    twice = warp_sample(once, Warp((1, 1), (0, 6), (192, 128)))
+    assert not valid_region(twice)[:, :10].any() and not valid_region(twice)[:6].any()
+    assert valid_region(twice)[6:, 10:].all()
+    assert _warp_source(twice) == [192, 128]
+    assert twice.metadata["base_sample_id"] == sample.metadata["sample_id"]
+
+
+def test_valid_region_requires_the_composed_warp_to_stay_inside() -> None:
+    """Drop a column whose center leaves the source after a fractional chain."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(192, 128))
+    right = warp_sample(sample, Warp((1, 1), (1.25, 0), (192, 128)))
+    back = warp_sample(right, Warp((1, 1), (-0.5, 0), (192, 128)))
+    region = valid_region(back)
+    # The first output center, 0.5, maps to x = -0.25 in the source.
+    assert not region[:, 0].any()
+    assert region[:, 1:-1].all()
+    assert valid_region(right)[:, 1:].all() and not valid_region(right)[:, 0].any()
+
+
+def test_valid_region_marks_chart_weight_lost_to_intermediate_fill() -> None:
+    """Drop a column that blends the fill an earlier step left behind."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(128, 96))
+    narrow = warp_sample(sample, Warp((1, 1), (0.75, 0), (8, 96)))
+    right = warp_sample(narrow, Warp((1, 1), (0.65, 0), (128, 96)))
+    back = warp_sample(right, Warp((1, 1), (-1.4, 0), (128, 96)))
+    region = valid_region(back)
+    # The composed affine is the identity, but column 7 blends the fill past the
+    # 8-pixel canvas, and column 0 blends the fill at its left edge. Both have
+    # a chart weight below one. Rounding to a pixel marks them valid.
+    assert not region[:, 7:].any()
+    assert not region[:, 0].any()
+    assert region[:, 1:7].all()
+
+
+def _with_warp(sample: Sample, recorded: dict[str, JSON]) -> Sample:
+    """Copy a chart with another recorded warp."""
+    from msgspec.structs import replace
+
+    return replace(sample, metadata={**sample.metadata, "warp": recorded})
+
+
+@pytest.mark.parametrize(
+    "steps",
+    (
+        pytest.param({}, id="object"),
+        pytest.param("", id="text"),
+        pytest.param(3, id="number"),
+        pytest.param([{"scale": [1.0, 1.0], "size": [8, 8]}], id="missing-offset"),
+        pytest.param(
+            [{"scale": [1.0, 1.0], "offset": [0, 0], "size": [8, 8], "antialias": "y"}],
+            id="text-flag",
+        ),
+    ),
+)
+def test_a_malformed_recorded_chain_raises_a_validation_error(steps: JSON) -> None:
+    """Reject a steps container or a step that is not what a warp records."""
+    from msgspec import ValidationError
+
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (4, 0), (128, 96)))
+    broken = _with_warp(shifted, {**_warp_document(shifted), "steps": steps})
+    with pytest.raises(ValidationError):
+        valid_region(broken)
+    with pytest.raises(ValidationError):
+        warp_sample(broken, Warp((1, 1), (1, 0), (128, 96)))
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        pytest.param("scale", [0, 1], id="zero-scale"),
+        pytest.param("size", [0, 96], id="zero-size"),
+    ),
+)
+def test_a_recorded_step_with_an_invalid_affine_names_its_path(
+    field: str, value: JSON
+) -> None:
+    """Raise the validation error that names the step, not a bare ValueError."""
+    from msgspec import ValidationError
+
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (4, 0), (128, 96)))
+    good = _warp_steps(shifted)[0]
+    steps: list[JSON] = [good, {**good, field: value}]
+    broken = _with_warp(shifted, {**_warp_document(shifted), "steps": steps})
+    match = r"positive dimensions - at `\$\[1\]`"
+    with pytest.raises(ValidationError, match=match):
+        valid_region(broken)
+    with pytest.raises(ValidationError, match=match):
+        warp_sample(broken, Warp((1, 1), (1, 0), (128, 96)))
+
+
+def test_a_record_without_steps_replays_as_one_bilinear_step() -> None:
+    """Read an earlier record, which holds one affine and no steps."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (4, 0), (128, 96)))
+    document = {k: v for k, v in _warp_document(shifted).items() if k != "steps"}
+    plain = _with_warp(shifted, document)
+    region = valid_region(plain)
+    assert region.sum() == 124 * 96
+    np.testing.assert_array_equal(region, valid_region(shifted))
+    again = warp_sample(plain, Warp((1, 1), (1, 0), (128, 96)))
+    assert [step.get("antialias") for step in _warp_steps(again)] == [None, None]
+
+
+def test_valid_region_does_not_round_the_cutoff_to_float32() -> None:
+    """Drop a column whose stored weight is the float32 just below the cutoff."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    # 1 - 17 * 2**-24 is the float32 nearest to 1 - 1e-6, and it is below it.
+    nudge = 17 * 2.0**-24
+    assert float(np.float32(1 - nudge)) < 1 - 1e-6
+    assert np.float32(1 - nudge) == np.float32(1 - 1e-6)
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (1, 0), (128, 96)))
+    nudged = warp_sample(shifted, Warp((1, 1), (nudge, 0), (128, 96)))
+    cropped = warp_sample(nudged, Warp((1, 1), (-1, 0), (127, 96)))
+    region = valid_region(cropped)
+    assert not region[:, 0].any()
+    assert region[:, 1:].all()
+
+
+def test_valid_region_follows_the_resampled_image() -> None:
+    """Mark no pixel valid when a crop erased the whole chart from the image."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(128, 96))
+    fill = (12, 34, 56)
+    assert not (sample.image == fill).all(-1).any()
+    cropped = warp_sample(sample, Warp((1, 1), (7.75, 0), (8, 96)), fill=fill)
+    wide = warp_sample(cropped, Warp((16, 1), (0, 0), (128, 96)), fill=fill)
+    assert (wide.image == fill).all()
+    assert not valid_region(wide).any()
+
+
+@pytest.mark.parametrize(
+    "steps",
+    (
+        pytest.param(
+            [((1, 1), (1.25, 0), (128, 96)), ((1, 1), (-0.5, 0), (128, 96))], id="shift"
+        ),
+        pytest.param(
+            [((1, 1), (7.75, 0), (8, 96)), ((16, 1), (0, 0), (128, 96))], id="crop"
+        ),
+        pytest.param(
+            [((1, 1), (0, 0), (64, 96)), ((1, 1), (0, 0), (128, 96))], id="crop-pad"
+        ),
+        pytest.param(
+            [((0.5, 0.5), (2.25, 0), (64, 48)), ((2, 2), (0.5, 0), (128, 96))],
+            id="scale",
+        ),
+    ),
+)
+def test_valid_region_is_false_wherever_the_image_is_fill(
+    steps: list[tuple[tuple[float, float], tuple[float, float], tuple[int, int]]],
+) -> None:
+    """Check the mask against the image of the same warp chain."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    fill = (12, 34, 56)
+    warped = chart(size=(128, 96))
+    for scale, offset, size in steps:
+        warped = warp_sample(warped, Warp(scale, offset, size), fill=fill)
+    is_fill = (warped.image == fill).all(-1)
+    valid = valid_region(warped)
+    assert not (valid & is_fill).any()
+    assert valid.any() or is_fill.all()
+
+
+def test_valid_region_follows_an_antialiased_resize_of_a_chained_chart() -> None:
+    """Mark nothing valid where a resize leaves only fill in the image."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    fill = (12, 34, 56)
+    sample = chart()
+    assert not (sample.image == fill).all(-1).any()
+    crop = warp_sample(sample, Warp((1, 1), (0, 0), (2, 2)), fill=fill)
+    padded = warp_sample(crop, Warp((1, 1), (47, 31), (384, 256)), fill=fill)
+    small = warp_sample(
+        padded,
+        Warp((4 / 384, 4 / 256), (0, 0), (4, 4)),
+        antialias=True,
+        fill=fill,
+    )
+    # The 2 by 2 patch holds a chart weight of about 0.0008 in the corner pixel.
+    assert (small.image == fill).all()
+    assert not valid_region(small).any()
+
+
+def test_warp_sample_records_which_steps_were_antialiased() -> None:
+    """Keep the flag beside each step so that a replay can use the same sampler."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(128, 96))
+    half = warp_sample(sample, Warp((0.5, 0.5), (0, 0), (64, 48)), antialias=True)
+    shifted = warp_sample(half, Warp((1, 1), (1, 0), (64, 48)))
+    assert [step.get("antialias") for step in _warp_steps(half)] == [True]
+    assert [step.get("antialias") for step in _warp_steps(shifted)] == [True, None]
+    assert "antialias" not in _warp_document(shifted)
+    wide = warp_sample(shifted, Warp((2, 2), (0, 0), (128, 96)), antialias=True)
+    assert [step.get("antialias") for step in _warp_steps(wide)] == [True, None, True]
+
+
+def _warped_id(source: Sample, step: dict[str, JSON]) -> str:
+    """Return the ID a warp step gave before steps recorded antialiasing.
+
+    Args:
+        source: Sample the step warped.
+        step: Step document without an `antialias` flag.
+
+    Returns:
+        The digest of the source ID and the step document. A chart's ID
+        differs between platforms, so tests pin this rule, not a digest.
+    """
+    from synth_plot.utils.digest import byte_sha256
+    from synth_plot.utils.serialization import deterministic_msgpack
+
+    return byte_sha256(deterministic_msgpack([source.metadata["sample_id"], step]))
+
+
+def test_the_antialias_flag_enters_the_sample_id() -> None:
+    """Give a different ID to the same affine when the pixels differ."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(192, 128))
+    bilinear = warp_sample(sample, Warp((0.75, 1.5), (3.3, 2.1), (150, 200)))
+    step: dict[str, JSON] = {
+        "scale": [0.75, 1.5],
+        "offset": [3.3, 2.1],
+        "size": [150, 200],
+    }
+    assert bilinear.metadata["sample_id"] == _warped_id(sample, step)
+    warp = Warp((0.5, 0.5), (4, 2), (96, 64))
+    plain = warp_sample(sample, warp)
+    resized = warp_sample(sample, warp, antialias=True)
+    assert resized.metadata["sample_id"] != plain.metadata["sample_id"]
+    assert resized.metadata["base_sample_id"] == plain.metadata["base_sample_id"]
+    assert (
+        resized.metadata["sample_id"]
+        == warp_sample(sample, warp, antialias=True).metadata["sample_id"]
+    )
+    chained = warp_sample(resized, Warp((1, 1), (1, 0), (96, 64)))
+    assert (
+        chained.metadata["sample_id"]
+        != warp_sample(plain, Warp((1, 1), (1, 0), (96, 64))).metadata["sample_id"]
+    )
+
+
+def test_bilinear_chains_keep_their_record_and_sample_id() -> None:
+    """Pin the metadata of a chain without antialiasing to its earlier bytes."""
+    from synth_plot.views import Warp, warp_sample
+
+    source = chart(size=(128, 96))
+    once = warp_sample(source, Warp((0.5, 0.5), (1.25, 2.0), (64, 48)))
+    twice = warp_sample(once, Warp((2.0, 2.0), (0.0, 0.5), (128, 96)))
+    assert twice.metadata["warp"] == {
+        "scale": [1.0, 1.0],
+        "offset": [2.5, 4.5],
+        "size": [128, 96],
+        "source": [128, 96],
+        "steps": [
+            {"scale": [0.5, 0.5], "offset": [1.25, 2.0], "size": [64, 48]},
+            {"scale": [2.0, 2.0], "offset": [0.0, 0.5], "size": [128, 96]},
+        ],
+    }
+    first, second = _warp_steps(twice)
+    assert once.metadata["sample_id"] == _warped_id(source, first)
+    assert twice.metadata["sample_id"] == _warped_id(once, second)
+
+
+def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:
+    """Treat a chart that no warp touched as fully valid."""
+    from synth_plot.views import valid_region
+
+    assert valid_region(chart()).all()
+    assert valid_region(chart()).shape == (256, 384)
+
+
+def test_view_pair_warp_records_its_source_size() -> None:
+    """Record the base chart's size in a composed view's warp."""
+    from msgspec import convert
+
+    from synth_plot.views import Step, Warp, valid_region, view_pair
+
+    base = chart(size=(192, 128))
+    _, view = view_pair(base, (Step("shift", 5), Step("thumbnail", 3)))
+    assert _warp_source(view) == [192, 128]
+    assert not valid_region(view).all()
+    recorded = view.metadata["warp"]
+    assert isinstance(recorded, dict) and isinstance(recorded["steps"], list)
+    first, second = convert(recorded["steps"], list[Warp])
+    composed = first.then(second)
+    assert recorded["scale"] == list(composed.scale)
+    assert recorded["offset"] == list(composed.offset)
+    assert first.size == (192, 128) and second.size == composed.size

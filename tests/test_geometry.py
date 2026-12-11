@@ -13,7 +13,7 @@ from msgspec.msgpack import decode as decode_msgpack
 from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
-from synth_plot import AxisScale, Generator, Profile, SplitSpace
+from synth_plot import AxisScale, Coordinates, Generator, Profile, SplitSpace
 
 SCALES = (
     AxisScale(),
@@ -340,6 +340,25 @@ def test_plot_area_frame_on_reversed_log_axes() -> None:
     origin = frame.to_image(frame.from_plot_area(np.array([[0.0, 0.0]])))
     corner = frame.to_image(frame.from_plot_area(np.array([[1.0, 1.0]])))
     assert origin[0, 0] < corner[0, 0] and origin[0, 1] > corner[0, 1]
+
+
+def test_plot_area_matches_the_subtract_divide_form() -> None:
+    left, right = 1.0, 1.0000000000000007
+    frame = Coordinates(
+        AxisScale(), AxisScale(), (1.0, 1.0), (0.0, 0.0), (left, 0.0, right, 1.0)
+    )
+    data = np.array([[1.0000000000000002, 0.25]])
+    plot = frame.to_plot_area(data)
+    np.testing.assert_array_equal(plot, [[0.3333333333333333, 0.75]])
+    np.testing.assert_array_equal(frame.from_plot_area(plot), data)
+
+
+def test_zero_width_plot_area_maps_to_the_edge() -> None:
+    frame = Coordinates(
+        AxisScale(), AxisScale(), (1.0, 1.0), (0.0, 0.0), (2.0, 0.0, 2.0, 1.0)
+    )
+    plot = np.array([[0.3, 0.4], [-5.0, 7.0]])
+    np.testing.assert_array_equal(frame.from_plot_area(plot)[:, 0], [2.0, 2.0])
 
 
 def test_plot_bounds_match_anatomy_after_reflection() -> None:
@@ -1015,3 +1034,18 @@ def test_target_derivation_leaves_render_state_and_is_repeatable() -> None:
     assert native.metadata == metadata
     assert first_metadata is not native.metadata
     assert second_metadata is not first_metadata
+
+
+def test_landmark_raster_rows_follow_series_ids() -> None:
+    """Keep series id `s + 1` in raster row `s` when a series is missing."""
+    from loading_support import chart
+
+    from synth_plot.fields.landmarks import landmark_fields
+
+    instances = chart().paths_for_targets
+    _, full = landmark_fields(instances, (256, 384))
+    _, sparse = landmark_fields(instances[1:], (256, 384))
+    assert [item.id for item in instances] == [1, 2, 3]
+    assert sparse.shape == full.shape == (3, 256, 384)
+    assert not sparse[0].any() and full[0].any()
+    np.testing.assert_array_equal(sparse[1:], full[1:])

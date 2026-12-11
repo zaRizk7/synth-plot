@@ -1,5 +1,5 @@
 [gate]
-statement_coverage_percent = 88
+statement_coverage_percent = 90
 median_seconds = 0.5
 traced_bytes = 67108864
 

@@ -74,6 +74,7 @@ files = [
     "src/synth_plot/storage/shards/writer.py",
     "tests/test_acceptance.py",
     "tests/test_dataset_config.py",
+    "tests/test_loading.py",
     "tests/test_shards.py",
     "tests/test_splits.py",
 ]
@@ -107,6 +108,30 @@ files = [
     "src/synth_plot/spec/replay.py",
     "tests/test_dataset_config.py",
     "tests/test_geometry.py",
+    "tests/test_views.py",
+]
+
+[loading]
+files = [
+    ".agents/skills/synth-plot-engineering/references/modules/loading.md",
+    "configs/default/loading.toml",
+    "docs/usage.md",
+    "src/synth_plot/config/loader.py",
+    "src/synth_plot/fields/landmarks.py",
+    "src/synth_plot/fields/masks.py",
+    "src/synth_plot/fields/paths.py",
+    "src/synth_plot/loading/__init__.py",
+    "src/synth_plot/loading/definition.py",
+    "src/synth_plot/loading/frames.py",
+    "src/synth_plot/loading/geometry.py",
+    "src/synth_plot/loading/maps.py",
+    "src/synth_plot/loading/prepare.py",
+    "src/synth_plot/loading/records.py",
+    "src/synth_plot/loading/types.py",
+    "src/synth_plot/render/layers.py",
+    "src/synth_plot/views/transforms.py",
+    "tests/loading_support.py",
+    "tests/test_loading.py",
     "tests/test_views.py",
 ]
 
@@ -292,6 +317,7 @@ files = [
     "src/synth_plot/storage/shards/types.py",
     "src/synth_plot/storage/shards/validation.py",
     "src/synth_plot/storage/shards/writer.py",
+    "src/synth_plot/storage/types.py",
     "tests/test_acceptance.py",
     "tests/test_custom_fonts.py",
     "tests/test_shards.py",
@@ -335,6 +361,7 @@ files = [
     ".github/workflows/verify.yml",
     "configs/development/benchmarks.toml",
     "pyproject.toml",
+    "tests/conftest.py",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
     "tests/test_related_review.py",
@@ -354,13 +381,20 @@ files = [
 [torch]
 files = [
     ".agents/skills/synth-plot-engineering/references/modules/torch.md",
+    "README.md",
     "docs/usage.md",
     "notebooks/05-pytorch-training.ipynb",
-    "src/synth_plot/sample/localization.py",
+    "src/synth_plot/loading/definition.py",
+    "src/synth_plot/loading/geometry.py",
+    "src/synth_plot/loading/prepare.py",
     "src/synth_plot/torch/__init__.py",
     "src/synth_plot/torch/batch.py",
-    "src/synth_plot/torch/targets.py",
+    "src/synth_plot/torch/boxes.py",
+    "src/synth_plot/torch/collation.py",
+    "src/synth_plot/torch/loader.py",
+    "src/synth_plot/torch/sampler.py",
     "src/synth_plot/torch/types.py",
+    "tests/loading_support.py",
     "tests/test_torch.py",
 ]
 

@@ -1,0 +1,133 @@
+# Loader definition defaults. Load with synth_plot.loading.Loading.load(PATH).
+# Omitted keys use these values. Tables merge. Arrays and sizes replace.
+# Options merge in order: these defaults, then your [options.<name>].
+# Put split changes under [splits.<name>] with add, remove, and geometry.
+
+# Fields every split loads. The predict split loads none.
+fields = []
+
+[geometry]
+# Use none, resize, letterbox, or shorter_side.
+mode = "none"
+# Output size in pixels. A list of tables chooses uniformly.
+# { choices = [...], weights = [...] } chooses with weights.
+# A split other than train inherits the first size unless it sets its own.
+size = { width = 512, height = 512 }
+# Choose a size per batch, per chart, or per aspect group.
+choose = "batch"
+# Use center or top_left to place a letterboxed chart.
+align = "center"
+pad_multiple = 32        # Padded batch sides are multiples of this, in pixels.
+fill = [255, 255, 255]   # RGB padding color.
+
+# Map options. Strides are output strides: stride s gives ceil(H/s) x ceil(W/s).
+# An integer gives one field. An array, such as [1, 8], gives a table of fields
+# keyed by stride, in that order, even for a single entry.
+# Threshold: a Boolean or label pixel is ink where coverage exceeds it.
+# The float fields, such as coverage and soft, take no threshold.
+# Radius, sigma, and steps are in pixels of each stride's own grid.
+
+[options.binary]
+strides = 1
+threshold = 0.0
+
+[options.semantic]
+strides = 1
+threshold = 0.0
+
+[options.instance]
+strides = 1
+threshold = 0.0
+
+[options.panoptic]
+strides = 1
+threshold = 0.0
+
+[options.amodal]
+strides = 1
+threshold = 0.0
+
+[options.multilabel]
+strides = 1
+threshold = 0.0
+
+[options.visible_multilabel]
+strides = 1
+threshold = 0.0
+
+[options.coverage]
+strides = 1
+
+[options.visible_coverage]
+strides = 1
+
+[options.occluded_coverage]
+strides = 1
+
+[options.soft]
+strides = 1
+
+[options.ambiguous]
+strides = 1
+threshold = 0.0
+
+[options.centerline]
+strides = 1
+
+[options.distance]
+strides = 1
+radius = 6.0             # Distance limit from each path.
+
+[options.offset]
+strides = 1
+radius = 6.0
+
+[options.tangent]
+strides = 1
+radius = 6.0
+
+[options.field_instance]
+strides = 1
+radius = 6.0
+
+[options.affinity]
+strides = 1
+radius = 6.0
+steps = [[1, 0], [0, 1]] # [dx, dy] neighbor offsets.
+
+[options.landmark_heatmap]
+strides = 1
+sigma = 1.5              # Gaussian spread of each keypoint.
+empty = "negative"       # Supervise a missing keypoint as zero, or ignore it.
+
+# Record options. Frames: pixels, source_pixels, image, canvas, plot_area,
+# centered, or data. Range: unit [0, 1] or signed [-1, 1] for normalized frames.
+# Pixel: edges or centers, as in grid_sample's align_corners.
+# Box format: xyxy, xywh, or cxcywh.
+
+[options.keypoints]
+frame = "pixels"
+range = "unit"
+pixel = "edges"
+
+[options.points]
+count = 128              # Points kept per series.
+frame = "plot_area"
+range = "unit"
+pixel = "edges"
+links = true             # Mark which neighboring points the curve joins.
+source = "observations"
+
+[options.boxes]
+classes = ["axes", "title", "x_label", "y_label", "annotation", "x_tick_label", "y_tick_label", "legend", "legend_entry", "legend_sample"]
+format = "xyxy"
+frame = "pixels"
+range = "unit"
+pixel = "edges"
+clip = true              # Clip boxes to the placed chart.
+
+[options.plot_box]
+format = "xyxy"
+frame = "pixels"
+range = "unit"
+pixel = "edges"

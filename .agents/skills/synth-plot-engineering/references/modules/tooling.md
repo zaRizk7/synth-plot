@@ -21,6 +21,10 @@ Ruff permits up to 50 statements, 12 branches, and 15 local variables per
 function. The maximum cyclomatic complexity is 10. Extract operations with a distinct
 responsibility. Keep each operation with the subsystem that owns it.
 
+[`tests/conftest.py`](../../../../../tests/conftest.py) clears the repository
+variables that Git exports to hooks. The `pre-push` hook can then run the
+suite without the git fixtures writing to the pushed repository.
+
 Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py).
 
 ```related-files
@@ -45,6 +49,7 @@ files = [
     ".github/workflows/verify.yml",
     "configs/development/benchmarks.toml",
     "pyproject.toml",
+    "tests/conftest.py",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
     "tests/test_related_review.py",

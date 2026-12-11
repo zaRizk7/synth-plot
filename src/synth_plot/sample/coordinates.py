@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from msgspec import Struct, to_builtins
@@ -12,6 +12,8 @@ from .types import (
     _X,
     _Y,
     AxisKind,
+    Box,
+    ImagePoint,
     Points,
     ScaleKnots,
     ScalePower,
@@ -189,8 +191,8 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        left, top, right, bottom = self.plot_bounds
-        return (self.to_image(data) - (left, bottom)) / (right - left, top - bottom)
+        origin, extent = plot_origin_extent(self.plot_bounds, y_direction="up")
+        return (self.to_image(data) - origin) / extent
 
     def from_plot_area(self, plot: Points) -> Points:
         """Map unit plot-area coordinates back to data coordinates.
@@ -206,8 +208,8 @@ class Coordinates(Struct, frozen=True):
         """
         if self.plot_bounds is None:
             raise ValueError("This chart has no stored plot bounds")
-        left, top, right, bottom = self.plot_bounds
-        return self.to_data(plot * (right - left, top - bottom) + (left, bottom))
+        origin, extent = plot_origin_extent(self.plot_bounds, y_direction="up")
+        return self.to_data(plot * extent + origin)
 
     def to_centered(self, data: Points) -> Points:
         """Map data to plot-area coordinates with the origin at the center.
@@ -250,6 +252,31 @@ class Coordinates(Struct, frozen=True):
                 self.y.inverse(scaled[:, 1]),
             )
         )
+
+
+def plot_origin_extent(
+    plot_bounds: Box, *, y_direction: Literal["up", "down"]
+) -> tuple[ImagePoint, ImagePoint]:
+    """Return the plot-area origin and signed extent in top-left image pixels.
+
+    A plot-area value is `(pixels - origin) / extent` with the `up` extent. It
+    computes only the y subtraction that `y_direction` selects, because the two
+    differ in the sign of a zero and each warns on its own overflow.
+
+    Args:
+        plot_bounds: Plot area edges in left, top, right, bottom order.
+        y_direction: `up` measures the y extent from the bottom edge to the top
+            edge, as `top - bottom`, which is negative on a usual chart. `down`
+            measures it from the top edge to the bottom edge, as
+            `bottom - top`.
+
+    Returns:
+        The bottom-left origin `(left, bottom)` and the signed extent
+        `(right - left, y)` with the y extent in `y_direction`.
+    """
+    left, top, right, bottom = plot_bounds
+    y = top - bottom if y_direction == "up" else bottom - top
+    return (left, bottom), (right - left, y)
 
 
 def swap_archive_plot_bounds(coordinates: Coordinates) -> Coordinates:

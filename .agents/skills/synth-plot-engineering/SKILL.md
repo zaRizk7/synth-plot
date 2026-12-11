@@ -18,7 +18,7 @@ mapped group. Recheck the owning modules and linked contracts against the
 staged diff. Update module guidance and pointers when files or behavior
 change.
 
-Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. Import directly from the module that defines the symbol within the package. Keep documented package imports available. Update this map when ownership or entry points change.
+Find source files under `src/synth_plot/`. Locate symbols and callers with `rg` before editing. The current online path is `Dataset.online(config, count, split=...)` → `Config.generator` → `Generator.__getitem__` → `Generator.spec` → `spec.resolve` → `make_sample` → `render` → `fields.derive_targets` → `Sample`. The offline writer uses the same generator. The training path is `Loading.loader` → `torch.loader.build_loader` → `Loader`, which batches with `EpochSampler` and `SizedBatchSampler` in `torch/sampler.py`, prepares each `(index, size_index)` key with `Prepared` → `loading.prepare`, and pads the items with `Collate` into a `Batch`. Import directly from the module that defines the symbol within the package. Keep documented package imports available. Update this map when ownership or entry points change.
 
 Keep runtime settings in `configs/default/` and benchmarks in
 `configs/development/`. Keep the frozen difficulty and evaluation data in
@@ -26,7 +26,7 @@ Keep runtime settings in `configs/default/` and benchmarks in
 Read bundled resources through `utils.resources.resource` in a checkout or installed
 wheel. Write generated calibration reports under ignored `reports/calibration/`.
 
-Load user settings with `config.load_config`. It checks annotation target names against the same registry used during rendering. Use `config/settings.py` for generation settings. Use `sample/` for profiles, sample records, and coordinate transforms. Edit generation, drawing, and profile settings in `generation.toml`. Edit the style presets in `themes.toml`. Run `config init OUTPUT.toml` to create an editable workspace config from the packaged generation defaults. Use `config show`, `config export`, and `config validate` to check effective settings. Set expression bounds and curve and grid distributions under `space.distributions`. Keep the ordered expression parameter names in `config.settings.EXPRESSION_PARAMETERS` for stable random streams and replay. Define primitive formulas in `sampling/expression_functions.py`. Keep expression traversal in `sampling/expressions.py`. Use expression coordinates for analysis. Use the sample schema and render semantics declared in `spec/records.py`. Keep font identity optional. Reject retired wire layouts. The CLI uses the same loader for file overlays and `--set`. Resolve custom font references in `config/fonts.py`. Load the registered font for rendering in `render/agg.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render/` to draw axes and artists, then capture native paths and raster layers in `RenderResult`. Use `fields/` to resolve target prerequisites and assemble maps. Read per-instance paths, dense maps, masks, and landmarks in their owning submodules. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
+Load user settings with `config.load_config`. It checks annotation target names against the same registry used during rendering. Use `config/settings.py` for generation settings. Use `sample/` for profiles, sample records, and coordinate transforms. Edit generation, drawing, and profile settings in `generation.toml`. Edit the style presets in `themes.toml`. Run `config init OUTPUT.toml` to create an editable workspace config from the packaged generation defaults. Use `config show`, `config export`, and `config validate` to check effective settings. Set expression bounds and curve and grid distributions under `space.distributions`. Keep the ordered expression parameter names in `config.settings.EXPRESSION_PARAMETERS` for stable random streams and replay. Define primitive formulas in `sampling/expression_functions.py`. Keep expression traversal in `sampling/expressions.py`. Use expression coordinates for analysis. Use the sample schema and render semantics declared in `spec/records.py`. Keep font identity optional. Reject retired wire layouts. The CLI uses the same loader for file overlays and `--set`. Load a loader definition with `loading.Loading.load`. It reads `loading.toml` with the same overlay helpers and keeps its own fingerprint. Resolve custom font references in `config/fonts.py`. Load the registered font for rendering in `render/agg.py`. Pass the local registry when you replay a custom spec or open a spec-only archive. Use `render/` to draw axes and artists, then capture native paths and raster layers in `RenderResult`. Use `fields/` to resolve target prerequisites and assemble maps. Read per-instance paths, dense maps, masks, and landmarks in their owning submodules. Run `uv run --locked poe golden-update` after an intentional semantics change and verify the reference fixture.
 
 For a sample defect, reproduce with the seed, split, index, config, and profile. Compare the sampled observations, native display geometry, and extracted targets in that order. Use the smallest fixture that exposes the difference. For example, check plotted geometry and the artist alpha separately when a dashed or translucent stroke has an unexpected mask.
 
@@ -59,6 +59,10 @@ Use `Config.fingerprint()` to bind the effective configuration to new
 manifest roots and compare it with the configuration in a release. Retain
 internal paths for robustness measurements without adding public targets.
 Run the core gate in an environment without optional dependencies.
+The core and full (`all`) gates both measure statement coverage against
+`statement_coverage_percent` in `configs/development/benchmarks.toml`. The
+core gate leaves out the torch layer, which it cannot import. The full gate
+counts everything.
 
 ## Separate functions by responsibility
 
@@ -72,6 +76,10 @@ Run the core gate in an environment without optional dependencies.
   and the actual algorithm used by each operation.
 - Keep reusable type aliases in the owning package's `types.py`. Use
   `type` syntax and the documented runtime exception for Typer metadata.
+  The gate's `layering` check rejects a `type` statement in any other
+  module. A union alias that names a record whose module imports that
+  `types.py` imports the record under `TYPE_CHECKING`.
+- Write prose in American English: color, center, behavior, neighbor.
 - Extract a helper when it removes duplication or makes a distinct operation
   easier to call, understand, or test. Keep short, single-use steps inline
   when extraction would make the workflow harder to follow. Verify the

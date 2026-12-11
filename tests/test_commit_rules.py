@@ -1,5 +1,6 @@
 """Check commit messages and required trailers against the project rules."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +74,33 @@ def test_history_audit_detects_bypass_and_accepts_repair(tmp_path: Path) -> None
         check=True,
     )
     subprocess.run(audit, cwd=tmp_path, check=True)
+
+
+def test_git_fixtures_ignore_the_hook_repository(tmp_path: Path) -> None:
+    """Keep git fixtures off the repository a hook names in ``GIT_DIR``."""
+    root = Path(__file__).resolve().parents[1]
+    decoy = tmp_path / "decoy"
+    subprocess.run(["git", "init", "-q", str(decoy)], check=True)
+    config = (decoy / ".git" / "config").read_bytes()
+    probe = "tests/test_commit_rules.py::test_history_audit_detects_bypass_and_accepts_repair"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", probe],
+        cwd=root,
+        env={
+            **os.environ,
+            "GIT_DIR": str(decoy / ".git"),
+            "GIT_INDEX_FILE": str(decoy / ".git" / "index"),
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    refs = subprocess.run(
+        ["git", "for-each-ref"], cwd=decoy, check=True, capture_output=True, text=True
+    )
+    assert refs.stdout == ""
+    assert (decoy / ".git" / "config").read_bytes() == config
 
 
 def test_commitizen_maps_release_and_performance_versions(tmp_path: Path) -> None:
@@ -162,13 +190,51 @@ def test_gate_rejects_layer_and_coverage_regressions(tmp_path: Path) -> None:
             "num_branches": 10,
         }
     }
+    floor = gate["STATEMENT_THRESHOLD"]
+    assert floor >= 90
+    data["totals"]["covered_lines"] = floor - 1
     report = tmp_path / "coverage.json"
     report.write_bytes(encode_json(data))
     with raises(ValueError, match="Coverage does not meet"):
         gate["coverage_report"](report)
-    data["totals"]["covered_lines"] = 88
+    data["totals"]["covered_lines"] = floor
     report.write_bytes(encode_json(data))
     gate["coverage_report"](report)
+
+
+def test_core_coverage_omits_the_torch_layer(tmp_path: Path) -> None:
+    from runpy import run_path
+
+    from msgspec.json import encode as encode_json
+    from pytest import raises
+
+    gate = run_path(str(Path(__file__).resolve().parents[1] / "tools" / "verify.py"))
+
+    def summary(covered: int, statements: int) -> dict[str, dict[str, int]]:
+        return {
+            "summary": {
+                "covered_lines": covered,
+                "num_statements": statements,
+                "covered_branches": 1,
+                "num_branches": 2,
+            }
+        }
+
+    files = {
+        "src/synth_plot/loading/prepare.py": summary(90, 100),
+        "src/synth_plot/torch/collation.py": summary(0, 50),
+    }
+    totals = {
+        "covered_lines": 90,
+        "num_statements": 150,
+        "covered_branches": 2,
+        "num_branches": 4,
+    }
+    report = tmp_path / "coverage.json"
+    report.write_bytes(encode_json({"totals": totals, "files": files}))
+    with raises(ValueError, match="Coverage does not meet"):
+        gate["coverage_report"](report)
+    gate["coverage_report"](report, omit=("synth_plot/torch",))
 
 
 def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
@@ -186,6 +252,23 @@ def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
     forbidden.parent.mkdir()
     forbidden.write_text("import matplotlib.pyplot\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"Layer boundary.*observations.py"):
+        layering(tmp_path)
+
+
+def test_layering_keeps_type_aliases_in_types_modules(tmp_path: Path) -> None:
+    from runpy import run_path
+
+    import pytest
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "verify.py"
+    layering = run_path(str(tool))["layering"]
+    package = tmp_path / "pkg"
+    package.mkdir()
+    alias = "type Size = tuple[int, int]\n"
+    (package / "types.py").write_text(alias, encoding="utf-8")
+    assert layering(tmp_path) == set()
+    (package / "module.py").write_text(alias, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"Type alias Size in pkg/module\.py:1 "):
         layering(tmp_path)
 
 

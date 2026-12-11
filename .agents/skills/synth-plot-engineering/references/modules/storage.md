@@ -16,6 +16,7 @@ Start with `open_archive` for format selection. Use `write_dataset` for ZIP and 
 | [`storage/shards/types.py`](../../../../../src/synth_plot/storage/shards/types.py) | Field types for tar shard indexes and ground truth records. |
 | [`storage/shards/validation.py`](../../../../../src/synth_plot/storage/shards/validation.py) | Validate an indexed entry against its stored sample specification. |
 | [`storage/shards/writer.py`](../../../../../src/synth_plot/storage/shards/writer.py) | Verify and atomically publish complete indexed shards. |
+| [`storage/types.py`](../../../../../src/synth_plot/storage/types.py) | Font registry type shared by the archive readers. |
 
 Focused checks: [`tests/test_acceptance.py`](../../../../../tests/test_acceptance.py), [`tests/test_shards.py`](../../../../../tests/test_shards.py).
 
