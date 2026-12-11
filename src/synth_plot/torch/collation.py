@@ -23,6 +23,7 @@ from ..loading.definition import (
 )
 from ..loading.prepare import FieldMap, Item
 from ..loading.records import BoxRecord, KeypointRecord, PointRecord
+from ..loading.types import EncodedField
 from ..sample.coordinates import Coordinates
 from ..sample.types import Array
 from .batch import Batch, BatchFields, BoxBatch, FieldTensor, KeypointBatch, PointBatch
@@ -125,7 +126,7 @@ class Collate:
             default=1,
         )
 
-    def _encoded(self, item: Item, canvas: tuple[int, int]) -> dict[str, object]:
+    def _encoded(self, item: Item, canvas: tuple[int, int]) -> dict[str, EncodedField]:
         """Encode one chart's records for the batch canvas.
 
         Returns:
@@ -240,7 +241,9 @@ def _dense(
     return FieldTensor(target.masked_fill_(~supervised, 0), supervised)
 
 
-def _record(name: str, values: list[object], present: Sequence[Array]) -> BatchField:
+def _record(
+    name: str, values: list[EncodedField], present: Sequence[Array]
+) -> BatchField:
     """Stack one encoded record field of each chart.
 
     Returns:

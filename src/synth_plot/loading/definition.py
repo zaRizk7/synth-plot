@@ -21,39 +21,8 @@ from ..config.types import Table
 from ..utils.digest import identity_digest
 from ..utils.resources import bundled_toml
 from ..utils.serialization import require_finite
-from .types import (
-    _Add,
-    _Align,
-    _Choose,
-    _Classes,
-    _Clip,
-    _Count,
-    _Empty,
-    _Fields,
-    _Fill,
-    _Format,
-    _Frame,
-    _Geometry,
-    _Height,
-    _Links,
-    _Mode,
-    _Options,
-    _PadMultiple,
-    _Pixel,
-    _Radius,
-    _Range,
-    _Remove,
-    _Sigma,
-    _Sizes,
-    _Source,
-    _SplitGeometry,
-    _Splits,
-    _Steps,
-    _Strides,
-    _Threshold,
-    _Weights,
-    _Width,
-)
+from . import types as field_types
+from .types import EncodedField, Options
 
 if TYPE_CHECKING:
     from ..dataset import Dataset
@@ -129,20 +98,20 @@ _SHARED_DEFAULTS = {key: value for key, value in _DEFAULTS.items() if key != "op
 class Size(Struct, frozen=True):
     """Output image size."""
 
-    width: _Width
-    height: _Height
+    width: field_types._Width
+    height: field_types._Height
 
 
 class Geometry(Struct, frozen=True):
     """Placement of each chart in the output image and the sizes to choose from."""
 
-    mode: _Mode
-    size: _Sizes[Size]
-    weights: _Weights
-    choose: _Choose
-    align: _Align
-    pad_multiple: _PadMultiple
-    fill: _Fill
+    mode: field_types._Mode
+    size: field_types._Sizes[Size]
+    weights: field_types._Weights
+    choose: field_types._Choose
+    align: field_types._Align
+    pad_multiple: field_types._PadMultiple
+    fill: field_types._Fill
 
     def __post_init__(self) -> None:
         """Check that every size has one weight.
@@ -157,28 +126,28 @@ class Geometry(Struct, frozen=True):
 class MapOptions(Struct, frozen=True):
     """Options of one dense field. Options that do not apply are None."""
 
-    strides: _Strides
-    threshold: _Threshold
-    radius: _Radius
-    steps: _Steps
-    sigma: _Sigma
-    empty: _Empty
+    strides: field_types._Strides
+    threshold: field_types._Threshold
+    radius: field_types._Radius
+    steps: field_types._Steps
+    sigma: field_types._Sigma
+    empty: field_types._Empty
 
 
 class CoordinateOptions(Struct, frozen=True):
     """Frame and conventions of the coordinates in one record field."""
 
-    frame: _Frame
-    range: _Range
-    pixel: _Pixel
+    frame: field_types._Frame
+    range: field_types._Range
+    pixel: field_types._Pixel
 
 
 class PointOptions(CoordinateOptions, frozen=True):
     """Coordinates and sampling of the per-series points."""
 
-    count: _Count
-    links: _Links
-    source: _Source
+    count: field_types._Count
+    links: field_types._Links
+    source: field_types._Source
 
 
 class KeypointOptions(CoordinateOptions, frozen=True):
@@ -188,18 +157,15 @@ class KeypointOptions(CoordinateOptions, frozen=True):
 class BoxOptions(CoordinateOptions, frozen=True):
     """Coordinates, classes, and layout of the chart element boxes."""
 
-    classes: _Classes
-    format: _Format
-    clip: _Clip
+    classes: field_types._Classes
+    format: field_types._Format
+    clip: field_types._Clip
 
 
 class PlotBoxOptions(CoordinateOptions, frozen=True):
     """Coordinates and layout of the plot area box."""
 
-    format: _Format
-
-
-type Options = MapOptions | KeypointOptions | PointOptions | BoxOptions | PlotBoxOptions
+    format: field_types._Format
 
 
 def option_of[T](options: Mapping[str, Options], name: str, kind: type[T]) -> T:
@@ -260,9 +226,9 @@ def check_coordinates(options: CoordinateOptions, path: str, *, boxes: bool) -> 
 class SplitOverride(Struct, frozen=True):
     """Changes that one named split makes to the shared definition."""
 
-    add: _Add
-    remove: _Remove
-    geometry: _SplitGeometry[Geometry]
+    add: field_types._Add
+    remove: field_types._Remove
+    geometry: field_types._SplitGeometry[Geometry]
 
 
 _MAP_KEYS: dict[str, frozenset[str]] = {
@@ -301,10 +267,10 @@ class Loading(Struct, frozen=True):
     Build it with `Loading.load`, which applies the packaged defaults.
     """
 
-    fields: _Fields
-    geometry: _Geometry[Geometry]
-    options: _Options[Options]
-    splits: _Splits[SplitOverride]
+    fields: field_types._Fields
+    geometry: field_types._Geometry[Geometry]
+    options: field_types._Options[Options]
+    splits: field_types._Splits[SplitOverride]
 
     @classmethod
     def load(
@@ -413,7 +379,7 @@ class Loading(Struct, frozen=True):
 
     def encode(
         self, item: Item, *, split: str, canvas: tuple[int, int] | None = None
-    ) -> dict[str, object]:
+    ) -> dict[str, EncodedField]:
         """Convert an item's records to the frames and formats of a split's fields.
 
         Args:

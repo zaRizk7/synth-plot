@@ -1,17 +1,31 @@
 """Field types for the loader definition, placement, and coordinate frames."""
 
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from msgspec import Meta
 
+from ..sample.coordinates import Coordinates
 from ..sample.types import Array, Box
 from ..utils.metadata import describe_field
+
+if TYPE_CHECKING:
+    from .definition import (
+        BoxOptions,
+        KeypointOptions,
+        MapOptions,
+        PlotBoxOptions,
+        PointOptions,
+    )
+    from .records import BoxRecord, KeypointRecord, PointRecord
 
 type FrameName = Literal[
     "pixels", "source_pixels", "image", "canvas", "plot_area", "centered", "data"
 ]
 type BoxFormat = Literal["xyxy", "xywh", "cxcywh"]
 type ChartKey = tuple[int, int | None]
+type EmptyPolicy = Literal["negative", "ignore"]
+type Options = MapOptions | KeypointOptions | PointOptions | BoxOptions | PlotBoxOptions
+type EncodedField = KeypointRecord | PointRecord | BoxRecord | Array | Coordinates
 
 type _Width = Annotated[int, Meta(ge=1), describe_field("Width in pixels.")]
 type _Height = Annotated[int, Meta(ge=1), describe_field("Height in pixels.")]
@@ -90,7 +104,7 @@ type _Sigma = Annotated[
     ),
 ]
 type _Empty = Annotated[
-    Literal["negative", "ignore"] | None,
+    EmptyPolicy | None,
     describe_field(
         "Supervise a heatmap channel without a keypoint as zero, or leave it "
         "unsupervised. None for fields other than landmark_heatmap."

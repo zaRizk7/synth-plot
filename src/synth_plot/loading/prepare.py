@@ -53,6 +53,7 @@ from .records import (
 )
 from .types import (
     ChartKey,
+    EncodedField,
     _FieldSupervised,
     _FieldTarget,
     _ItemCoordinates,
@@ -542,7 +543,7 @@ def encode(
     *,
     split: str,
     canvas: tuple[int, int] | None = None,
-) -> dict[str, object]:
+) -> dict[str, EncodedField]:
     """Convert an item's records to the frames and formats of a split's fields.
 
     Args:
@@ -573,7 +574,7 @@ def encode(
             "for a split that loads no fields"
         )
     context = FrameContext(item.transform, item.plot_box, item.coordinates, canvas)
-    encoded: dict[str, object] = {}
+    encoded: dict[str, EncodedField] = {}
     for name in names:
         try:
             encoded[name] = _encode_field(loading, item, name, context)
@@ -584,7 +585,7 @@ def encode(
 
 def _encode_field(
     loading: Loading, item: Item, name: str, context: FrameContext
-) -> object:
+) -> EncodedField:
     """Convert one record field to its frame and format.
 
     Returns:

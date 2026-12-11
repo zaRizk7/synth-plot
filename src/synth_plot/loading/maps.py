@@ -21,7 +21,8 @@ from ..fields.paths import DENSE_FIELDS, nearest_segments
 from ..render.layers import stroke_segments
 from ..sample.records import Instance, Sample
 from ..sample.types import Array, Box
-from .definition import FLOAT_INK_FIELDS, SERIES_MAPS, MapOptions, Options, option_of
+from .definition import FLOAT_INK_FIELDS, SERIES_MAPS, MapOptions, option_of
+from .types import EmptyPolicy, Options
 
 
 def downsample(values: Array, stride: int, *, reduce: Literal["mean", "any"]) -> Array:
@@ -310,7 +311,7 @@ def path_supervision(
     stride: int,
     distance: Array | None,
     steps: tuple[tuple[int, int], ...],
-    empty: str | None,
+    empty: EmptyPolicy | None,
     present: Array,
 ) -> Array:
     """Mark where a path field is supervised.

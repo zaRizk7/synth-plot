@@ -15,7 +15,7 @@ Turn one chart into an `Item` with `Loading.prepare`, which calls `prepare` in `
 | [`loading/maps.py`](../../../../../src/synth_plot/loading/maps.py) | Derive the ink and path fields at an output stride and their supervision masks. |
 | [`loading/prepare.py`](../../../../../src/synth_plot/loading/prepare.py) | Prepare one chart as an item of the fields its split loads, encode its records, and serve items as a dataset. |
 | [`loading/records.py`](../../../../../src/synth_plot/loading/records.py) | Build the keypoint, point, and box records in output pixels. |
-| [`loading/types.py`](../../../../../src/synth_plot/loading/types.py) | Field types for the loader definition, placement, frames, records, and items. |
+| [`loading/types.py`](../../../../../src/synth_plot/loading/types.py) | Field types for the loader definition, placement, frames, records, and items, with the `Options` and `EncodedField` unions, `ChartKey`, `FrameName`, `BoxFormat`, and `EmptyPolicy`. |
 
 Focused checks: [`tests/test_loading.py`](../../../../../tests/test_loading.py). Shared chart, empty chart, definition, frame context, and item comparison helpers: [`tests/loading_support.py`](../../../../../tests/loading_support.py).
 

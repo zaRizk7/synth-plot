@@ -68,7 +68,7 @@ from synth_plot.loading.records import (
     keypoint_record,
     point_record,
 )
-from synth_plot.loading.types import BoxFormat, FrameName
+from synth_plot.loading.types import BoxFormat, EmptyPolicy, FrameName
 from synth_plot.sample.records import Sample
 from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp, warp_sample
@@ -719,7 +719,11 @@ def test_heatmap_empty_policy() -> None:
     sample = chart()
     paths = sample.paths_for_targets
     hidden = [replace(paths[0], visible=np.zeros_like(paths[0].visible)), *paths[1:]]
-    for empty, supervised in (("negative", True), ("ignore", False)):
+    policies: tuple[tuple[EmptyPolicy, bool], ...] = (
+        ("negative", True),
+        ("ignore", False),
+    )
+    for empty, supervised in policies:
         opts = loading(options={"landmark_heatmap": {"empty": empty}}).options
         heat = path_maps(
             hidden,

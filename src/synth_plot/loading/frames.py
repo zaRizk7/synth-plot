@@ -16,7 +16,14 @@ from .definition import (
     check_coordinates,
 )
 from .geometry import Transform
-from .types import BoxFormat, _Canvas, _FrameCoordinates, _PlotBox, _Transform
+from .types import (
+    BoxFormat,
+    FrameName,
+    _Canvas,
+    _FrameCoordinates,
+    _PlotBox,
+    _Transform,
+)
 
 
 class FrameContext(Struct, frozen=True):
@@ -196,7 +203,9 @@ def _affine(options: CoordinateOptions, context: FrameContext) -> tuple[Points, 
     return scale, offset
 
 
-def _grid(frame: str, context: FrameContext) -> tuple[Points, Points, tuple[int, int]]:
+def _grid(
+    frame: FrameName, context: FrameContext
+) -> tuple[Points, Points, tuple[int, int]]:
     """Map output pixels to the pixel grid that a frame counts in.
 
     `pixels` counts output pixels, `source_pixels` and `image` count source
