@@ -336,6 +336,34 @@ def test_image_normalized_cxcywh_boxes_match_a_hand_conversion() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "edges",
+    (
+        (0.0, 1.0, 10.0, 1.0),
+        (1.0, 0.0, 1.0, 2.0),
+        (1.0, 1.0, 1.0, 1.0),
+        (0.0, 0.0, 10.0, -0.0),
+        (0.0, math.nan, 10.0, 1.0),
+    ),
+    ids=("zero-height", "zero-width", "point", "negative-zero", "nan"),
+)
+def test_plot_area_frame_matches_the_base_on_degenerate_boxes(
+    edges: tuple[float, float, float, float],
+) -> None:
+    left, top, right, bottom = (np.float64(edge) for edge in edges)
+    box = (left, top, right, bottom)
+    width, height = right - left, bottom - top  # as at a541efa
+    points = np.array([[2.0, -1.0], [1.0, 1.0], [0.0, 0.0]])
+    transform = place((200, 100), Size(400, 400), loading().geometry)
+    context = FrameContext(transform, box, chart().coordinates, None)
+    options = CoordinateOptions("plot_area", "unit", "edges")
+    with np.errstate(all="ignore"):
+        expected = points * np.array([1 / width, -1 / height]) + np.array(
+            [-left / width, bottom / height]
+        )
+        np.testing.assert_array_equal(encode_points(points, options, context), expected)
+
+
 def test_frames_encode_hand_computed_values() -> None:
     geometry = loading(geometry={"mode": "letterbox"}).geometry
     transform = place((200, 100), Size(400, 400), geometry)

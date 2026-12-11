@@ -234,7 +234,8 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """Map output pixels to the unit plot area with the origin at the bottom left.
 
     The map is `(pixels - origin) / extent` of `plot_origin_extent`, written as
-    `pixels * scale + offset`.
+    `pixels * scale + offset`. The y extent is `bottom - top`, as it always was,
+    so a degenerate box gives the same signed infinities and NaNs.
 
     Returns:
         The x and y scale and the x and y offset.
@@ -244,9 +245,11 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     """
     if plot_box is None:
         raise ValueError("The plot_area and centered frames need the chart's plot box")
-    (left, bottom), (width, height) = plot_origin_extent(plot_box)
-    return np.array([1 / width, 1 / height]), np.array(
-        [-left / width, -bottom / height]
+    (left, bottom), (width, _) = plot_origin_extent(plot_box)
+    # `bottom - top` and the owner's `top - bottom` differ in the sign of a zero.
+    height = bottom - plot_box[1]
+    return np.array([1 / width, -1 / height]), np.array(
+        [-left / width, bottom / height]
     )
 
 
