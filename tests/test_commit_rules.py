@@ -1,5 +1,6 @@
 """Check commit messages and required trailers against the project rules."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +74,33 @@ def test_history_audit_detects_bypass_and_accepts_repair(tmp_path: Path) -> None
         check=True,
     )
     subprocess.run(audit, cwd=tmp_path, check=True)
+
+
+def test_git_fixtures_ignore_the_hook_repository(tmp_path: Path) -> None:
+    """Keep git fixtures off the repository a hook names in ``GIT_DIR``."""
+    root = Path(__file__).resolve().parents[1]
+    decoy = tmp_path / "decoy"
+    subprocess.run(["git", "init", "-q", str(decoy)], check=True)
+    config = (decoy / ".git" / "config").read_bytes()
+    probe = "tests/test_commit_rules.py::test_history_audit_detects_bypass_and_accepts_repair"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", probe],
+        cwd=root,
+        env={
+            **os.environ,
+            "GIT_DIR": str(decoy / ".git"),
+            "GIT_INDEX_FILE": str(decoy / ".git" / "index"),
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    refs = subprocess.run(
+        ["git", "for-each-ref"], cwd=decoy, check=True, capture_output=True, text=True
+    )
+    assert refs.stdout == ""
+    assert (decoy / ".git" / "config").read_bytes() == config
 
 
 def test_commitizen_maps_release_and_performance_versions(tmp_path: Path) -> None:
