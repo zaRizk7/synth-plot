@@ -11,7 +11,7 @@ In an empty working directory, create and activate a Python 3.12 environment.
 ```sh
 uv venv --python 3.12
 source .venv/bin/activate
-uv pip install "git+https://github.com/zaRizk7/synth-plot.git@45d7a1230dd0ec339fb909758d419b76027e6b86"
+uv pip install "git+https://github.com/zaRizk7/synth-plot.git@d3da2e6803740bbd2a586cd6730911d8938e17ed"
 ```
 
 ### 2. Create a config
@@ -48,7 +48,7 @@ Install the `torch` extra into the same environment. Name the targets in a
 loader definition and build a PyTorch loader in one call.
 
 ```sh
-uv pip install "synth-plot[torch] @ git+https://github.com/zaRizk7/synth-plot.git@45d7a1230dd0ec339fb909758d419b76027e6b86"
+uv pip install "synth-plot[torch] @ git+https://github.com/zaRizk7/synth-plot.git@d3da2e6803740bbd2a586cd6730911d8938e17ed"
 ```
 
 ```python
