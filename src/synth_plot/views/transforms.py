@@ -23,6 +23,10 @@ from ..utils.digest import byte_sha256
 from ..utils.serialization import deterministic_msgpack
 from .types import _Offset, _Scale, _Size
 
+# Chart weight at which a pixel counts as showing the chart. It is a float64 so
+# that comparing it with the float32 weight plane does not round it to float32.
+_FULL_WEIGHT = np.float64(1 - 1e-6)
+
 
 class Warp(Struct, frozen=True):
     """Axis-aligned affine transform in pixel-edge coordinates."""
@@ -551,7 +555,7 @@ def valid_region(sample: Sample) -> Array:
     weight = Image.fromarray(np.ones(source[::-1], dtype=np.float32))
     for step, antialias in _recorded_steps(recorded):
         weight = _sampled(weight, step, antialias, 0.0)
-    return np.asarray(weight) >= 1 - 1e-6
+    return np.asarray(weight) >= _FULL_WEIGHT
 
 
 def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:

@@ -2004,6 +2004,21 @@ def test_prepare_supervises_no_pixel_of_a_chart_resized_to_fill() -> None:
     assert not _level(item, "binary").supervised.any()
 
 
+def test_prepare_drops_a_column_whose_weight_is_just_below_the_cutoff() -> None:
+    """Load a chain whose first resized column holds a weight of 0.99999898."""
+    shifted = warp_sample(
+        chart(size=(128, 96)), Warp((1.0, 1.0), (1.0, 0.0), (128, 96))
+    )
+    nudged = warp_sample(
+        shifted, Warp((1.0, 1.0), (2.3550785340314135e-6, 0.0), (128, 96))
+    )
+    cropped = warp_sample(nudged, Warp((1.0, 1.0), (-1.0, 0.0), (127, 96)))
+    geometry = {"mode": "resize", "size": {"width": 64, "height": 48}}
+    item = loading(fields=["binary"], geometry=geometry).prepare(cropped, split="train")
+    assert not item.valid[:, 0].any()
+    assert item.valid[:, 1:].all()
+
+
 def _triangle_resized(values: np.ndarray, size: int) -> np.ndarray:
     """Average a row of weights with the triangle filter of a reduction.
 

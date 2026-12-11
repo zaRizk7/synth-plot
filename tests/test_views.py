@@ -974,6 +974,22 @@ def test_valid_region_marks_chart_weight_lost_to_intermediate_fill() -> None:
     assert region[:, 1:7].all()
 
 
+def test_valid_region_does_not_round_the_cutoff_to_float32() -> None:
+    """Drop a column whose stored weight is the float32 just below the cutoff."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    # 1 - 17 * 2**-24 is the float32 nearest to 1 - 1e-6, and it is below it.
+    nudge = 17 * 2.0**-24
+    assert float(np.float32(1 - nudge)) < 1 - 1e-6
+    assert np.float32(1 - nudge) == np.float32(1 - 1e-6)
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (1, 0), (128, 96)))
+    nudged = warp_sample(shifted, Warp((1, 1), (nudge, 0), (128, 96)))
+    cropped = warp_sample(nudged, Warp((1, 1), (-1, 0), (127, 96)))
+    region = valid_region(cropped)
+    assert not region[:, 0].any()
+    assert region[:, 1:].all()
+
+
 def test_valid_region_follows_the_resampled_image() -> None:
     """Mark no pixel valid when a crop erased the whole chart from the image."""
     from synth_plot.views import Warp, valid_region, warp_sample
