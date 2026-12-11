@@ -11,7 +11,7 @@ In an empty working directory, create and activate a Python 3.12 environment.
 ```sh
 uv venv --python 3.12
 source .venv/bin/activate
-uv pip install "git+https://github.com/zaRizk7/synth-plot.git@98b906cc737327a5811faf64d976a9b03adec44e"
+uv pip install "git+https://github.com/zaRizk7/synth-plot.git@3e8c63befd98f7f6a70eb62f04becf3b451e483f"
 ```
 
 ### 2. Create a config
@@ -44,16 +44,32 @@ image, mask = sample.image, sample.maps["binary"]
 
 ### 5. Train with PyTorch
 
-Install the `torch` extra. Name the targets in a loader definition and build
-a PyTorch loader in one call.
+Install the `torch` extra into the same environment. Name the targets in a
+loader definition and build a PyTorch loader in one call.
+
+```sh
+uv pip install "synth-plot[torch] @ git+https://github.com/zaRizk7/synth-plot.git@3e8c63befd98f7f6a70eb62f04becf3b451e483f"
+```
 
 ```python
+import torch
+import torch.nn.functional as F
+
 from synth_plot import Dataset, Loading
 
 loading = Loading.load(table={"fields": ["binary"]})
+model = torch.nn.Conv2d(3, 1, kernel_size=1)
 for batch in loading.loader(Dataset.offline("data/train"), batch_size=2):
-    images, masks = batch.image, batch.fields["binary"].target
+    mask = batch.fields["binary"]
+    logits = model(batch.image.float() / 255)[:, 0]
+    loss = F.binary_cross_entropy_with_logits(
+        logits[mask.supervised], mask.target[mask.supervised].float()
+    )
 ```
+
+`mask.target` holds the pixels and `mask.supervised` marks the entries that
+count in the loss. Each field is single scale by default. Set
+`strides = [1, 8]` in a field's options to add a second scale.
 
 See the [usage guide](docs/usage.md) for archive formats, loader options,
 and instructions to run finite datasets from the checkout.
