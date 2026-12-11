@@ -6,7 +6,7 @@ Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Che
 | --- | --- |
 | [`views/__init__.py`](../../../../../src/synth_plot/views/__init__.py) | Public imports for views operations and records. |
 | [`views/corruptions.py`](../../../../../src/synth_plot/views/corruptions.py) | Build paired views with configured corruptions and counterfactuals. |
-| [`views/transforms.py`](../../../../../src/synth_plot/views/transforms.py) | Warp sample images and their geometry together. |
+| [`views/transforms.py`](../../../../../src/synth_plot/views/transforms.py) | Warp sample images and their geometry together. `chain_document` records a warp chain for `warp_sample` and `view_pair`. |
 | [`views/types.py`](../../../../../src/synth_plot/views/types.py) | Field types for chart warps and corruptions. |
 
 Focused checks: [`tests/test_views.py`](../../../../../tests/test_views.py).

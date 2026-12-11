@@ -562,7 +562,7 @@ def _recorded_steps(recorded: dict[str, JSON]) -> list[Warp]:
     return convert(steps, list[Warp])
 
 
-def _chain_document(steps: list[Warp], source: tuple[int, int]) -> dict[str, JSON]:
+def chain_document(steps: list[Warp], source: tuple[int, int]) -> dict[str, JSON]:
     """Record a chain of warps from a source chart.
 
     Args:
@@ -595,9 +595,9 @@ def _chained_document(sample: Sample, warp: Warp) -> dict[str, JSON]:
     """
     if (recorded := _recorded_warp(sample)) is not None:
         source = convert(recorded["source"], tuple[int, int])
-        return _chain_document([*_recorded_steps(recorded), warp], source)
+        return chain_document([*_recorded_steps(recorded), warp], source)
     height, width = sample.image.shape[:2]
-    return _chain_document([warp], (width, height))
+    return chain_document([warp], (width, height))
 
 
 def _warp_metadata(

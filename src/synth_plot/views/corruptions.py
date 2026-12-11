@@ -23,9 +23,9 @@ from ..utils.resources import bundled_toml
 from ..utils.serialization import deterministic_msgpack
 from .transforms import (
     Warp,
-    _chain_document,
     _rebuild_dense_fields,
     _visibility,
+    chain_document,
     warp_sample,
 )
 from .types import (
@@ -271,7 +271,7 @@ def view_pair(
         metadata.pop("warp", None)
     else:
         height, width = sample.image.shape[:2]
-        metadata["warp"] = _chain_document(warps, (width, height))
+        metadata["warp"] = chain_document(warps, (width, height))
     metadata.update(
         {
             "sample_id": view_id,
