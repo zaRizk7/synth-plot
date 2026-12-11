@@ -252,12 +252,18 @@ so start the loop under `if __name__ == "__main__":`.
   `multiprocessing_context="spawn"` to start them in fresh processes.
 - `pin_memory` defaults to `torch.cuda.is_available()`.
 - `drop_last=True` drops, in training, the charts that do not divide across
-  the replicas and the batches with fewer than `batch_size` charts. An
-  evaluation split raises `ValueError`, because it loads each chart once.
+  the replicas and the batches with fewer than `batch_size` charts. With
+  `choose = "aspect"`, charts form batches by aspect group first. Then it
+  drops each group's partial batch and the batches that do not divide across
+  the replicas. Without it, the partial batches stay, and training repeats the
+  first batches so that every replica gets the same count. An evaluation split
+  raises `ValueError`, because it loads each chart once.
 - `loader.describe()` returns the run identity to log: `loading`, the
   definition's fingerprint; `dataset`, the dataset's identity; `split`;
   `count`, the number of charts; and `synth_plot`, the package version.
 
+`Loading.options` and `Loading.splits` are read-only after construction, so
+assigning to them raises `TypeError`. Load a new definition to change them.
 A `Loading` holds dicts, so it is unhashable. Do not use it as a cache or
 dict key. Use `loading.fingerprint()` instead.
 
@@ -266,21 +272,24 @@ dict key. Use `loading.fingerprint()` instead.
 `geometry.mode` places each chart in its output size. Every mode pads the
 batch canvas to `pad_multiple` with `fill`.
 
-| `mode` | Placement | Reads `size` and `choose` | Reads `align` |
+| `mode` | Placement | Reads `size` | Reads `align` |
 | --- | --- | --- | --- |
 | `none` (default) | Keeps the chart at its own size. | No | No |
 | `resize` | Stretches the chart to the size. | Yes | No |
 | `letterbox` | Fits the chart inside the size and fills the borders with `fill`. | Yes | Yes |
 | `shorter_side` | Scales the shorter side to the size's shorter side, unless the longer side would exceed the size's longer side. The output is the scaled chart. | Yes | No |
 
-`none` ignores `size`, `choose`, and `align` without a warning.
+`none` ignores `size` and `align` without a warning, so every chart keeps its
+own size. `choose` does not change that placement, but the loader still groups
+batches by aspect ratio when `choose = "aspect"` and the geometry lists several
+sizes. List one size to avoid the grouping.
 
 ### Output sizes
 
 With several geometry sizes, `geometry.choose` sets how charts get them. The
 loader draws only from the split's own sizes, `loading.split_geometry(split)`.
 
-| `choose` | Behaviour |
+| `choose` | Behavior |
 | --- | --- |
 | `batch` (default) | One size per batch, drawn from the seed, epoch, rank, and batch number. The same seed and epoch repeat the sizes. |
 | `chart` | Each chart keeps one size, drawn from its sample ID. Batches mix sizes and pad to the largest. |
@@ -324,22 +333,34 @@ coordinate options under `[options.<name>]`.
 | --- | --- |
 | `pixels` | Output image pixels, with the origin at the top left. |
 | `source_pixels` | Pixels of the source chart, before placement. |
-| `image` | Normalized by the chart's own region in the output, without letterbox borders or batch padding. With `centers`, it counts the source chart's pixel centres: 0 and 1 are the centres of the source chart's first and last pixels, mapped into the output. |
+| `image` | Normalized by the chart's own region in the output, without letterbox borders or batch padding. With `edges`, the region's edges are the endpoints. With `centers`, it counts the source chart's pixel centers: the centers of its first and last pixels, mapped into the output, are the endpoints. The endpoints are 0 and 1 for `range = "unit"` and -1 and 1 for `range = "signed"`. |
 | `canvas` | Normalized by the padded batch canvas. It depends on the other charts in the batch. |
 | `plot_area` | 0 to 1 over the axes box, with the origin at the bottom left and y up. |
-| `centered` | -0.5 to 0.5 around the centre of the axes box, with y up. |
+| `centered` | -0.5 to 0.5 around the center of the axes box, with y up. |
 | `data` | Data units. Points and keypoints only. |
 
-- `range`: `unit` for 0 to 1, or `signed` for -1 to 1. Only the normalized
-  frames `image`, `canvas`, `plot_area`, and `centered` take `signed`.
-- `pixel`: `edges` counts from pixel edges. The top-left pixel centre is at
+- `range`: `unit` for 0 to 1, or `signed` for -1 to 1. In the `centered`
+  frame, `unit` is -0.5 to 0.5. Only the normalized frames `image`, `canvas`,
+  `plot_area`, and `centered` take `signed`.
+- `pixel`: `edges` counts from pixel edges. The top-left pixel center is at
   0.5 pixels, and a normalized frame spans the image from edge to edge.
-  `centers` counts from pixel centres. The top-left pixel centre is at 0,
-  and a normalized frame spans from the first to the last pixel centre, as
+  `centers` counts from pixel centers. The top-left pixel center is at 0,
+  and a normalized frame spans from the first to the last pixel center, as
   `grid_sample` does with `align_corners=True`. Only `pixels`,
   `source_pixels`, `image`, and `canvas` take `centers`.
-- `format` (`boxes` and `plot_box`): `xyxy` for two corners, `xywh` for the
-  top-left corner and size, or `cxcywh` for the centre and size.
+- `format` (`boxes` and `plot_box`) sets the four values of a box. Each axis
+  is ordered in the selected frame first, so a lower value comes before an
+  upper value on both axes.
+
+  | `format` | Values |
+  | --- | --- |
+  | `xyxy` | Lower x, lower y, upper x, upper y |
+  | `xywh` | Lower x, lower y, width, height |
+  | `cxcywh` | Center x, center y, width, height |
+
+  The lower-valued corner is the top left in the `pixels`, `source_pixels`,
+  `image`, and `canvas` frames, where y grows downward. In `plot_area` and
+  `centered`, y grows upward, so it is the bottom left.
 - `boxes` also takes `classes`, an ordered subset of the class vocabulary
   whose positions are the labels, and `clip`, which clips boxes to the
   placed chart. `points` also takes `count`, `links`, and `source`.
@@ -360,20 +381,29 @@ loading = Loading.load(
 
 The batch canvas is the largest chart, rounded up to a common multiple of
 `geometry.pad_multiple` and the largest requested stride. Each chart sits at
-the top left. Padding goes on the bottom and right, takes the `fill` colour,
+the top left. Padding goes on the bottom and right, takes the `fill` color,
 and is never supervised. `batch.valid` marks the pixels that show a chart.
 `batch.transform` holds each placement, and `batch.source` holds the split,
 index, and `sample_id` that reload a chart. `batch.fields` holds only the
 fields that the split loads, then `series_present`, and a missing field
 raises a `KeyError` that names the split. A `predict` batch has no
-fields. Use `batch.to(device)` to move every tensor. The record
-coordinates (`keypoints`, `points`, `boxes`, and `plot_box`) are float64 in
-the collated batch, and `batch.to(device, coordinates=torch.float32)` casts
-them on the way. Without `coordinates`, they stay float64, except on MPS,
-which has no float64, where they become float32. Float32 keeps about
-1e-4 px at 1024 px. Images, masks, dense fields, labels, and the other
-integer tensors keep their dtypes. Check coordinates against the source on
-the float64 host batch.
+fields. Use `batch.to(device)` to move every tensor.
+
+The record coordinates (`keypoints`, `points`, `boxes`, and `plot_box`) are
+float64 in the collated batch. `batch.to(device, coordinates=...)` sets their
+dtype:
+
+- `coordinates=None`, the default, keeps their dtype: float64 after collation,
+  or float32 on MPS, which has no float64.
+- A floating dtype such as `torch.float32` casts the keypoints, points, boxes,
+  and `plot_box` by field kind, not by their current dtype. A batch cast to
+  float32 casts back to float64 with `coordinates=torch.float64`.
+- `torch.float64` for an MPS device raises `ValueError` before any tensor
+  moves.
+
+Float32 keeps about 1e-4 px at 1024 px. Images, masks, dense fields, labels,
+and the other integer tensors keep their dtypes. Check coordinates against the
+source on the float64 host batch.
 
 Select from a batch without copying. `batch[i]` is chart `i` with the same
 field access and no leading `N` axis, and `batch[a:b]` keeps the axis, like
@@ -386,10 +416,18 @@ relative to the batch canvas. `chart.source` gives the split, index, and
 `KeyError` for a missing field.
 
 ```python
+loading = Loading.load(
+    table={
+        "fields": ["amodal", "points", "keypoints"],
+        "options": {"amodal": {"strides": [8]}},
+    }
+)
+batch = next(iter(loading.loader(charts, batch_size=4)))
+stride = 8
 chart = batch[2].unpadded()
 for series in chart.series:  # present series, in slot order
     series.slot  # index into every per-series array
-    series.fields["amodal"][8].target  # h / 8 × w / 8
+    series.fields["amodal"][stride].target  # ceil(h / 8) × ceil(w / 8) cells
     series.fields["points"]  # .points, .valid, .links
     series.keypoints  # this series' keypoints, or None without `keypoints`
 ```
@@ -419,12 +457,20 @@ is a gathered copy, because a boolean selection cannot be a view.
 | `plot_box` | `N × 4` |
 | `coordinates` | One `Coordinates` per chart, in output pixels |
 
-A dense field with an integer `strides`, the packaged default of 1, is one
-level with a `target` and a bool `supervised` of the same shape. A field with
-an array of strides, even one entry, is a table of levels keyed by stride in
-the array's order, and each level also holds its `stride`. Select the
-supervised entries with boolean indexing before reducing a loss, as in
-`loss(logits[line.supervised], line.target[line.supervised].float())`.
+A dense field is a `FieldTensor` with three members: `target`, a bool
+`supervised` of the same shape, and `stride`. The `strides` option decides how
+the field appears in `batch.fields`, by its type and not its length:
+
+- An integer, the packaged default of 1, gives one level.
+  `batch.fields["binary"]` is a `FieldTensor`. A field at stride `s` has
+  `ceil(H / s) × ceil(W / s)` cells, so stride 1 has one cell per image pixel.
+- An array, even of one entry, such as `strides = [1, 8]`, gives one level per
+  stride. `batch.fields["centerline"][8]` is a `FieldTensor`, in a table keyed
+  by stride in the array's order. A table key always equals its value's
+  `stride`.
+
+Select the supervised entries with boolean indexing before reducing a loss, as
+in `loss(logits[line.supervised], line.target[line.supervised].float())`.
 Boolean maps stay bool, labels become int64, and continuous maps become
 float32. Unsupervised and padded entries contain zero in a batch. A prepared
 `Item` keeps `+inf` in `distance` beyond its radius, and the batch holds zero
@@ -432,8 +478,8 @@ there instead, so a loss that ignores `supervised` reads zero, not infinity.
 Slot `s` holds series ID `s + 1` in every per-series field. The series axis
 pads to the most series in the batch, and the extra slots are unsupervised.
 
-Record coordinates are float64 in each field's frame and format. Cast them
-for the model. Padded records have `present` or `valid` set to false, zero
+Record coordinates are in each field's frame and format, and `batch.to`
+converts their dtype for the model. Padded records have `present` or `valid` set to false, zero
 coordinates, and -1 in `labels`, `series`, and `kind`. Use `present` and
 `valid` to find padding: a real box outside any series also has series -1.
 `links` is `N × S × 0` when `options.points.links` is false.
@@ -445,7 +491,7 @@ converts boxes in model code and losses. `xyxy`, `xywh`, and `cxcywh` are the
 layouts of the `format` option. They convert on the last axis of any leading
 shape, keep the dtype and device, and stay differentiable.
 
-`dxdydwdh` encodes a box `g` against a reference box `p`, both as centre and
+`dxdydwdh` encodes a box `g` against a reference box `p`, both as center and
 size: `dx = (gx - px) / pw`, `dy = (gy - py) / ph`, `dw = log(gw / pw)`, and
 `dh = log(gh / ph)`. Give `reference` in the other side's format, exactly when
 one side is `dxdydwdh`. It broadcasts against `boxes`, and its width and height
@@ -453,32 +499,76 @@ must be positive. A missing or needless reference, or `dxdydwdh` on both
 sides, raises `ValueError`.
 
 ```python
+from synth_plot import Loading
 from synth_plot.torch import convert_boxes
 
-boxes = batch.fields["boxes"]  # loaded with format "cxcywh", frame "pixels"
-usable = boxes.present & boxes.in_frame  # padding and clipped-out boxes have no area
+loading = Loading.load(
+    table={
+        "fields": ["boxes"],
+        "options": {"boxes": {"format": "cxcywh", "frame": "pixels"}},
+    }
+)
+batch = next(iter(loading.loader(charts, batch_size=8)))
+boxes = batch.fields["boxes"]  # N × B × 4, output pixels: cx, cy, w, h
+# `predicted` holds the model's boxes for the same N × B slots. It is an
+# N × B × 4 tensor in output pixels, as cx, cy, w, h, with w and h above 0.
+usable = boxes.present & boxes.in_frame  # N × B bool, true for boxes to use
 truth = boxes.boxes[usable]
 deltas = convert_boxes(truth, "cxcywh", "dxdydwdh", reference=predicted[usable])
 ```
 
-Select the boxes with `present` and `in_frame` first. A padded or clipped-out
-box has zero width, and its `dw` would be `-inf`. The reference boxes must
-have a positive width and height, or `convert_boxes` raises. The reference is
-usually a prediction, so make the deltas in the loss.
+Select the boxes with `present` and `in_frame`, not by width. A padded box has
+zero width and height. A box that the placement clips away has no area, so its
+`dw` or `dh` would be `-inf`, but it can keep a positive width when its height
+is zero, and with `clip = false` an out-of-frame box keeps its stored size. The
+reference boxes must have a positive width and height, or `convert_boxes`
+raises. The reference is usually a prediction, so make the deltas in the loss.
 
 ### Custom loops
 
-The parts of the loader stay public. `Prepared(loading, dataset, split)` is
-a map-style dataset of prepared items. Its key is a chart index, or a chart
-index and a size index, where None lets the chart draw its own size.
-`Collate(loading, split)` pads the items into a `Batch`. Each item keeps the
-fingerprint of the definition that prepared it in
-`item.definition_fingerprint`, and `Collate` rejects an item from another definition, naming the chart. The
-collator's own definition gives the strides. `EpochSampler`
-orders the charts of each epoch across replicas, and `SizedBatchSampler`
-groups that order into batches of `(index, size)` keys. Pass it
-`source_size=dataset.source_size` for the `aspect` rule. `build_loader` in `synth_plot.torch.loader` wires them
-as `Loading.loader` does.
+The parts of the loader stay public, so you can wire them yourself. Here
+`charts` is a `Dataset` and `loading` a `Loading`.
+
+```python
+from torch.utils.data import DataLoader
+
+from synth_plot.loading import Prepared
+from synth_plot.torch import Collate, EpochSampler, SizedBatchSampler
+
+split = charts.split
+prepared = Prepared(loading, charts, split)
+order = EpochSampler(prepared, seed="run-1", training=split == "train")
+batches = SizedBatchSampler(
+    order,
+    batch_size=8,
+    loading=loading,
+    split=split,
+    seed="run-1",
+    drop_last=False,
+    source_size=charts.source_size,  # read only by choose = "aspect"
+)
+loader = DataLoader(prepared, batch_sampler=batches, collate_fn=Collate(loading, split))
+```
+
+- `Prepared(loading, dataset, split)` is a map-style dataset of prepared
+  items. Its key is a chart index, or an `(index, size_index)` pair.
+- `SizedBatchSampler` yields one list of keys per batch, such as
+  `[(4, 1), (5, 1)]`. Each key is a chart index and a `size_index`, an index
+  into `loading.split_geometry(split).size`. A `size_index` of None lets the
+  chart draw its own size. The key goes straight to `Prepared`:
+  `prepared[(4, 1)]` is chart 4 at size 1.
+- `source_size(index)` takes a chart index and returns its `(width, height)` in
+  pixels, before any dataset transform. `Dataset.source_size` does so for a
+  generator without rendering the chart. Only `choose = "aspect"` with several
+  sizes needs it.
+- `Collate(loading, split)` pads the items into a `Batch`. Each item keeps the
+  fingerprint of the definition that prepared it in
+  `item.definition_fingerprint`, and `Collate` rejects an item from another
+  definition, naming the chart. The collator's own definition gives the
+  strides.
+- `EpochSampler` orders the charts of each epoch across replicas.
+  `build_loader` in `synth_plot.torch.loader` wires all of these as
+  `Loading.loader` does.
 
 `EpochSampler` pads the shuffled training order by repeating its prefix
 across ranks, so every training rank gets the same number of samples. Set
@@ -503,21 +593,24 @@ evaluation includes each sample exactly once.
 - Read `view.metadata["warp"]` as the affine mapping from the chart named by
   `base_sample_id` to the view. A composed view records the combined
   geometry. `warp["source"]` is the width and height of the first chart in
-  the chain, and warping a warped chart composes the two warps. An
-  antialiased warp gets a different `sample_id` than a bilinear warp of the
-  same affine, because its pixels differ.
-  `warp["steps"]` lists each step's affine and output size, and marks a step
-  with `"antialias": true` when its image was resized with an antialiased
-  filter. Call `valid_region(view)` for the pixels that show the chart at full
-  weight: it resamples a plane of ones through the steps with the sampler the
-  image used at each step. A pixel is valid when its replayed chart weight is
-  at least 1 - 1e-6, so a fill contribution below one millionth is ignored,
-  and a crop followed by a pad back marks only the kept pixels.
-  Pass a `profile` to change how a warp rebuilds its existing maps. Pass
-  `maps=` to carry over only some maps, and `antialias=True` with whole-pixel
-  offsets, positive scales, and a whole number of at least one pixel for the
-  source size times each scale, to average floating maps and resize the image
-  with a filter that keeps thin lines.
+  the chain, and warping a warped chart composes the two warps.
+  `warp["steps"]` lists each step's affine and output size.
+  - `antialias=True` averages floating maps and resizes the image with a
+    filter that keeps thin lines. It needs whole-pixel offsets, positive
+    scales, and a whole number of at least one pixel for the source size times
+    each scale, and raises `ValueError` otherwise.
+  - A step records `"antialias": true` when its image was resized with the
+    antialiased filter. A step without the flag was sampled bilinearly. The
+    flag also enters the warped `sample_id`, because an antialiased and a
+    bilinear warp of the same affine give different pixels.
+  - Call `valid_region(view)` for the pixels that show the chart at full
+    weight. It resamples a plane of ones through the steps with the sampler
+    the image used at each step. A pixel is valid when its replayed chart
+    weight is at least 1 - 1e-6, so a fill contribution below one millionth is
+    ignored, and a crop followed by a pad back marks only the kept pixels.
+  - Pass a `profile` to change how a warp rebuilds its existing maps. Pass
+    `maps=` to carry over only some maps.
+
   A warp maps the anatomy, landmark, and relationship geometry that
   synth-plot writes. It copies other metadata unchanged. After a warp,
   `ink_overlap` pixel counts are area estimates, and crossing and touching
