@@ -153,7 +153,9 @@ class Batch(Struct):
                 fields=BatchFields(
                     self.split,
                     {
-                        name: _mapped(value, lambda tensor: tensor[key], _item(key))
+                        name: _mapped(
+                            name, value, lambda tensor: tensor[key], _item(key)
+                        )
                         for name, value in self.fields.items()
                     },
                 ),
@@ -167,7 +169,7 @@ class Batch(Struct):
             BatchFields(
                 self.split,
                 {
-                    name: _mapped(value, lambda tensor: tensor[row], _item(row))
+                    name: _mapped(name, value, lambda tensor: tensor[row], _item(row))
                     for name, value in self.fields.items()
                 },
             ),
@@ -182,16 +184,18 @@ class Batch(Struct):
     ) -> Batch:
         """Move every tensor to a device.
 
-        The record coordinates, which are the batch's only float64 tensors,
-        take the `coordinates` dtype. Images, masks, dense fields, and
-        integer tensors keep their dtypes.
+        The record coordinates take the `coordinates` dtype every time, so a
+        batch cast once can be cast again. They are the `keypoints` of
+        `keypoints`, the `points` of `points`, the `boxes` of `boxes`, and
+        `plot_box`. Images, masks, dense fields, and the other record tensors
+        keep their dtypes.
 
         Args:
             device: Device to move the tensors to.
             non_blocking: Copy asynchronously when the source is pinned.
-            coordinates: Floating dtype of the keypoints, points, boxes, and
-                plot boxes. None keeps float64, except on MPS, which has no
-                float64 and gets float32.
+            coordinates: Floating dtype of the record coordinates. None keeps
+                their dtype, float64 after collation, except on MPS, which has
+                no float64 and gets float32.
 
         Returns:
             A batch with its tensors on the device.
@@ -202,14 +206,13 @@ class Batch(Struct):
         if coordinates is not None and not coordinates.is_floating_point:
             raise ValueError(f"coordinates needs a floating dtype, not {coordinates}")
         target = torch.device(device)
-        if coordinates is None:
-            coordinates = torch.float32 if target.type == "mps" else torch.float64
+        if coordinates is None and target.type == "mps":
+            coordinates = torch.float32
         return self._map(
+            lambda tensor: tensor.to(target, non_blocking=non_blocking),
             lambda tensor: tensor.to(
-                target,
-                dtype=coordinates if tensor.dtype == torch.float64 else tensor.dtype,
-                non_blocking=non_blocking,
-            )
+                target, dtype=coordinates or tensor.dtype, non_blocking=non_blocking
+            ),
         )
 
     def pin_memory(self) -> Batch:
@@ -220,8 +223,17 @@ class Batch(Struct):
         """
         return self._map(lambda tensor: tensor.pin_memory())
 
-    def _map(self, apply: Callable[[torch.Tensor], torch.Tensor]) -> Batch:
+    def _map(
+        self,
+        apply: Callable[[torch.Tensor], torch.Tensor],
+        coordinates: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    ) -> Batch:
         """Apply a tensor operation to every tensor of the batch.
+
+        Args:
+            apply: Operation for every tensor.
+            coordinates: Operation for the record coordinates, or None to use
+                `apply`.
 
         Returns:
             A batch of the results, sharing the lists of the batch.
@@ -233,7 +245,7 @@ class Batch(Struct):
             fields=BatchFields(
                 self.split,
                 {
-                    name: _mapped(value, apply, _same)
+                    name: _mapped(name, value, apply, _same, coordinates)
                     for name, value in self.fields.items()
                 },
             ),
@@ -356,10 +368,19 @@ def _item[T](key: int | slice) -> Callable[[list[T]], T | list[T]]:
     return lambda values: values[key]
 
 
+_COORDINATES: dict[type[tuple[torch.Tensor, ...]], str] = {
+    KeypointBatch: "keypoints",
+    PointBatch: "points",
+    BoxBatch: "boxes",
+}
+
+
 def _mapped[T](
+    name: str,
     value: BatchField,
     apply: Callable[[torch.Tensor], torch.Tensor],
     pick: Callable[[list[Coordinates]], T],
+    coordinates: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> (
     FieldTensor
     | dict[int, FieldTensor]
@@ -371,19 +392,32 @@ def _mapped[T](
 ):
     """Apply a tensor operation to the tensors of one field.
 
+    Args:
+        name: Field name. `plot_box` is a coordinate tensor.
+        value: The field.
+        apply: Operation for every tensor.
+        pick: Selection of the entries of a list of coordinates.
+        coordinates: Operation for the coordinates of a record field and for
+            `plot_box`, or None to use `apply`.
+
     Returns:
         The field with each tensor replaced. A list of coordinates goes through
         `pick`.
     """
+    coordinate = coordinates or apply
     if isinstance(value, torch.Tensor):
-        return apply(value)
+        return coordinate(value) if name == "plot_box" else apply(value)
     if isinstance(value, FieldTensor):
         return _applied(value, apply)
     if isinstance(value, dict):
         return {stride: _applied(field, apply) for stride, field in value.items()}
     if isinstance(value, list):
         return pick(value)
-    return type(value)._make(map(apply, value))
+    column = _COORDINATES[type(value)]
+    return type(value)._make(
+        coordinate(tensor) if label == column else apply(tensor)
+        for label, tensor in zip(value._fields, value, strict=True)
+    )
 
 
 def _series_keypoints(keypoints: KeypointBatch, slot: int) -> KeypointBatch:

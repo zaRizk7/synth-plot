@@ -1420,6 +1420,28 @@ def test_batch_moves_coordinates_in_a_chosen_dtype() -> None:
         batch.to("cpu", coordinates=torch.int64)
 
 
+def test_batch_casts_coordinates_again_after_a_cast() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+    from synth_plot.torch.batch import BoxBatch, KeypointBatch, PointBatch
+
+    names = ["coverage", "keypoints", "points", "boxes", "plot_box"]
+    defn = loading(fields=names)
+    batch = Collate(defn, "train")([defn.prepare(chart(), split="train")])
+    narrow = batch.to("cpu", coordinates=torch.float32)
+    wide = narrow.to("cpu", coordinates=torch.float64)
+    assert [t.dtype for t in _tensors(wide)] == [t.dtype for t in _tensors(batch)]
+    for moved, dtype in ((wide, torch.float64), (narrow.to("cpu"), torch.float32)):
+        assert _record(moved, "keypoints", KeypointBatch).keypoints.dtype == dtype
+        assert _record(moved, "points", PointBatch).points.dtype == dtype
+        assert _record(moved, "boxes", BoxBatch).boxes.dtype == dtype
+        assert _record(moved, "plot_box", torch.Tensor).dtype == dtype
+        assert _one(moved, "coverage").target.dtype == torch.float32
+    half = narrow.to("cpu", coordinates=torch.float16)
+    assert _record(half, "boxes", BoxBatch).boxes.dtype == torch.float16
+    assert _record(half, "boxes", BoxBatch).labels.dtype == torch.int64
+
+
 def test_record_batches_move_to_mps() -> None:
     torch = pytest.importorskip("torch")
     if not torch.backends.mps.is_available():
