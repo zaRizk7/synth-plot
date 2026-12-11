@@ -796,6 +796,20 @@ def test_path_maps_keep_the_dense_field_order() -> None:
     assert list(built) == list(DENSE_FIELDS)
     item = loading(fields=list(DENSE_FIELDS)).prepare(sample, split="train")
     assert list(item.maps) == list(DENSE_FIELDS)
+    # Radius groups come in the order of their alphabetically first field, as at
+    # a541efa: affinity (radius 7) before distance (radius 3).
+    radii = {
+        name: {"radius": 7.0 if name in ("tangent", "affinity") else 3.0}
+        for name in DENSE_FIELDS
+    }
+    mixed = path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        ("offset", "tangent", "distance", "affinity"),
+        loading(options=radii).options,
+        plot_box=_plot_box(sample),
+    )
+    assert list(mixed) == ["tangent", "affinity", "distance", "offset"]
 
 
 def test_path_error_order_matches_the_base() -> None:
