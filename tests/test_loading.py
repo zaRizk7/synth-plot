@@ -2,6 +2,7 @@
 
 import math
 import pickle
+import re
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
@@ -16,6 +17,8 @@ from loading_support import (
     frame_context,
     loading,
 )
+from msgspec.msgpack import decode as decode_msgpack
+from msgspec.msgpack import encode as encode_msgpack
 from msgspec.structs import replace
 
 from synth_plot import Dataset, Generator, Profile, SplitSpace, write_dataset
@@ -70,6 +73,12 @@ from synth_plot.loading.records import (
 )
 from synth_plot.loading.types import BoxFormat, EmptyPolicy, FrameName
 from synth_plot.sample.records import Sample
+from synth_plot.storage.shards.records import (
+    LazyMaps,
+    Record,
+    pack_sample,
+    unpack_sample,
+)
 from synth_plot.storage.shards.writer import write_shards
 from synth_plot.views.transforms import Warp, warp_sample
 
@@ -611,6 +620,49 @@ def test_draw_order_reads_one_based_metadata() -> None:
     assert draw_order(sample, 3) == (0, 1, 2)
     ordered = replace(sample, metadata={**sample.metadata, "draw_order": [3, 1, 2]})
     assert draw_order(ordered, 3) == (2, 0, 1)
+
+
+def _overlapping(order: object) -> Sample:
+    """Return a two-series chart whose series share a patch, with a stored order."""
+    sample = chart()
+    coverage = np.zeros((2, *sample.maps["coverage"].shape[1:]), np.float32)
+    coverage[:, 10:20, 10:20] = 1
+    provenance = sample.metadata["curve_provenance"]
+    assert isinstance(provenance, list)
+    return replace(
+        sample,
+        instances=sample.instances[:2],
+        maps={**sample.maps, "coverage": coverage, "visible_coverage": coverage},
+        metadata={
+            **sample.metadata,
+            "curve_provenance": provenance[:2],
+            "draw_order": order,
+        },
+    )
+
+
+def _stored_order(sample: Sample) -> tuple[int, ...] | None:
+    """Write the sample as a shard record, read it back, and return its paint order."""
+    record = decode_msgpack(
+        encode_msgpack(pack_sample(b"spec", Profile(), sample)), type=Record
+    )
+    maps = unpack_sample(record, sample.image).maps
+    assert isinstance(maps, LazyMaps)
+    return maps.draw_order
+
+
+@pytest.mark.parametrize("order", ([2, 1], [2.0, 1.0], ["2", "1"]))
+def test_paint_order_reads_integral_values(order: object) -> None:
+    sample = _overlapping(order)
+    assert _stored_order(sample) == (1, 0)
+    item = loading(fields=["instance"]).prepare(sample, split="train")
+    assert item.maps["instance"][1].target[15, 15] == 1
+
+
+@pytest.mark.parametrize("value", (True, 1.5, None))
+def test_paint_order_rejects_other_values(value: object) -> None:
+    with pytest.raises(ValueError, match=f"draw_order.*{re.escape(repr(value))}"):
+        _stored_order(_overlapping([value]))
 
 
 def test_ink_maps_threshold_drops_faint_coverage_and_keeps_floats() -> None:
