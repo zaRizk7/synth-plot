@@ -482,7 +482,9 @@ def valid_region(sample: Sample) -> Array:
 
     A pixel is valid when its centre maps inside the canvas of every step of
     the recorded chain, so a crop followed by a pad back marks only the kept
-    pixels. Each step reads the previous step's region at the nearest pixel.
+    pixels. Each step reads the previous step's region at the nearest pixel,
+    and the composed affine must also put the centre inside the source, so a
+    fractional shift that returns to the canvas adds no pixel.
 
     Args:
         sample: A chart, with or without a recorded warp.
@@ -493,14 +495,16 @@ def valid_region(sample: Sample) -> Array:
     """
     if (recorded := _recorded_warp(sample)) is None:
         return np.ones(sample.image.shape[:2], dtype=bool)
-    width, height = convert(recorded["source"], tuple[int, int])
+    source = convert(recorded["source"], tuple[int, int])
+    width, height = source
     region = np.ones((height, width), dtype=bool)
-    for step in _recorded_steps(recorded):
+    steps = _recorded_steps(recorded)
+    for step in steps:
         x, y, inside = _centres(step, (width, height))
         rows, cols = np.clip(y, 0, height - 1), np.clip(x, 0, width - 1)
         region = inside & region[rows[:, None], cols[None, :]]
         width, height = step.size
-    return region
+    return region & _centres(_composed(steps), source)[2]
 
 
 def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:
@@ -562,6 +566,21 @@ def _recorded_steps(recorded: dict[str, JSON]) -> list[Warp]:
     return convert(steps, list[Warp])
 
 
+def _composed(steps: list[Warp]) -> Warp:
+    """Compose a chain of warps into one source-to-output mapping.
+
+    Args:
+        steps: Warps in the order they were applied, at least one.
+
+    Returns:
+        The affine from the first step's input to the last step's output.
+    """
+    composed = steps[0]
+    for step in steps[1:]:
+        composed = composed.then(step)
+    return composed
+
+
 def chain_document(steps: list[Warp], source: tuple[int, int]) -> dict[str, JSON]:
     """Record a chain of warps from a source chart.
 
@@ -573,10 +592,7 @@ def chain_document(steps: list[Warp], source: tuple[int, int]) -> dict[str, JSON
         The composed affine, output size, and source size, with each step's
         affine and output size under `steps`.
     """
-    composed = steps[0]
-    for step in steps[1:]:
-        composed = composed.then(step)
-    document = composed.document(source)
+    document = _composed(steps).document(source)
     document["steps"] = [step.document() for step in steps]
     return document
 
