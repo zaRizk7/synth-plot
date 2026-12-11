@@ -279,6 +279,13 @@ type _SourceIndex = Annotated[
     describe_field("Index of the chart in its dataset, or None if not given."),
 ]
 type _SampleId = Annotated[str, describe_field("Identity of the chart.")]
+type _ItemDefinition = Annotated[
+    str,
+    describe_field(
+        "Fingerprint of the loader definition that prepared the chart, from "
+        "`Loading.fingerprint()`."
+    ),
+]
 type _ItemImage = Annotated[
     Array, describe_field("Placed RGB image, as an (H, W, 3) uint8 array.")
 ]

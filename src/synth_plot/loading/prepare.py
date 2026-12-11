@@ -55,6 +55,7 @@ from .types import (
     _FieldSupervised,
     _FieldTarget,
     _ItemCoordinates,
+    _ItemDefinition,
     _ItemImage,
     _ItemMaps,
     _ItemPlotBox,
@@ -120,6 +121,7 @@ class Item(Struct):
     valid: _ItemValid
     transform: _Transform[Transform]
     source: _ItemSource[SourceRef]
+    definition: _ItemDefinition
     coordinates: _ItemCoordinates[Coordinates]
     plot_box: _ItemPlotBox
     series_present: _SeriesPresent
@@ -212,11 +214,13 @@ def prepare(
     split: str,
     size: int | None = None,
     index: int | None = None,
+    definition: str | None = None,
 ) -> Item:
     """Place a chart and build the fields that a split loads.
 
     Every field comes from the stored geometry: the paths, the coverage maps
-    for ink fields, and the anatomy. No other stored map is read.
+    for ink fields, and the anatomy. No other stored map is read. The item
+    keeps the definition's fingerprint, which `Collate` checks.
 
     Args:
         loading: Loader definition.
@@ -226,6 +230,8 @@ def prepare(
         size: Index into the split's geometry sizes. None draws it by the
             chart's identity with the geometry's `choose` rule.
         index: Index of the chart in its dataset, kept in `Item.source`.
+        definition: `loading.fingerprint()`, when the caller has computed it
+            once for many charts. None computes it.
 
     Returns:
         The placed chart with each requested field at each of its strides, the
@@ -240,7 +246,13 @@ def prepare(
     requirements(sample, fields)
     ink = any(name in INK_FIELDS for name in fields)
     item, placed = _placed(
-        loading, sample, split=split, size=size, index=index, ink=ink
+        loading,
+        sample,
+        split=split,
+        size=size,
+        index=index,
+        ink=ink,
+        definition=loading.fingerprint() if definition is None else definition,
     )
     if not fields:
         return item
@@ -268,6 +280,7 @@ def _placed(
     size: int | None,
     index: int | None,
     ink: bool,
+    definition: str,
 ) -> tuple[Item, Sample]:
     """Place a chart in its output size.
 
@@ -294,7 +307,18 @@ def _placed(
     source = SourceRef(split, index, sample_id)
     empty = np.zeros(0, dtype=bool)
     item = Item(
-        placed.image, valid, transform, source, None, None, empty, {}, None, None, None
+        placed.image,
+        valid,
+        transform,
+        source,
+        definition,
+        None,
+        None,
+        empty,
+        {},
+        None,
+        None,
+        None,
     )
     return item, placed
 
@@ -612,6 +636,7 @@ class Prepared:
         loading: Loader definition.
         dataset: Charts to prepare.
         split: Split that the charts are prepared for.
+        definition: Fingerprint of `loading`, computed once.
     """
 
     def __init__(self, loading: Loading, dataset: Dataset[Sample], split: str) -> None:
@@ -625,6 +650,7 @@ class Prepared:
         self.loading = loading
         self.dataset = dataset
         self.split = split
+        self.definition = loading.fingerprint()
 
     def __len__(self) -> int:
         """Return the number of charts.
@@ -647,5 +673,10 @@ class Prepared:
         """
         index, size = key if isinstance(key, tuple) else (key, None)
         return prepare(
-            self.loading, self.dataset[index], split=self.split, size=size, index=index
+            self.loading,
+            self.dataset[index],
+            split=self.split,
+            size=size,
+            index=index,
+            definition=self.definition,
         )

@@ -1517,3 +1517,16 @@ def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
     assert item.valid[:, :192].all() and not item.valid[:, 192:].any()
     supervised = item.maps["binary"][1].supervised
     assert not supervised[:, 192:].any()
+
+
+def test_items_keep_the_fingerprint_of_their_definition() -> None:
+    data = Dataset.online(
+        Generator("bound", space=SplitSpace(sizes=((192, 128),), quality=())), 1
+    )
+    defn = loading(fields=["boxes"])
+    prepared = pickle.loads(pickle.dumps(Prepared(defn, data, "train")))
+    assert prepared.definition == defn.fingerprint()
+    assert prepared[0].definition == defn.fingerprint()
+    direct = defn.prepare(data[0], split="predict")
+    assert direct.definition == defn.fingerprint()
+    assert loading(fields=["plot_box"]).fingerprint() != defn.fingerprint()
