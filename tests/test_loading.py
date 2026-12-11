@@ -1394,6 +1394,15 @@ def test_archive_dataset_reports_split_and_identity(tmp_path: Path) -> None:
     )
 
 
+def test_source_size_reads_the_untransformed_chart(tmp_path: Path) -> None:
+    generator = Generator("ident")
+    write_dataset(generator, tmp_path / "zip", 1)
+    online = Dataset.online(generator, 1, lambda sample: sample.image[:2])
+    archive = Dataset.offline(tmp_path / "zip", lambda sample: sample.image[:2])
+    height, width = generator[0].image.shape[:2]
+    assert online.source_size(0) == archive.source_size(0) == (width, height)
+
+
 def test_root_exports_load_config_and_loading() -> None:
     from synth_plot import Loading, load_config  # noqa: F401
 

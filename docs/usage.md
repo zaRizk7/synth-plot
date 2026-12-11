@@ -474,8 +474,8 @@ fingerprint of the definition that prepared it in
 `item.definition_fingerprint`, and `Collate` rejects an item from another definition, naming the chart. The
 collator's own definition gives the strides. `EpochSampler`
 orders the charts of each epoch across replicas, and `SizedBatchSampler`
-groups that order into batches of `(index, size)` keys. Pass its `source_size`
-for the `aspect` rule. `build_loader` in `synth_plot.torch.loader` wires them
+groups that order into batches of `(index, size)` keys. Pass it
+`source_size=dataset.source_size` for the `aspect` rule. `build_loader` in `synth_plot.torch.loader` wires them
 as `Loading.loader` does.
 
 `EpochSampler` pads the shuffled training order by repeating its prefix

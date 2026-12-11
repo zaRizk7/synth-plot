@@ -8,7 +8,6 @@ loops.
 
 from __future__ import annotations
 
-from functools import partial
 from importlib.metadata import version
 from typing import cast
 
@@ -16,7 +15,7 @@ import torch
 from torch.utils.data import DataLoader
 from torch.utils.data import Dataset as TorchDataset
 
-from ..dataset import Dataset, Generator
+from ..dataset import Dataset
 from ..loading.definition import Loading
 from ..loading.prepare import Prepared
 from ..loading.records import Item
@@ -163,7 +162,7 @@ def build_loader(
         split=split,
         seed=seed,
         drop_last=drop_last,
-        source_size=partial(source_size, dataset),
+        source_size=dataset.source_size,
     )
     return Loader(
         prepared,
@@ -173,26 +172,6 @@ def build_loader(
         pin_memory=torch.cuda.is_available() if pin_memory is None else pin_memory,
         multiprocessing_context=multiprocessing_context,
     )
-
-
-def source_size(dataset: Dataset[Sample], index: int) -> tuple[int, int]:
-    """Return a chart's width and height before any dataset transform.
-
-    A generator resolves the chart's spec without rendering it. An archive
-    reads the chart, and a spec-only archive renders it.
-
-    Args:
-        dataset: Charts of one split.
-        index: Index of the chart.
-
-    Returns:
-        The width and height in pixels.
-    """
-    source = dataset.source
-    if isinstance(source, Generator):
-        return source.spec(index).content.size
-    height, width = source[index].image.shape[:2]
-    return width, height
 
 
 def _replica(rank: int | None, world_size: int | None) -> tuple[int, int]:

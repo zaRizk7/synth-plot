@@ -745,6 +745,24 @@ class Dataset[T]:
             return self.source.manifest.configuration
         return self.source.configuration
 
+    def source_size(self, index: int) -> tuple[int, int]:
+        """Return a chart's width and height before the dataset's transform.
+
+        A generator resolves the chart's spec without rendering it. An archive
+        reads the chart, and a spec-only archive renders it.
+
+        Args:
+            index: Zero-based sample index.
+
+        Returns:
+            The width and height in pixels.
+        """
+        source = self.source
+        if isinstance(source, Generator):
+            return source.spec(index).content.size
+        height, width = source[index].image.shape[:2]
+        return width, height
+
     def __len__(self) -> int:
         """Return the number of samples in the dataset.
 
