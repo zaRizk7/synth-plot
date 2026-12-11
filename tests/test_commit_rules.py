@@ -227,6 +227,23 @@ def test_import_layering_checks_nested_modules(tmp_path: Path) -> None:
         layering(tmp_path)
 
 
+def test_layering_keeps_type_aliases_in_types_modules(tmp_path: Path) -> None:
+    from runpy import run_path
+
+    import pytest
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "verify.py"
+    layering = run_path(str(tool))["layering"]
+    package = tmp_path / "pkg"
+    package.mkdir()
+    alias = "type Size = tuple[int, int]\n"
+    (package / "types.py").write_text(alias, encoding="utf-8")
+    assert layering(tmp_path) == set()
+    (package / "module.py").write_text(alias, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"Type alias Size in .*pkg/module\.py:1"):
+        layering(tmp_path)
+
+
 @pytest.mark.parametrize(
     "previous,current_version", [(4, "0.1"), ("0.1", "0.2"), ("0.9", "0.10")]
 )
