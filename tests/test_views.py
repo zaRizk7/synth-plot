@@ -980,6 +980,54 @@ def test_valid_region_marks_chart_weight_lost_to_intermediate_fill() -> None:
     assert region[:, 1:7].all()
 
 
+def _with_warp(sample: Sample, recorded: dict[str, JSON]) -> Sample:
+    """Copy a chart with another recorded warp."""
+    from msgspec.structs import replace
+
+    return replace(sample, metadata={**sample.metadata, "warp": recorded})
+
+
+@pytest.mark.parametrize(
+    "steps",
+    (
+        pytest.param({}, id="object"),
+        pytest.param("", id="text"),
+        pytest.param(3, id="number"),
+        pytest.param([{"scale": [1.0, 1.0], "size": [8, 8]}], id="missing-offset"),
+        pytest.param(
+            [{"scale": [1.0, 1.0], "offset": [0, 0], "size": [8, 8], "antialias": "y"}],
+            id="text-flag",
+        ),
+    ),
+)
+def test_a_malformed_recorded_chain_raises_a_validation_error(steps: JSON) -> None:
+    """Reject a steps container or a step that is not what a warp records."""
+    from msgspec import ValidationError
+
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (4, 0), (128, 96)))
+    broken = _with_warp(shifted, {**_warp_document(shifted), "steps": steps})
+    with pytest.raises(ValidationError):
+        valid_region(broken)
+    with pytest.raises(ValidationError):
+        warp_sample(broken, Warp((1, 1), (1, 0), (128, 96)))
+
+
+def test_a_record_without_steps_replays_as_one_bilinear_step() -> None:
+    """Read an earlier record, which holds one affine and no steps."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    shifted = warp_sample(chart(size=(128, 96)), Warp((1, 1), (4, 0), (128, 96)))
+    document = {k: v for k, v in _warp_document(shifted).items() if k != "steps"}
+    plain = _with_warp(shifted, document)
+    region = valid_region(plain)
+    assert region.sum() == 124 * 96
+    np.testing.assert_array_equal(region, valid_region(shifted))
+    again = warp_sample(plain, Warp((1, 1), (1, 0), (128, 96)))
+    assert [step.get("antialias") for step in _warp_steps(again)] == [None, None]
+
+
 def test_valid_region_does_not_round_the_cutoff_to_float32() -> None:
     """Drop a column whose stored weight is the float32 just below the cutoff."""
     from synth_plot.views import Warp, valid_region, warp_sample

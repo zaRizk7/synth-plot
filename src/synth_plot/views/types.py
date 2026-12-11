@@ -57,3 +57,7 @@ type _Size = Annotated[
     tuple[int, int],
     describe_field("Output width and height in pixels."),
 ]
+type _Antialias = Annotated[
+    bool,
+    describe_field("Whether the image was resized with an antialiased filter."),
+]
