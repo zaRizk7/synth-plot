@@ -122,6 +122,12 @@ def stroke_segments(
 def _segment_path(points: Points, edges: NDArray[np.int64], height: int) -> Path:
     """Chain segments into runs, starting a new run where one does not continue.
 
+    Args:
+        points: `(N, 2)` x and y pixels with the origin at the top left.
+        edges: `(E, 2)` start and stop indices into `points`, one row per
+            segment, in drawing order.
+        height: Raster height in pixels, which flips y to a bottom origin.
+
     Returns:
         Display-space path with y up.
     """
