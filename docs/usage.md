@@ -403,6 +403,29 @@ coordinates, and -1 in `labels`, `series`, and `kind`. Use `present` and
 `valid` to find padding: a real box outside any series also has series -1.
 `links` is `N × S × 0` when `options.points.links` is false.
 
+### Box formats and deltas
+
+`synth_plot.torch.convert_boxes(boxes, source, target, reference=None)`
+converts boxes in model code and losses. `xyxy`, `xywh`, and `cxcywh` are the
+layouts of the `format` option. They convert on the last axis of any leading
+shape, keep the dtype and device, and stay differentiable.
+
+`dxdydwdh` encodes a box `g` against a reference box `p`, both as centre and
+size: `dx = (gx - px) / pw`, `dy = (gy - py) / ph`, `dw = log(gw / pw)`, and
+`dh = log(gh / ph)`. Give `reference` in the other side's format, exactly when
+one side is `dxdydwdh`. It broadcasts against `boxes`, and its width and height
+must be positive. A missing or needless reference, or `dxdydwdh` on both
+sides, raises `ValueError`.
+
+```python
+from synth_plot.torch import convert_boxes
+
+truth = batch.fields["boxes"].boxes  # loaded with format "cxcywh", frame "pixels"
+deltas = convert_boxes(truth, "cxcywh", "dxdydwdh", reference=predicted)
+```
+
+The reference is usually a prediction, so make the deltas in the loss.
+
 ### Custom loops
 
 The parts of the loader stay public. `Prepared(loading, dataset, split)` is

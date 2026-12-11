@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import pickle
 import re
 import sys
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from synth_plot.loading import Loading
     from synth_plot.loading.prepare import Item
     from synth_plot.sample.records import Sample
-    from synth_plot.torch import Batch
+    from synth_plot.torch import Batch, BoxCoding
     from synth_plot.torch.collate import Chart, FieldTensor
     from synth_plot.torch.loader import Loader
 
@@ -1076,3 +1077,84 @@ def test_describe_reports_fingerprints() -> None:
         "count": 3,
         "synth_plot": synth_plot.__version__,
     }
+
+
+def test_box_deltas_match_the_reference_parameterization() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    g = torch.tensor([[110.0, 60.0, 40.0, 20.0]])
+    p = torch.tensor([[100.0, 50.0, 20.0, 10.0]])
+    d = convert_boxes(g, "cxcywh", "dxdydwdh", reference=p)
+    torch.testing.assert_close(d, torch.tensor([[0.5, 1.0, math.log(2), math.log(2)]]))
+    torch.testing.assert_close(convert_boxes(d, "dxdydwdh", "cxcywh", reference=p), g)
+    xyxy = convert_boxes(g, "cxcywh", "xyxy")
+    torch.testing.assert_close(xyxy, torch.tensor([[90.0, 50.0, 130.0, 70.0]]))
+    reference = convert_boxes(p, "cxcywh", "xyxy")  # (90, 45, 110, 55)
+    torch.testing.assert_close(
+        convert_boxes(xyxy, "xyxy", "dxdydwdh", reference=reference), d
+    )
+    torch.testing.assert_close(
+        convert_boxes(d, "dxdydwdh", "xyxy", reference=reference), xyxy
+    )
+
+
+def test_box_formats_round_trip() -> None:
+    torch = pytest.importorskip("torch")
+    from itertools import product
+
+    from loading_support import frame_context
+
+    from synth_plot.loading.definition import BoxOptions, option_of
+    from synth_plot.loading.frames import encode_boxes
+    from synth_plot.torch import convert_boxes
+
+    formats: tuple[BoxCoding, ...] = ("xyxy", "xywh", "cxcywh")
+    generator = torch.Generator().manual_seed(0)
+    low = torch.rand(2, 3, 2, generator=generator, dtype=torch.float64) * 100
+    boxes = torch.cat((low, low + 1 + torch.rand(2, 3, 2, generator=generator)), -1)
+    for source, target in product(formats, repeat=2):
+        encoded = convert_boxes(boxes, "xyxy", source)
+        converted = convert_boxes(encoded, source, target)
+        assert converted.shape == (2, 3, 4)
+        assert converted.dtype == torch.float64
+        torch.testing.assert_close(convert_boxes(converted, target, "xyxy"), boxes)
+    context = frame_context()
+    flat = boxes.reshape(-1, 4).numpy()
+    for kind in formats:
+        options = option_of(
+            loading(options={"boxes": {"format": kind, "frame": "pixels"}}).options,
+            "boxes",
+            BoxOptions,
+        )
+        expected = encode_boxes(flat, options, context)
+        got = convert_boxes(boxes, "xyxy", kind).reshape(-1, 4).numpy()
+        np.testing.assert_allclose(got, expected, atol=1e-9)
+    grad = boxes.clone().requires_grad_()
+    (gradient,) = torch.autograd.grad(convert_boxes(grad, "xyxy", "cxcywh").sum(), grad)
+    assert gradient.shape == grad.shape
+    assert convert_boxes(boxes.float(), "xywh", "xyxy").dtype == torch.float32
+
+
+def test_box_deltas_need_one_valid_reference() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    ref = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    with pytest.raises(ValueError, match="needs a reference"):
+        convert_boxes(boxes, "cxcywh", "dxdydwdh")
+    with pytest.raises(ValueError, match="needs a reference"):
+        convert_boxes(boxes, "dxdydwdh", "xyxy")
+    with pytest.raises(ValueError, match="Only dxdydwdh takes"):
+        convert_boxes(boxes, "xyxy", "cxcywh", reference=ref)
+    with pytest.raises(ValueError, match="both sides"):
+        convert_boxes(boxes, "dxdydwdh", "dxdydwdh", reference=ref)
+    bad_references: tuple[tuple[BoxCoding, list[list[float]]], ...] = (
+        ("cxcywh", [[1.0, 2.0, 0.0, 4.0]]),
+        ("cxcywh", [[1.0, 2.0, 3.0, -1.0]]),
+        ("xyxy", [[1.0, 2.0, 1.0, 4.0]]),
+    )
+    for kind, bad in bad_references:
+        with pytest.raises(ValueError, match="positive width"):
+            convert_boxes(boxes, kind, "dxdydwdh", reference=torch.tensor(bad))
