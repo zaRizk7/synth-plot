@@ -1484,6 +1484,24 @@ def test_batch_casts_coordinates_again_after_a_cast() -> None:
     assert _record(half, "boxes", BoxBatch).labels.dtype == torch.int64
 
 
+def test_batch_rejects_float64_coordinates_for_mps_before_moving() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import Collate
+
+    defn = loading(fields=["binary", "keypoints", "points", "boxes", "plot_box"])
+    batch = Collate(defn, "train")([defn.prepare(chart(), split="train")])
+    before = [tensor.clone() for tensor in _tensors(batch)]
+    message = "coordinates=torch.float64 is not supported on MPS, which has no float64"
+    with pytest.raises(ValueError, match=re.escape(message)) as raised:
+        batch.to("mps", coordinates=torch.float64)
+    assert "torch.float32 or None" in str(raised.value)
+    for tensor, kept in zip(_tensors(batch), before, strict=True):
+        assert tensor.device.type == "cpu" and tensor.dtype == kept.dtype
+        assert torch.equal(tensor, kept)
+    cpu = batch.to("cpu", coordinates=torch.float64)
+    assert [t.dtype for t in _tensors(cpu)] == [t.dtype for t in before]
+
+
 def test_record_batches_move_to_mps() -> None:
     torch = pytest.importorskip("torch")
     if not torch.backends.mps.is_available():

@@ -194,20 +194,26 @@ class Batch(Struct):
             device: Device to move the tensors to.
             non_blocking: Copy asynchronously when the source is pinned.
             coordinates: Floating dtype of the record coordinates. None keeps
-                their dtype, float64 after collation, except on MPS, which has
-                no float64 and gets float32.
+                their current dtype, float64 after collation, except on MPS,
+                which has no float64 and gets float32. Float64 on MPS raises.
 
         Returns:
             A batch with its tensors on the device.
 
         Raises:
-            ValueError: `coordinates` is not a floating dtype.
+            ValueError: `coordinates` is not a floating dtype, or is float64
+                for an MPS device. The batch is not moved.
         """
         if coordinates is not None and not coordinates.is_floating_point:
             raise ValueError(f"coordinates needs a floating dtype, not {coordinates}")
         target = torch.device(device)
-        if coordinates is None and target.type == "mps":
-            coordinates = torch.float32
+        if target.type == "mps":
+            if coordinates == torch.float64:
+                raise ValueError(
+                    "coordinates=torch.float64 is not supported on MPS, which has "
+                    "no float64. Use torch.float32 or None"
+                )
+            coordinates = coordinates or torch.float32
         return self._map(
             lambda tensor: tensor.to(target, non_blocking=non_blocking),
             lambda tensor: tensor.to(
