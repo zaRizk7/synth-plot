@@ -731,7 +731,11 @@ class Dataset[T]:
 
     @property
     def split(self) -> str:
-        """Return the split name of the source."""
+        """Return the split name of the source.
+
+        Returns:
+            The split that the source draws its charts from.
+        """
         return self.source.split
 
     @property
@@ -741,6 +745,9 @@ class Dataset[T]:
         A generator digests its settings, which include its split. An archive
         returns its stored configuration digest. A generator and an archive
         written from it therefore have different identities.
+
+        Returns:
+            The hexadecimal identity digest of the source.
         """
         from .storage.shards.reader import ShardArchive
 
