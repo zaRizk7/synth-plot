@@ -178,15 +178,35 @@ def _warp_landmarks(records: Any, warp: Warp) -> None:
 
 
 def _warp_relationships(records: Any, warp: Warp) -> None:
-    """Map the crossing and touching locations of copied series relationships.
+    """Map copied series relationships so they describe the warped image.
+
+    Ink-overlap `pixels` become an area estimate scaled by `|sx * sy|`. Crossing
+    and touching locations move with the warp, only those inside the output
+    canvas stay, and `count` follows them. Records left without locations are
+    removed.
 
     Args:
         records: Relationship records to update in place.
         warp: Affine source-to-output mapping and output dimensions.
     """
+    width, height = warp.size
+    area = abs(warp.scale[0] * warp.scale[1])
+    kept = []
     for record in records:
-        if "locations_image" in record:
-            record["locations_image"] = _points_json(record["locations_image"], warp)
+        if record["kind"] == "ink_overlap":
+            record["pixels"] = round(record["pixels"] * area)
+        elif "locations_image" in record:
+            points = warp.points(
+                np.asarray(record["locations_image"], dtype=float).reshape(-1, 2)
+            )
+            x, y = points.T
+            points = points[(x >= 0) & (x < width) & (y >= 0) & (y < height)]
+            if not len(points):
+                continue
+            record["locations_image"] = points.tolist()
+            record["count"] = len(points)
+        kept.append(record)
+    records[:] = kept
 
 
 _OWNED_GEOMETRY: dict[str, Callable[[Any, Warp], None]] = {

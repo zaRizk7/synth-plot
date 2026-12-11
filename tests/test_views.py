@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from synth_plot import Generator, SplitSpace
+from synth_plot.sample.records import Sample
 from synth_plot.sample.types import JSON
 
 
@@ -644,6 +645,86 @@ def test_warp_moves_owned_geometry_and_keeps_caller_metadata() -> None:
             np.testing.assert_allclose(mapped.path_image, warp.points(item.path_image))
 
 
+def _crossing() -> Sample:
+    """Render one constructed chart in which two series cross.
+
+    Returns:
+        The first sample of a seeded crossing-scene generator.
+    """
+    from synth_plot.config import load_config
+
+    config = load_config(
+        settings=(
+            "space.scene_case=crossing",
+            "space.instances=[2,2]",
+            "space.sizes=[[192,128]]",
+            "space.quality=[]",
+        )
+    )
+    return config.generator(seed="relations")[0]
+
+
+def _relationships(sample: Sample, kind: str) -> list[dict[str, JSON]]:
+    """Collect stored relationship records of one kind.
+
+    Returns:
+        The matching records in stored order.
+    """
+    records = sample.metadata["relationships"]
+    assert isinstance(records, list)
+    return [r for r in records if isinstance(r, dict) and r["kind"] == kind]
+
+
+def test_warp_rescales_overlap_pixels() -> None:
+    """Scale stored ink-overlap areas by the warp's area factor."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = _crossing()
+    before = _relationships(sample, "ink_overlap")
+    assert before
+    warped = warp_sample(sample, Warp((2, 2), (0, 0), (384, 256)))
+    after = _relationships(warped, "ink_overlap")
+    assert [r["pixels"] for r in after] == [
+        round(int(str(r["pixels"])) * 4) for r in before
+    ]
+
+
+def test_warp_drops_contacts_outside_the_canvas() -> None:
+    """Remove crossings whose locations all leave the output canvas."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = _crossing()
+    assert _relationships(sample, "crosses")
+    warped = warp_sample(sample, Warp((1, 1), (10_000, 0), (192, 128)))
+    assert not _relationships(warped, "crosses")
+
+
+def test_warp_keeps_contacts_inside_the_canvas_and_recounts() -> None:
+    """Keep only in-view contact points, recount them, and compose warps."""
+    from synth_plot.views import Warp
+    from synth_plot.views.transforms import _warp_relationships
+
+    records: list[dict[str, JSON]] = [
+        {
+            "kind": "touches",
+            "count": 3,
+            "locations_image": [[10.0, 10.0], [60.0, 20.0], [50.0, 120.0]],
+        },
+        {"kind": "crosses", "count": 1, "locations_image": [[180.0, 5.0]]},
+        {"kind": "ink_overlap", "pixels": 40},
+    ]
+    _warp_relationships(records, Warp((2, 2), (-100, 0), (192, 128)))
+    assert records == [
+        {"kind": "touches", "count": 1, "locations_image": [[20.0, 40.0]]},
+        {"kind": "ink_overlap", "pixels": 160},
+    ]
+    _warp_relationships(records, Warp((0.5, 0.5), (0, 0), (96, 64)))
+    assert records == [
+        {"kind": "touches", "count": 1, "locations_image": [[10.0, 20.0]]},
+        {"kind": "ink_overlap", "pixels": 40},
+    ]
+
+
 def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
     """Clip stored landmark visibility when no landmark map rebuilds it."""
     from msgspec.structs import replace
@@ -668,3 +749,25 @@ def test_warp_hides_landmarks_that_leave_the_canvas() -> None:
         assert not any(point.visible for point in moved.landmarks)
     same = warp_sample(stored, Warp((1, 1), (0, 0), (192, 128)))
     assert same.landmarks == base.landmarks
+
+
+def test_occlusion_hides_landmarks_without_landmark_maps() -> None:
+    from msgspec.structs import replace
+
+    from synth_plot import Profile
+    from synth_plot.views.corruptions import _occlude
+
+    source = Generator(
+        "occluded records",
+        space=SplitSpace(sizes=((192, 128),), quality=()),
+        profile=Profile(targets=("distance", "landmark")),
+    )
+    sample = source[0]
+    stripped = replace(sample, maps={"distance": sample.maps["distance"]})
+    result = _occlude(stripped, 1, np.random.default_rng(0), Profile())
+    labels = result.metadata["landmarks"]
+    assert isinstance(labels, list) and labels
+    assert all(
+        isinstance(label, dict) and label["visible"] is False for label in labels
+    )
+    assert "landmark" not in result.maps
