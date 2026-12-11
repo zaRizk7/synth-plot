@@ -162,7 +162,7 @@ def prepare(
     split: str,
     size: int | None = None,
     index: int | None = None,
-    definition: str | None = None,
+    definition_fingerprint: str | None = None,
 ) -> Item:
     """Place a chart and build the fields that a split loads.
 
@@ -178,7 +178,8 @@ def prepare(
         size: Index into the split's geometry sizes. None draws it by the
             chart's identity with the geometry's `choose` rule.
         index: Index of the chart in its dataset, kept in `Item.source`.
-        definition: `loading.fingerprint()`, when the caller has computed it
+        definition_fingerprint: `loading.fingerprint()`, when the caller has
+            computed it
             once for many charts. None computes it.
 
     Returns:
@@ -200,7 +201,11 @@ def prepare(
         size=size,
         index=index,
         ink=ink,
-        definition=loading.fingerprint() if definition is None else definition,
+        definition_fingerprint=(
+            loading.fingerprint()
+            if definition_fingerprint is None
+            else definition_fingerprint
+        ),
     )
     if not fields:
         return item
@@ -228,7 +233,7 @@ def _placed(
     size: int | None,
     index: int | None,
     ink: bool,
-    definition: str,
+    definition_fingerprint: str,
 ) -> tuple[Item, Sample]:
     """Place a chart in its output size.
 
@@ -259,7 +264,7 @@ def _placed(
         valid,
         transform,
         source,
-        definition,
+        definition_fingerprint,
         None,
         None,
         empty,
@@ -584,7 +589,7 @@ class Prepared:
         loading: Loader definition.
         dataset: Charts to prepare.
         split: Split that the charts are prepared for.
-        definition: Fingerprint of `loading`, computed once.
+        definition_fingerprint: Fingerprint of `loading`, computed once.
     """
 
     def __init__(self, loading: Loading, dataset: Dataset[Sample], split: str) -> None:
@@ -598,7 +603,7 @@ class Prepared:
         self.loading = loading
         self.dataset = dataset
         self.split = split
-        self.definition = loading.fingerprint()
+        self.definition_fingerprint = loading.fingerprint()
 
     def __len__(self) -> int:
         """Return the number of charts.
@@ -626,5 +631,5 @@ class Prepared:
             split=self.split,
             size=size,
             index=index,
-            definition=self.definition,
+            definition_fingerprint=self.definition_fingerprint,
         )

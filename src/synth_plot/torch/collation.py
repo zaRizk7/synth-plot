@@ -43,7 +43,8 @@ class Collate:
     Attributes:
         loading: Loader definition that prepared the charts.
         split: Split that the charts were prepared for.
-        definition: Fingerprint of `loading`, which every item must carry.
+        definition_fingerprint: Fingerprint of `loading`, which every item
+            must carry.
     """
 
     def __init__(self, loading: Loading, split: str) -> None:
@@ -55,7 +56,7 @@ class Collate:
         """
         self.loading = loading
         self.split = split
-        self.definition = loading.fingerprint()
+        self.definition_fingerprint = loading.fingerprint()
 
     def __call__(self, items: Sequence[Item]) -> Batch:
         """Pad charts to one canvas and stack the fields that the split loads.
@@ -88,11 +89,11 @@ class Collate:
                     f"Collate for the {self.split} split got a chart prepared "
                     f"for the {item.source.split} split"
                 )
-            if item.definition != self.definition:
+            if item.definition_fingerprint != self.definition_fingerprint:
                 raise ValueError(
                     f"Cannot collate chart {item.source.sample_id!r}: it was "
-                    f"prepared by definition {item.definition}, not "
-                    f"{self.definition}"
+                    f"prepared by definition {item.definition_fingerprint}, not "
+                    f"{self.definition_fingerprint}"
                 )
         names = self.loading.split_fields(self.split)
         geometry = self.loading.split_geometry(self.split)

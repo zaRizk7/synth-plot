@@ -1243,7 +1243,7 @@ def test_collate_rejects_items_of_another_definition() -> None:
     one = loading(fields=["amodal"], options={"amodal": {"strides": [1]}})
     both = loading(fields=["amodal"], options={"amodal": {"strides": [1, 8]}})
     item = one.prepare(sample, split="train")
-    assert item.definition == one.fingerprint() != both.fingerprint()
+    assert item.definition_fingerprint == one.fingerprint() != both.fingerprint()
     message = (
         f"Cannot collate chart {item.source.sample_id!r}: it was prepared by "
         f"definition {one.fingerprint()}, not {both.fingerprint()}"
@@ -1254,7 +1254,7 @@ def test_collate_rejects_items_of_another_definition() -> None:
     prepared = Prepared(
         both, Dataset.online(Generator("bind", space=space), 1), "train"
     )
-    assert prepared[0].definition == both.fingerprint()
+    assert prepared[0].definition_fingerprint == both.fingerprint()
     batch = Collate(both, "train")([prepared[0]])
     amodal = batch.fields["amodal"]
     assert isinstance(amodal, dict) and list(amodal) == [1, 8]

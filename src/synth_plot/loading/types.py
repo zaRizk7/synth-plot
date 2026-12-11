@@ -294,7 +294,7 @@ type _SourceIndex = Annotated[
     describe_field("Index of the chart in its dataset, or None if not given."),
 ]
 type _SampleId = Annotated[str, describe_field("Identity of the chart.")]
-type _ItemDefinition = Annotated[
+type _DefinitionFingerprint = Annotated[
     str,
     describe_field(
         "Fingerprint of the loader definition that prepared the chart, from "

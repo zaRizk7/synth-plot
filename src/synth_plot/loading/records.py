@@ -76,7 +76,7 @@ class Item(Struct):
     valid: field_types._ItemValid
     transform: field_types._Transform[Transform]
     source: field_types._ItemSource[SourceRef]
-    definition: field_types._ItemDefinition
+    definition_fingerprint: field_types._DefinitionFingerprint
     coordinates: field_types._ItemCoordinates[Coordinates]
     plot_box: field_types._ItemPlotBox
     series_present: field_types._SeriesPresent

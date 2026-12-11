@@ -470,8 +470,8 @@ The parts of the loader stay public. `Prepared(loading, dataset, split)` is
 a map-style dataset of prepared items. Its key is a chart index, or a chart
 index and a size index, where None lets the chart draw its own size.
 `Collate(loading, split)` pads the items into a `Batch`. Each item keeps the
-fingerprint of the definition that prepared it in `item.definition`, and
-`Collate` rejects an item from another definition, naming the chart. The
+fingerprint of the definition that prepared it in
+`item.definition_fingerprint`, and `Collate` rejects an item from another definition, naming the chart. The
 collator's own definition gives the strides. `EpochSampler`
 orders the charts of each epoch across replicas, and `SizedBatchSampler`
 groups that order into batches of `(index, size)` keys. Pass its `source_size`
