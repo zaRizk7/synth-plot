@@ -1792,6 +1792,46 @@ def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
     assert not supervised[:, 192:].any()
 
 
+def _resize_boxes_only() -> Loading:
+    """Return a definition that resizes charts and loads only boxes."""
+    return loading(
+        fields=["boxes"],
+        geometry={"mode": "resize", "size": {"width": 192, "height": 128}},
+    )
+
+
+def test_boxes_only_resize_checks_coverage_against_provenance() -> None:
+    sample = chart()
+    short = {name: sample.maps[name][:1] for name in ("coverage", "visible_coverage")}
+    broken = replace(sample, maps={**sample.maps, **short})
+    provenance = broken.metadata["curve_provenance"]
+    assert isinstance(provenance, list) and len(provenance) == 3
+    message = r"coverage map has 1 series slots.*curve_provenance.*3 series"
+    for mode in ("none", "resize"):
+        definition = loading(
+            fields=["boxes"],
+            geometry={"mode": mode, "size": {"width": 192, "height": 128}},
+        )
+        with pytest.raises(ValueError, match=message):
+            definition.prepare(broken, split="train")
+
+
+def test_boxes_only_resize_keeps_the_coverage_slots() -> None:
+    sample = chart()
+    stored = {
+        key: value
+        for key, value in sample.metadata.items()
+        if key not in ("curve_provenance", "field_tiers")
+    }
+    bare = replace(sample, instances=[], target_paths=None, metadata=stored)
+    slots = len(bare.maps["coverage"])
+    assert slots == 3
+    kept = loading(fields=["boxes"]).prepare(bare, split="train")
+    assert kept.series_present.tolist() == [True] * slots
+    resized = _resize_boxes_only().prepare(bare, split="train")
+    assert resized.series_present.tolist() == kept.series_present.tolist()
+
+
 def test_items_keep_the_fingerprint_of_their_definition() -> None:
     data = Dataset.online(
         Generator("bound", space=SplitSpace(sizes=((192, 128),), quality=())), 1

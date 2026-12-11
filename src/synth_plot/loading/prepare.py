@@ -167,8 +167,9 @@ def prepare(
     """Place a chart and build the fields that a split loads.
 
     Every field comes from the stored geometry: the paths, the coverage maps
-    for ink fields, and the anatomy. No other stored map is read. The item
-    keeps the definition's fingerprint, which `Collate` checks.
+    for ink fields and the series slots, and the anatomy. No other stored map
+    is read. The item keeps the definition's fingerprint, which `Collate`
+    checks.
 
     Args:
         loading: Loader definition.
@@ -193,6 +194,7 @@ def prepare(
     """
     fields = loading.split_fields(split)
     requirements(sample, fields)
+    present = _series_present(sample) if fields else None
     ink = any(name in INK_FIELDS for name in fields)
     item, placed = _placed(
         loading,
@@ -207,9 +209,8 @@ def prepare(
             else definition_fingerprint
         ),
     )
-    if not fields:
+    if present is None:
         return item
-    present = _series_present(placed)
     keypoints, points, boxes = _records(
         loading, placed, item.transform, fields, len(present)
     )
@@ -282,10 +283,11 @@ def _series_present(sample: Sample) -> Array:
     The coverage map sets the slot count when the chart stores it, then the
     largest series id of the retained paths, then the number of curve
     provenance entries. Slot `s` holds series id `s + 1`. A chart without
-    retained paths has a series in every slot.
+    retained paths has a series in every slot. Count them on the source
+    chart, because a placement keeps only the maps that its fields need.
 
     Args:
-        sample: Placed chart.
+        sample: Source chart, before placement.
 
     Returns:
         A `(slots,)` bool array.
