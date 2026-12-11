@@ -1,6 +1,6 @@
 # Field derivation
 
-Start with `derive_targets` and `select_fields`. Follow native renderer geometry into instance paths, masks, dense fields, and landmarks. Check path validity, the per-path point limit, sparse profiles, and parity after transforms. Test both generation and spec replay when sampling bounds change.
+Start with `derive_targets` and `select_fields`. Follow native renderer geometry into instance paths, masks, dense fields, and landmarks. Check path validity, the per-path point limit, sparse profiles, and parity after transforms. Test both generation and spec replay when sampling bounds change. `landmark_fields` gives raster row `s` to series id `s + 1`, so a missing series leaves an empty row, as `test_landmark_raster_rows_follow_series_ids` checks.
 
 | Module | Responsibility |
 | --- | --- |

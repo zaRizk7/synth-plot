@@ -108,10 +108,13 @@ def landmark_fields(
         shape: Raster height and width, in array order.
 
     Returns:
-        A tuple of landmark records and a raster of landmark class positions.
+        A tuple of landmark records and a raster of landmark class positions,
+        with one row per series id up to the largest, so row `s` holds
+        series id `s + 1` and a missing series has an empty row.
     """
     height, width = shape
-    raster = np.zeros((len(instances), height, width), dtype=np.uint8)
+    rows = max((item.id for item in instances), default=0)
+    raster = np.zeros((rows, height, width), dtype=np.uint8)
     for item, kind, index in _landmarks(instances):
         x, y = item.path_image[index]
         if item.visible[index] and 0 <= x < width and 0 <= y < height:

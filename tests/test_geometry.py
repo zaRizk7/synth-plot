@@ -1015,3 +1015,18 @@ def test_target_derivation_leaves_render_state_and_is_repeatable() -> None:
     assert native.metadata == metadata
     assert first_metadata is not native.metadata
     assert second_metadata is not first_metadata
+
+
+def test_landmark_raster_rows_follow_series_ids() -> None:
+    """Keep series id `s + 1` in raster row `s` when a series is missing."""
+    from loading_support import chart
+
+    from synth_plot.fields.landmarks import landmark_fields
+
+    instances = chart().paths_for_targets
+    _, full = landmark_fields(instances, (256, 384))
+    _, sparse = landmark_fields(instances[1:], (256, 384))
+    assert [item.id for item in instances] == [1, 2, 3]
+    assert sparse.shape == full.shape == (3, 256, 384)
+    assert not sparse[0].any() and full[0].any()
+    np.testing.assert_array_equal(sparse[1:], full[1:])
