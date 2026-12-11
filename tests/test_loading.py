@@ -43,6 +43,7 @@ from synth_plot.loading.definition import (
 )
 from synth_plot.loading.frames import (
     FrameContext,
+    _plot_area,
     decode_boxes,
     decode_points,
     encode_boxes,
@@ -343,11 +344,12 @@ def test_image_normalized_cxcywh_boxes_match_a_hand_conversion() -> None:
     (
         (0.0, 1.0, 10.0, 1.0),
         (1.0, 0.0, 1.0, 2.0),
+        (-1.0, 0.0, -1.0, 2.0),
         (1.0, 1.0, 1.0, 1.0),
         (0.0, 0.0, 10.0, -0.0),
         (0.0, math.nan, 10.0, 1.0),
     ),
-    ids=("zero-height", "zero-width", "point", "negative-zero", "nan"),
+    ids=("zero-height", "zero-width", "zero-width-left", "point", "zero-sign", "nan"),
 )
 def test_plot_area_frame_matches_the_base_on_degenerate_boxes(
     edges: tuple[float, float, float, float],
@@ -360,10 +362,26 @@ def test_plot_area_frame_matches_the_base_on_degenerate_boxes(
     context = FrameContext(transform, box, chart().coordinates, None)
     options = CoordinateOptions("plot_area", "unit", "edges")
     with np.errstate(all="ignore"):
-        expected = points * np.array([1 / width, -1 / height]) + np.array(
-            [-left / width, bottom / height]
+        scale = np.array([1 / width, -1 / height])
+        offset = np.array([-left / width, bottom / height])
+        for got, expected in zip(_plot_area(box), (scale, offset), strict=True):
+            np.testing.assert_array_equal(got, expected)
+            known = ~np.isnan(expected)
+            np.testing.assert_array_equal(
+                np.signbit(got[known]), np.signbit(expected[known])
+            )
+        np.testing.assert_array_equal(
+            encode_points(points, options, context), points * scale + offset
         )
-        np.testing.assert_array_equal(encode_points(points, options, context), expected)
+
+
+def test_plot_area_frame_coefficients_keep_the_infinity_signs() -> None:
+    zero, one, ten = np.float64(0.0), np.float64(1.0), np.float64(10.0)
+    with np.errstate(all="ignore"):
+        scale, _ = _plot_area((zero, zero, ten, -zero))
+        assert scale[1] == np.inf
+        scale, offset = _plot_area((-one, zero, -one, 2 * one))
+        assert scale[0] == np.inf and offset[0] == np.inf
 
 
 def test_frames_encode_hand_computed_values() -> None:
