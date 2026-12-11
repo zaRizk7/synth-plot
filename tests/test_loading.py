@@ -1671,7 +1671,10 @@ def test_root_exports_load_config_and_loading() -> None:
 def test_definition_rejects_unmatched_weights_and_non_tables() -> None:
     geometry = loading().geometry
     values = {name: getattr(geometry, name) for name in geometry.__struct_fields__}
-    with pytest.raises(ValueError, match="one weight per size"):
+    message = (
+        "geometry.size.weights needs one weight per size, got 1 sizes and 2 weights"
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
         Geometry(**(values | {"weights": (0.5, 0.5)}))
     with pytest.raises(ValueError, match="^options must be a table$"):
         loading(options=3)
@@ -1919,6 +1922,33 @@ def test_definition_pickles_with_read_only_mappings() -> None:
     ):
         assert rebuilt.fingerprint() == definition.fingerprint()
         _assert_read_only(rebuilt)
+
+
+@pytest.mark.parametrize(
+    ("place", "path"),
+    (
+        pytest.param(lambda g: {"geometry": g}, "geometry", id="shared"),
+        pytest.param(
+            lambda g: {"splits": {"test": {"geometry": g}}},
+            "splits.test.geometry",
+            id="split",
+        ),
+    ),
+)
+def test_overlay_weight_errors_name_the_setting_and_counts(
+    place: Callable[[Table], Table], path: str
+) -> None:
+    choices = [{"width": 64, "height": 64}]
+    message = (
+        f"{path}.size.weights needs one weight per choice, got 1 choices and 2 weights"
+    )
+    size: Table = {"choices": choices, "weights": [1, 2]}
+    with pytest.raises(ValueError, match=re.escape(message)):
+        loading(**place({"size": size}))
+    message = f"{path}.size.weights must be an array with one weight per choice, got 1 choices"
+    size = {"choices": choices, "weights": 1}
+    with pytest.raises(ValueError, match=re.escape(message)):
+        loading(**place({"size": size}))
 
 
 def test_items_keep_the_fingerprint_of_their_definition() -> None:

@@ -117,10 +117,14 @@ class Geometry(Struct, frozen=True):
         """Check that every size has one weight.
 
         Raises:
-            ValueError: The sizes and weights differ in length.
+            ValueError: The sizes and weights differ in length. The message
+                names `geometry.size.weights` and both counts.
         """
         if len(self.size) != len(self.weights):
-            raise ValueError("Geometry needs one weight per size")
+            raise ValueError(
+                "geometry.size.weights needs one weight per size, got "
+                f"{len(self.size)} sizes and {len(self.weights)} weights"
+            )
 
 
 class MapOptions(Struct, frozen=True):
@@ -678,8 +682,16 @@ def _decode_geometry(values: Table, path: str) -> Geometry:
         choices = size["choices"]
         count = len(choices) if isinstance(choices, list) else 0
         weights = size.get("weights", [1.0] * count)
-        if not isinstance(weights, list) or len(weights) != count:
-            raise ValueError(f"{path}.size.weights needs one weight per choice")
+        if not isinstance(weights, list):
+            raise ValueError(
+                f"{path}.size.weights must be an array with one weight per "
+                f"choice, got {count} choices"
+            )
+        if len(weights) != count:
+            raise ValueError(
+                f"{path}.size.weights needs one weight per choice, got "
+                f"{count} choices and {len(weights)} weights"
+            )
     else:
         choices = size if isinstance(size, list) else [size]
         weights = [1.0] * len(choices)
