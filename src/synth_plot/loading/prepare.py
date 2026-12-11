@@ -424,6 +424,7 @@ def _path_grid(
             present=present,
         )
         fields[name] = FieldMap(array, supervised)
+        del distance  # the next group's build must not find it alive
     return fields
 
 

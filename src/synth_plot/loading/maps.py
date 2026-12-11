@@ -331,30 +331,50 @@ def path_fields(
                 raster = np.zeros((slots, *shape), dtype=landmark_rows.dtype)
                 raster[: len(landmark_rows)] = landmark_rows
                 yield "landmark_heatmap", landmark_heatmaps(raster, shape, sigma), None
-            continue
-        steps = (
-            required_option(
-                option_of(options, "affinity", MapOptions).steps, "affinity", "steps"
+        else:
+            yield from _dense_group(instances, shape, radius, group, options, distances)
+
+
+def _dense_group(
+    instances: list[Instance],
+    shape: tuple[int, int],
+    radius: float,
+    names: Collection[str],
+    options: Mapping[str, Options],
+    distances: bool,
+) -> Iterator[tuple[str, Array, Array | None]]:
+    """Build the dense fields that share a radius with one projection.
+
+    The projection and its distance end with this generator, so no array outlives
+    the consumer's use of the last field.
+
+    Yields:
+        Each field in `DENSE_FIELDS` order, with the distance field for `offset`
+        and `tangent` when `distances` is true, and None otherwise.
+    """
+    steps = (
+        required_option(
+            option_of(options, "affinity", MapOptions).steps, "affinity", "steps"
+        )
+        if "affinity" in names
+        else ()
+    )
+    wanted = set(names)
+    keep = distances and not wanted.isdisjoint(_NEEDS_DISTANCE)
+    built = nearest_segments(
+        instances,
+        shape,
+        radius,
+        steps,
+        requested=(wanted | {"distance"}) if keep else wanted,
+    )
+    for name, field in built.items():
+        if name in wanted:
+            yield (
+                name,
+                field,
+                built["distance"] if name in _NEEDS_DISTANCE and keep else None,
             )
-            if "affinity" in group
-            else ()
-        )
-        wanted = set(group)
-        keep = distances and not wanted.isdisjoint(_NEEDS_DISTANCE)
-        built = nearest_segments(
-            instances,
-            shape,
-            radius,
-            steps,
-            requested=(wanted | {"distance"}) if keep else wanted,
-        )
-        for name, field in built.items():
-            if name in wanted:
-                yield (
-                    name,
-                    field,
-                    built["distance"] if name in _NEEDS_DISTANCE and keep else None,
-                )
 
 
 def path_supervision(

@@ -3,6 +3,7 @@
 import math
 import pickle
 import re
+import weakref
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
@@ -55,6 +56,7 @@ from synth_plot.loading.geometry import (
     size_for,
 )
 from synth_plot.loading.maps import (
+    centerline_raster,
     downsample,
     draw_order,
     ink_maps,
@@ -834,6 +836,38 @@ def test_distance_is_requested_only_for_offset_and_tangent(
     seen.clear()
     loading(fields=["tangent", "affinity"]).prepare(sample, split="train")
     assert seen == [{"tangent", "affinity", "distance"}]
+
+
+def test_path_distance_is_released_after_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    sample = chart()
+    distances: list[weakref.ReferenceType[Array]] = []
+    alive: dict[str, bool] = {}
+
+    def project(*args: Any, requested: set[str], **kwargs: Any) -> dict[str, Array]:
+        if distances:
+            alive["next group"] = any(ref() is not None for ref in distances)
+        built = nearest_segments(*args, requested=requested, **kwargs)
+        if "distance" in built:
+            distances.append(weakref.ref(built["distance"]))
+        return built
+
+    def raster(*args: Any, **kwargs: Any) -> Array:
+        alive["raster"] = any(ref() is not None for ref in distances)
+        return centerline_raster(*args, **kwargs)
+
+    def supervise(name: str, *args: Any, **kwargs: Any) -> Array:
+        if name == "centerline":
+            alive["supervision"] = any(ref() is not None for ref in distances)
+        return path_supervision(name, *args, **kwargs)
+
+    monkeypatch.setattr("synth_plot.loading.maps.nearest_segments", project)
+    monkeypatch.setattr("synth_plot.loading.maps.centerline_raster", raster)
+    monkeypatch.setattr("synth_plot.loading.prepare.path_supervision", supervise)
+    options = {"offset": {"radius": 3.0}, "tangent": {"radius": 7.0}}
+    defn = loading(fields=["offset", "centerline", "tangent"], options=options)
+    defn.prepare(sample, split="train")
+    assert len(distances) == 2
+    assert alive == {"raster": False, "supervision": False, "next group": False}
 
 
 def test_centerline_survives_stride_8() -> None:
