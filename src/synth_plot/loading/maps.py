@@ -9,7 +9,7 @@ the path fields, and `path_supervision` for their masks.
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Literal
 
 import numpy as np
@@ -29,6 +29,9 @@ from .definition import (
     required_option,
 )
 from .types import EmptyPolicy, Options
+
+# Dense fields whose supervision reads the distance at their own radius.
+_NEEDS_DISTANCE = frozenset(("offset", "tangent"))
 
 
 def downsample(values: Array, stride: int, *, reduce: Literal["mean", "any"]) -> Array:
@@ -252,53 +255,83 @@ def path_maps(
     Returns:
         The requested fields keyed by name. `centerline` is `(S, h, w)`,
         `landmark_heatmap` `(S, 4, h, w)`, and the dense fields follow
-        `nearest_segments`.
+        `nearest_segments`. The dense fields come first, by radius group in
+        the order of each group's alphabetically first field and in
+        `DENSE_FIELDS` order within a group, then `centerline` and
+        `landmark_heatmap`, whatever the order of `names`.
     """
-    built = path_fields(
-        instances, shape, names, options, plot_box=plot_box, slots=slots
+    requested = set(names)
+    ordered = (
+        *sorted(requested & set(DENSE_FIELDS)),
+        *(name for name in ("centerline", "landmark_heatmap") if name in requested),
     )
-    return {name: field for name, (field, _) in built.items()}
+    return {
+        name: field
+        for name, field, _ in path_fields(
+            instances, shape, ordered, options, plot_box=plot_box, slots=slots
+        )
+    }
 
 
 def path_fields(
     instances: list[Instance],
     shape: tuple[int, int],
-    names: Collection[str],
+    names: Iterable[str],
     options: Mapping[str, Options],
     *,
     plot_box: Box,
     slots: int | None = None,
-) -> dict[str, tuple[Array, Array | None]]:
-    """Build the requested path fields on a grid, each with its own distance.
+    distances: bool = False,
+) -> Iterator[tuple[str, Array, Array | None]]:
+    """Build the requested path fields on a grid, one radius group at a time.
 
-    Fields with the same radius share one projection, which also gives the
-    distance at that radius. `path_supervision` needs it for offset and
-    tangent. The grid, options, and slots are as in `path_maps`.
+    Fields with the same radius share one projection. The groups follow the
+    order in which their first field appears in `names`. `centerline` and
+    `landmark_heatmap` have no radius and form one group, built in that order.
+    A dense group yields its fields in `DENSE_FIELDS` order. The grid, options,
+    and slots are as in `path_maps`.
 
     Args:
         instances: Series with native paths.
         shape: Grid height and width.
-        names: Path field names to build.
+        names: Path field names to build. Pass a sequence for a defined order.
         options: Field options by name, as in `Loading.options`.
         plot_box: Plot area `(left, top, right, bottom)` in grid pixels.
         slots: Number of series slots, at least the largest series id. None
             uses the largest series id.
+        distances: Whether to give `offset` and `tangent` the distance field at
+            their radius, which `path_supervision` needs.
 
-    Returns:
-        Each requested field keyed by name, with the distance field at the
-        field's radius, or None for a field without a radius.
+    Yields:
+        Each field's name and array, then the distance at the field's radius for
+        `offset` and `tangent` when `distances` is true, and None otherwise.
     """
-    requested = set(names)
     if slots is None:
         slots = max((item.id for item in instances), default=0)
-    fields: dict[str, tuple[Array, Array | None]] = {}
-    by_radius: dict[float, set[str]] = {}
-    for name in sorted(requested & set(DENSE_FIELDS)):
-        radius = required_option(
-            option_of(options, name, MapOptions).radius, name, "radius"
+    groups: dict[float | None, list[str]] = {}
+    for name in dict.fromkeys(names):
+        radius = (
+            required_option(option_of(options, name, MapOptions).radius, name, "radius")
+            if name in DENSE_FIELDS
+            else None
         )
-        by_radius.setdefault(radius, set()).add(name)
-    for radius, group in by_radius.items():
+        groups.setdefault(radius, []).append(name)
+    for radius, group in groups.items():
+        if radius is None:
+            if "centerline" in group:
+                centerline = centerline_raster(instances, shape, plot_box, slots=slots)
+                yield "centerline", centerline, None
+            if "landmark_heatmap" in group:
+                sigma = required_option(
+                    option_of(options, "landmark_heatmap", MapOptions).sigma,
+                    "landmark_heatmap",
+                    "sigma",
+                )
+                landmark_rows = landmark_fields(instances, shape)[1]
+                raster = np.zeros((slots, *shape), dtype=landmark_rows.dtype)
+                raster[: len(landmark_rows)] = landmark_rows
+                yield "landmark_heatmap", landmark_heatmaps(raster, shape, sigma), None
+            continue
         steps = (
             required_option(
                 option_of(options, "affinity", MapOptions).steps, "affinity", "steps"
@@ -306,24 +339,22 @@ def path_fields(
             if "affinity" in group
             else ()
         )
+        wanted = set(group)
+        keep = distances and not wanted.isdisjoint(_NEEDS_DISTANCE)
         built = nearest_segments(
-            instances, shape, radius, steps, requested=group | {"distance"}
+            instances,
+            shape,
+            radius,
+            steps,
+            requested=(wanted | {"distance"}) if keep else wanted,
         )
-        fields.update((name, (built[name], built["distance"])) for name in group)
-    if "centerline" in requested:
-        centerline = centerline_raster(instances, shape, plot_box, slots=slots)
-        fields["centerline"] = (centerline, None)
-    if "landmark_heatmap" in requested:
-        sigma = required_option(
-            option_of(options, "landmark_heatmap", MapOptions).sigma,
-            "landmark_heatmap",
-            "sigma",
-        )
-        landmark_rows = landmark_fields(instances, shape)[1]
-        raster = np.zeros((slots, *shape), dtype=landmark_rows.dtype)
-        raster[: len(landmark_rows)] = landmark_rows
-        fields["landmark_heatmap"] = (landmark_heatmaps(raster, shape, sigma), None)
-    return fields
+        for name, field in built.items():
+            if name in wanted:
+                yield (
+                    name,
+                    field,
+                    built["distance"] if name in _NEEDS_DISTANCE and keep else None,
+                )
 
 
 def path_supervision(
@@ -407,7 +438,7 @@ def _dense_support(
         return grid
     if name == "affinity":
         return _affinity_support(grid, steps)
-    if name not in ("offset", "tangent"):
+    if name not in _NEEDS_DISTANCE:
         raise ValueError(f"{name} is not a path field")
     if distance is None or distance.shape != grid.shape:
         raise ValueError(f"{name} needs distance on the same grid")

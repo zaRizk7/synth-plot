@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 import numpy as np
 import pytest
@@ -23,6 +23,7 @@ from msgspec.structs import replace
 
 from synth_plot import Dataset, Generator, Profile, SplitSpace, write_dataset
 from synth_plot.config.types import Table
+from synth_plot.fields.paths import DENSE_FIELDS, nearest_segments
 from synth_plot.loading import Item, Loading, Prepared, Size, SourceRef
 from synth_plot.loading.definition import (
     BOX_CLASSES,
@@ -73,6 +74,7 @@ from synth_plot.loading.records import (
 )
 from synth_plot.loading.types import BoxFormat, EmptyPolicy, FrameName
 from synth_plot.sample.records import Sample
+from synth_plot.sample.types import Array
 from synth_plot.storage.shards.records import (
     LazyMaps,
     Record,
@@ -748,6 +750,62 @@ def test_path_maps_match_stored_maps_at_identity() -> None:
     # The stored centerline is drawn from the original vertices and the redraw
     # from the densified path, so a faint Agg pixel differs. Measured: 15 of 294912.
     assert np.count_nonzero(got["centerline"] != sample.maps["centerline"]) <= 15
+
+
+def test_path_maps_keep_the_dense_field_order() -> None:
+    sample = chart()
+    options = Loading.load().options
+    # A set carries no order, so the order below comes from the fields alone.
+    built = path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        set(DENSE_FIELDS),
+        options,
+        plot_box=_plot_box(sample),
+    )
+    assert list(built) == list(DENSE_FIELDS)
+    item = loading(fields=list(DENSE_FIELDS)).prepare(sample, split="train")
+    assert list(item.maps) == list(DENSE_FIELDS)
+
+
+def test_path_error_order_matches_the_base() -> None:
+    sample = chart()
+    first = sample.instances[0]
+    edges = np.array([[0, len(first.path_image) + 5]], dtype=first.edges.dtype)
+    broken = replace(
+        sample,
+        instances=[replace(first, edges=edges), *sample.instances[1:]],
+        target_paths=None,
+    )
+    with pytest.raises(IndexError):
+        loading(fields=["centerline", "offset"]).prepare(broken, split="train")
+    with pytest.raises(ValueError, match="path edge"):
+        loading(fields=["offset", "centerline"]).prepare(broken, split="train")
+
+
+def test_distance_is_requested_only_for_offset_and_tangent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sample = chart()
+    seen: list[set[str]] = []
+
+    def spy(*args: Any, requested: set[str], **kwargs: Any) -> dict[str, Array]:
+        seen.append(set(requested))
+        return nearest_segments(*args, requested=requested, **kwargs)
+
+    monkeypatch.setattr("synth_plot.loading.maps.nearest_segments", spy)
+    path_maps(
+        sample.paths_for_targets,
+        (256, 384),
+        ("affinity", "field_instance"),
+        Loading.load().options,
+        plot_box=_plot_box(sample),
+    )
+    loading(fields=["affinity"]).prepare(sample, split="train")
+    assert seen == [{"affinity", "field_instance"}, {"affinity"}]
+    seen.clear()
+    loading(fields=["tangent", "affinity"]).prepare(sample, split="train")
+    assert seen == [{"tangent", "affinity", "distance"}]
 
 
 def test_centerline_survives_stride_8() -> None:

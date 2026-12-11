@@ -402,12 +402,16 @@ def _path_grid(
     shape = (math.ceil(height / stride), math.ceil(width / stride))
     paths = scale_instances(sample.paths_for_targets, stride)
     plot_box = _grid_box(sample.coordinates.plot_bounds, shape, stride)
-    arrays = path_fields(
-        paths, shape, names, loading.options, plot_box=plot_box, slots=len(present)
-    )
     fields: dict[str, FieldMap] = {}
-    for name in names:
-        array, distance = arrays[name]
+    for name, array, distance in path_fields(
+        paths,
+        shape,
+        names,
+        loading.options,
+        plot_box=plot_box,
+        slots=len(present),
+        distances=True,
+    ):
         options = option_of(loading.options, name, MapOptions)
         supervised = path_supervision(
             name,
