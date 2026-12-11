@@ -74,6 +74,7 @@ files = [
     "src/synth_plot/storage/shards/writer.py",
     "tests/test_acceptance.py",
     "tests/test_dataset_config.py",
+    "tests/test_loading.py",
     "tests/test_shards.py",
     "tests/test_splits.py",
 ]
