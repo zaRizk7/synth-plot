@@ -1151,16 +1151,35 @@ def test_warp_sample_records_which_steps_were_antialiased() -> None:
     assert [step.get("antialias") for step in _warp_steps(wide)] == [True, None, True]
 
 
+def _warped_id(source: Sample, step: dict[str, JSON]) -> str:
+    """Return the ID a warp step gave before steps recorded antialiasing.
+
+    Args:
+        source: Sample the step warped.
+        step: Step document without an `antialias` flag.
+
+    Returns:
+        The digest of the source ID and the step document. A chart's ID
+        differs between platforms, so tests pin this rule, not a digest.
+    """
+    from synth_plot.utils.digest import byte_sha256
+    from synth_plot.utils.serialization import deterministic_msgpack
+
+    return byte_sha256(deterministic_msgpack([source.metadata["sample_id"], step]))
+
+
 def test_the_antialias_flag_enters_the_sample_id() -> None:
     """Give a different ID to the same affine when the pixels differ."""
     from synth_plot.views import Warp, warp_sample
 
     sample = chart(size=(192, 128))
-    # The bilinear ID is the value that bc918f5 gave for this chart and warp.
     bilinear = warp_sample(sample, Warp((0.75, 1.5), (3.3, 2.1), (150, 200)))
-    assert bilinear.metadata["sample_id"] == (
-        "acec81a0d91a97508d0aa96558604e6ff7736ba42b12ac10ed24760bbb82b3a9"
-    )
+    step: dict[str, JSON] = {
+        "scale": [0.75, 1.5],
+        "offset": [3.3, 2.1],
+        "size": [150, 200],
+    }
+    assert bilinear.metadata["sample_id"] == _warped_id(sample, step)
     warp = Warp((0.5, 0.5), (4, 2), (96, 64))
     plain = warp_sample(sample, warp)
     resized = warp_sample(sample, warp, antialias=True)
@@ -1181,7 +1200,8 @@ def test_bilinear_chains_keep_their_record_and_sample_id() -> None:
     """Pin the metadata of a chain without antialiasing to its earlier bytes."""
     from synth_plot.views import Warp, warp_sample
 
-    once = warp_sample(chart(size=(128, 96)), Warp((0.5, 0.5), (1.25, 2.0), (64, 48)))
+    source = chart(size=(128, 96))
+    once = warp_sample(source, Warp((0.5, 0.5), (1.25, 2.0), (64, 48)))
     twice = warp_sample(once, Warp((2.0, 2.0), (0.0, 0.5), (128, 96)))
     assert twice.metadata["warp"] == {
         "scale": [1.0, 1.0],
@@ -1193,9 +1213,9 @@ def test_bilinear_chains_keep_their_record_and_sample_id() -> None:
             {"scale": [2.0, 2.0], "offset": [0.0, 0.5], "size": [128, 96]},
         ],
     }
-    assert twice.metadata["sample_id"] == (
-        "9c0c48427026e8f2021ef2bddab20f66ee2f5318c578f010b82b783a892f8819"
-    )
+    first, second = _warp_steps(twice)
+    assert once.metadata["sample_id"] == _warped_id(source, first)
+    assert twice.metadata["sample_id"] == _warped_id(once, second)
 
 
 def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:
