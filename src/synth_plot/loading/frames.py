@@ -51,7 +51,7 @@ def encode_points(
     Raises:
         ValueError: The options do not apply together, the frame needs a
             canvas or plot box that the context lacks, or a normalized frame
-            counts pixel centres on an axis of one pixel.
+            counts pixel centers on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=False)
     return _encode(points, options, context)
@@ -73,7 +73,7 @@ def decode_points(
     Raises:
         ValueError: The options do not apply together, the frame needs a
             canvas or plot box that the context lacks, or a normalized frame
-            counts pixel centres on an axis of one pixel.
+            counts pixel centers on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=False)
     return _decode(values, options, context)
@@ -98,7 +98,7 @@ def encode_boxes(
     Raises:
         ValueError: The options do not apply together, the frame needs a
             canvas or plot box that the context lacks, or a normalized frame
-            counts pixel centres on an axis of one pixel.
+            counts pixel centers on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=True)
     corners = _encode(_corners(boxes), options, context)
@@ -121,7 +121,7 @@ def decode_boxes(
     Raises:
         ValueError: The options do not apply together, the frame needs a
             canvas or plot box that the context lacks, or a normalized frame
-            counts pixel centres on an axis of one pixel.
+            counts pixel centers on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=True)
     corners = _corners(_corner_layout(values, options.format))
@@ -133,8 +133,14 @@ def _encode(
 ) -> Points:
     """Convert output pixels to a frame without checking the options.
 
+    Args:
+        points: `(..., 2)` x and y in output pixels.
+        options: Frame, range, and pixel convention of the field, which the
+            caller has already checked.
+        context: Placement and chart geometry of the points.
+
     Returns:
-        The points in the frame.
+        The points in the frame, in the same shape.
     """
     if options.frame == "data":
         return _rows(context.coordinates.to_data, points)
@@ -147,8 +153,14 @@ def _decode(
 ) -> Points:
     """Convert a frame to output pixels without checking the options.
 
+    Args:
+        values: `(..., 2)` x and y in the field's frame.
+        options: Frame, range, and pixel convention of the field, which the
+            caller has already checked.
+        context: Placement and chart geometry of the points.
+
     Returns:
-        The points in output pixels.
+        The points in output pixels, in the same shape.
     """
     if options.frame == "data":
         return _rows(context.coordinates.to_image, values)
@@ -158,6 +170,11 @@ def _decode(
 
 def _rows(convert: Callable[[Points], Points], points: Points) -> Points:
     """Apply a conversion of `(N, 2)` rows to points of any leading shape.
+
+    Args:
+        convert: Function from `(N, 2)` x and y rows to rows in the other
+            frame.
+        points: `(..., 2)` x and y in the frame that `convert` reads.
 
     Returns:
         The converted points in the input shape.
@@ -169,14 +186,20 @@ def _rows(convert: Callable[[Points], Points], points: Points) -> Points:
 def _affine(options: CoordinateOptions, context: FrameContext) -> tuple[Points, Points]:
     """Return the per-axis map from output pixels to a frame other than data.
 
-    A frame value is `pixels * scale + offset`.
+    A frame value is `pixels * scale + offset`, with each term as x then y.
+
+    Args:
+        options: Frame, range, and pixel convention of the field. `data` has
+            no affine map and is not accepted.
+        context: Placement and chart geometry. A normalized frame needs the
+            plot box or the canvas that its frame counts in.
 
     Returns:
         The x and y scale and the x and y offset.
 
     Raises:
-        ValueError: A normalized frame counts pixel centres on an axis of one
-            pixel, which has no span between its first and last centre.
+        ValueError: A normalized frame counts pixel centers on an axis of one
+            pixel, which has no span between its first and last center.
     """
     frame = options.frame
     if frame in ("plot_area", "centered"):
@@ -211,6 +234,11 @@ def _grid(
     `pixels` counts output pixels, `source_pixels` and `image` count source
     pixels, and `canvas` counts padded batch pixels.
 
+    Args:
+        frame: One of `pixels`, `source_pixels`, `image`, or `canvas`.
+        context: Placement of the points, and the batch canvas size as width
+            and height for the `canvas` frame.
+
     Returns:
         The x and y scale, the x and y offset, and the grid width and height.
 
@@ -238,6 +266,10 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
     height come from `plot_origin_extent`, so a degenerate box gives the same
     signed infinities, NaNs, and warnings as the base.
 
+    Args:
+        plot_box: Left, top, right, bottom of the plot area in output pixels,
+            or None for a chart without one.
+
     Returns:
         The x and y scale and the x and y offset.
 
@@ -255,6 +287,9 @@ def _plot_area(plot_box: Box | None) -> tuple[Points, Points]:
 def _corners(boxes: Array) -> Points:
     """Split `(..., 4)` boxes into `(..., 2, 2)` corner points.
 
+    Args:
+        boxes: `(..., 4)` boxes as x0, y0, x1, y1.
+
     Returns:
         The first and second corner of each box.
     """
@@ -265,6 +300,9 @@ def _corners(boxes: Array) -> Points:
 def _ordered(corners: Points) -> Array:
     """Join corner points into boxes with the smaller value first on each axis.
 
+    Args:
+        corners: `(..., 2, 2)` first and second corner as x, y, in any frame.
+
     Returns:
         `(..., 4)` boxes as x0, y0, x1, y1 with x0 <= x1 and y0 <= y1.
     """
@@ -274,8 +312,14 @@ def _ordered(corners: Points) -> Array:
 def _layout(boxes: Array, kind: BoxFormat) -> Array:
     """Lay out ordered corner boxes in a box format.
 
+    Args:
+        boxes: `(..., 4)` boxes as x0, y0, x1, y1 with the smaller value first
+            on each axis.
+        kind: `xyxy` for corners, `xywh` for the lower-valued corner and the
+            size, or `cxcywh` for the center and the size.
+
     Returns:
-        The boxes as corners, corner and size, or centre and size.
+        The boxes as corners, corner and size, or center and size.
     """
     if kind == "xyxy":
         return boxes
@@ -286,6 +330,10 @@ def _layout(boxes: Array, kind: BoxFormat) -> Array:
 
 def _corner_layout(values: Array, kind: BoxFormat) -> Array:
     """Return boxes in a box format as two corners.
+
+    Args:
+        values: `(..., 4)` boxes laid out as `kind`.
+        kind: Layout of `values`: `xyxy`, `xywh`, or `cxcywh`.
 
     Returns:
         The boxes as x0, y0, x1, y1.

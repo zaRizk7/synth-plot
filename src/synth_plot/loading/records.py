@@ -40,7 +40,7 @@ class PointRecord(Struct):
 
 
 class BoxRecord(Struct):
-    """Labelled chart element boxes in output pixels."""
+    """Labeled chart element boxes in output pixels."""
 
     boxes: field_types._Boxes
     labels: field_types._BoxLabels

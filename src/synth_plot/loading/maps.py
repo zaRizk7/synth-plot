@@ -68,7 +68,16 @@ def downsample(values: Array, stride: int, *, reduce: Literal["mean", "any"]) ->
 
 
 def _extent(size: int, stride: int) -> Array:
-    """Return the in-image pixels along one axis for each block."""
+    """Return the in-image pixels along one axis for each block.
+
+    Args:
+        size: Axis length in pixels.
+        stride: Block side in pixels.
+
+    Returns:
+        `ceil(size / stride)` counts. Every block holds `stride` pixels except
+        the last, which holds the remainder.
+    """
     count = math.ceil(size / stride)
     extent = np.full(count, stride, dtype=np.int64)
     extent[-1] = size - stride * (count - 1)
@@ -448,6 +457,20 @@ def _dense_support(
 ) -> Array:
     """Mark the supervised cells of a dense path field.
 
+    Args:
+        name: Dense path field: `distance`, `offset`, `tangent`,
+            `field_instance`, or `affinity`.
+        array: The field on its grid, with rows and columns first.
+        grid: `(rows, cols)` bool mask of the grid cells that show the chart.
+        distance: Distance to the nearest path on the same grid, which
+            `offset` and `tangent` read. None when it was not built.
+        steps: `(dx, dy)` neighbor offsets in grid cells, which `affinity`
+            reads.
+
+    Returns:
+        A bool array. It is `(rows, cols)` for `distance` and `field_instance`
+        and has the shape of `array` for `offset`, `tangent`, and `affinity`.
+
     Raises:
         ValueError: `offset` or `tangent` has no `distance`, or the name is not
             a dense path field.
@@ -467,6 +490,10 @@ def _dense_support(
 
 def _affinity_support(grid: Array, steps: tuple[tuple[int, int], ...]) -> Array:
     """Mark the cells whose step lands on a valid cell as well.
+
+    Args:
+        grid: `(rows, cols)` bool mask of the grid cells that show the chart.
+        steps: `(dx, dy)` neighbor offsets in grid cells.
 
     Returns:
         Boolean array in row, column, and step order.

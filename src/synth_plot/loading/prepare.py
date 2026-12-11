@@ -116,6 +116,10 @@ def requirements(sample: Sample, fields: Collection[str]) -> None:
 def _missing(sample: Sample, name: str) -> tuple[str, str] | None:
     """Return the stored data that a field needs and the chart lacks.
 
+    Args:
+        sample: Chart to load.
+        name: Name of one requested field.
+
     Returns:
         The missing data and the setting that stores it, or None.
     """
@@ -134,6 +138,9 @@ def _has_paths(sample: Sample) -> bool:
     A chart without series stores no instances, so the stored target names
     tell whether its profile kept the paths.
 
+    Args:
+        sample: Chart to load, before placement.
+
     Returns:
         True if the chart has paths or its profile stored a path target.
     """
@@ -148,6 +155,9 @@ def _provenance(sample: Sample) -> int | None:
 
     Every generated and archived chart stores one provenance entry per
     series, whatever its profile stores.
+
+    Args:
+        sample: Chart to load, before placement.
 
     Returns:
         The number of entries, or None without a provenance list.
@@ -239,6 +249,18 @@ def _placed(
 ) -> tuple[Item, Sample]:
     """Place a chart in its output size.
 
+    Args:
+        loading: Loader definition.
+        sample: Source chart, before placement.
+        split: Split name, which selects the geometry.
+        size_index: Index into the split's `geometry.size`, which lists the
+            output sizes as width and height. None draws it by the chart's
+            identity with the geometry's `choose` rule.
+        index: Index of the chart in its dataset, kept in `SourceRef`.
+        ink: Whether the placed chart must carry the coverage maps, which
+            ink fields and the series slots read.
+        definition_fingerprint: `loading.fingerprint()`, kept in the item.
+
     Returns:
         An item with the image, `valid`, placement, and source, and no fields,
         then the placed chart, which carries the coverage maps if `ink`.
@@ -328,6 +350,18 @@ def _dense_fields(
 ) -> dict[str, FieldMap | dict[int, FieldMap]]:
     """Build each requested ink and path field at each of its strides.
 
+    Args:
+        loading: Loader definition, which gives each field's strides and
+            options.
+        sample: Placed chart, which holds the coverage maps and paths in
+            output pixels.
+        valid: `(height, width)` mask of the full-resolution output pixels
+            that show the chart. Each stride's supervision reduces it to the
+            stride's grid.
+        present: Bool array with one entry per series slot, true where the
+            slot's instance exists.
+        fields: Names of the fields that the split loads. Records are skipped.
+
     Returns:
         The fields in request order. A field with an integer `strides` is one
         `FieldMap`, and a field with an array is a table keyed by stride in
@@ -365,6 +399,15 @@ def _ink_grid(
     stride: int,
 ) -> dict[str, FieldMap]:
     """Build ink fields on one stride's grid from the placed coverage.
+
+    Args:
+        loading: Loader definition, which gives each field's options.
+        sample: Placed chart with the `coverage` and `visible_coverage` maps.
+        valid: `(height, width)` full-resolution mask of the pixels that show
+            the chart.
+        present: Bool array with one entry per series slot.
+        names: Ink fields to build at this stride.
+        stride: Output stride of the grid, in image pixels per cell.
 
     Returns:
         The fields and their supervision, keyed by name. A per-series field is
@@ -409,6 +452,18 @@ def _path_grid(
 ) -> dict[str, FieldMap]:
     """Build path fields on one stride's grid from the placed paths.
 
+    Args:
+        loading: Loader definition, which gives each field's options.
+        sample: Placed chart with its series paths and plot bounds, in output
+            pixels. The paths are divided by the stride before projection.
+        valid: `(height, width)` full-resolution mask of the pixels that show
+            the chart. It sets the grid shape, `ceil(height / stride)` by
+            `ceil(width / stride)`.
+        present: Bool array with one entry per series slot, so `len(present)`
+            is the series-slot count.
+        names: Path fields to build at this stride.
+        stride: Output stride of the grid, in image pixels per cell.
+
     Returns:
         The fields and their supervision, keyed by name.
     """
@@ -445,6 +500,12 @@ def _path_grid(
 def _grid_box(plot_box: Box | None, shape: tuple[int, int], stride: int) -> Box:
     """Express the plot box in a stride grid's pixels, or cover the grid.
 
+    Args:
+        plot_box: Left, top, right, bottom of the plot area in output pixels,
+            or None for a chart without one.
+        shape: Grid height and width in cells.
+        stride: Output stride, which divides the plot box into grid pixels.
+
     Returns:
         Left, top, right, bottom in grid pixels.
     """
@@ -464,6 +525,15 @@ def _records(
     """Build the requested keypoint, point, and box records in output pixels.
 
     Point rows and keypoint series follow the `slots` series slots.
+
+    Args:
+        loading: Loader definition, which gives the record options.
+        sample: Placed chart, with paths, coordinates, and anatomy in output
+            pixels.
+        transform: Placement of the chart, whose `content()` clips the boxes.
+        fields: Names of the fields that the split loads.
+        slots: Number of series slots, which is `len(series_present)`. Row `s`
+            of `points` holds series ID `s + 1`.
 
     Returns:
         Each record, or None if the split does not load it.
@@ -517,7 +587,7 @@ def encode(
     Raises:
         ValueError: The item lacks a record or chart geometry that the split
             loads, a frame needs a canvas or plot box that is missing, or a
-            normalized frame counts pixel centres on an axis of one pixel. A
+            normalized frame counts pixel centers on an axis of one pixel. A
             record's message starts with its field name.
     """
     names = [name for name in loading.split_fields(split) if name in RECORD_FIELDS]
@@ -542,6 +612,13 @@ def _encode_field(
     loading: Loading, item: Item, name: str, context: FrameContext
 ) -> EncodedField:
     """Convert one record field to its frame and format.
+
+    Args:
+        loading: Loader definition, which gives the field's options.
+        item: Prepared chart, with its records in output pixels.
+        name: Record field name: `keypoints`, `points`, `boxes`, `plot_box`,
+            or `coordinates`.
+        context: Placement and geometry that the frames refer to.
 
     Returns:
         The converted record, plot box, or coordinates.

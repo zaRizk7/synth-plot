@@ -229,7 +229,7 @@ def check_coordinates(options: CoordinateOptions, path: str, *, boxes: bool) -> 
     """Check that a frame takes the range, the pixel convention, and the record.
 
     Only normalized frames take a signed range. Only frames that count pixels
-    take pixel centres. Boxes have no data frame.
+    take pixel centers. Boxes have no data frame.
 
     Args:
         options: Coordinate options of one record field.
@@ -454,6 +454,13 @@ class Loading(Struct, frozen=True):
         Returns:
             The placed chart with each requested field at each of its strides,
             the series slots, and the records in output pixels.
+
+        Raises:
+            ValueError: The chart lacks the stored data that a requested field
+                needs, and the message names the field and the profile setting
+                that stores it. A series path has no coverage slot, the
+                coverage map and the curve provenance disagree on the series
+                count, or `size` is not an index into the split's sizes.
         """
         from .prepare import prepare
 
@@ -471,6 +478,13 @@ class Loading(Struct, frozen=True):
 
         Returns:
             The record fields that the split loads, keyed by name.
+
+        Raises:
+            ValueError: The item holds no record or chart geometry for a field
+                that the split loads, such as an item prepared for `predict`.
+                A frame needs a `canvas` or a plot box that is missing, or a
+                normalized frame with `pixel = "centers"` meets an axis of one
+                pixel. The message starts with the field name.
         """
         from .prepare import encode
 
@@ -503,6 +517,9 @@ class Loading(Struct, frozen=True):
 def _first_size(geometry: Geometry) -> Geometry:
     """Keep only the first size of a geometry.
 
+    Args:
+        geometry: A decoded geometry with at least one size.
+
     Returns:
         The geometry with one size of weight one.
     """
@@ -511,6 +528,10 @@ def _first_size(geometry: Geometry) -> Geometry:
 
 def _whole_size(geometry: Table) -> Table:
     """Mark a geometry table's size to replace an earlier size whole.
+
+    Args:
+        geometry: A geometry table from an overlay. Its `size` may be a table,
+            a list of tables, or a table of `choices` and `weights`.
 
     Returns:
         The geometry with a replace flag on a size table.
@@ -525,6 +546,14 @@ def _whole_size(geometry: Table) -> Table:
 
 def _merge(base: Table, overlay: Table, path: str) -> Table:
     """Merge a definition overlay, replacing each geometry size whole.
+
+    Args:
+        base: Table of lower priority, such as the packaged defaults or the
+            overlays merged before this one.
+        overlay: Table of higher priority. Arrays and each geometry `size`,
+            shared or in a split, replace the base value.
+        path: Origin of the overlay, such as a file path, `table`, or
+            `--set`, which starts a merge error.
 
     Returns:
         The merged definition table.
@@ -547,6 +576,11 @@ def _merge(base: Table, overlay: Table, path: str) -> Table:
 def _table(value: object, path: str) -> Table:
     """Check that a value is a table.
 
+    Args:
+        value: Value read from a definition table.
+        path: Dotted key path of the value, such as `options.binary`, which
+            starts the error.
+
     Returns:
         The value.
 
@@ -560,6 +594,12 @@ def _table(value: object, path: str) -> Table:
 
 def _resolve(user: Table) -> Loading:
     """Apply the user definition to the packaged defaults and validate it.
+
+    The shared defaults and the `options` defaults come from the packaged
+    `loading.toml`. A field's options merge onto its own defaults.
+
+    Args:
+        user: The merged overlays as one table, without the packaged defaults.
 
     Returns:
         The resolved definition.
@@ -596,6 +636,10 @@ def _resolve(user: Table) -> Loading:
 def _names(value: object, path: str) -> tuple[str, ...]:
     """Check a list of distinct, supported field names.
 
+    Args:
+        value: Value of a `fields`, `add`, or `remove` key.
+        path: Dotted key path of the value, which starts the error.
+
     Returns:
         The field names in order.
 
@@ -618,6 +662,11 @@ def _names(value: object, path: str) -> tuple[str, ...]:
 def _check_option_keys(value: object, path: str) -> None:
     """Check that each field takes options and each option applies to it.
 
+    Args:
+        value: The merged `options` table, with the packaged defaults and the
+            user's tables, keyed by field name.
+        path: Dotted key path of the table, which is `options`.
+
     Raises:
         ValueError: A field takes no options or an option does not apply.
     """
@@ -635,6 +684,13 @@ def _check_option_keys(value: object, path: str) -> None:
 
 def _decode_options(name: str, values: object, path: str) -> Options:
     """Decode the options of one field.
+
+    Args:
+        name: Field name, which selects the option class.
+        values: The field's merged option table, with its packaged defaults
+            under the user's values.
+        path: Dotted key path of the table, such as `options.binary`, which
+            starts each error.
 
     Returns:
         The typed options of the field.
@@ -664,6 +720,10 @@ def _decode_options(name: str, values: object, path: str) -> Options:
 def _check_classes(classes: tuple[str, ...], path: str) -> None:
     """Check that box classes are distinct members of the vocabulary.
 
+    Args:
+        classes: Class names requested for the `boxes` field.
+        path: Dotted key path of the `classes` array, which starts the error.
+
     Raises:
         ValueError: A class is unknown or listed twice.
     """
@@ -681,6 +741,12 @@ def _decode_geometry(values: Table, path: str) -> Geometry:
 
     A size is one table, a list of tables chosen uniformly, or a table of
     `choices` and `weights`. The weights are normalized to sum to one.
+
+    Args:
+        values: A geometry table that already holds the packaged defaults
+            under the user's values.
+        path: Dotted key path of the table, `geometry` or
+            `splits.<name>.geometry`, which starts each error.
 
     Returns:
         The typed geometry.
@@ -727,6 +793,13 @@ def _decode_geometry(values: Table, path: str) -> Geometry:
 
 def _decode_split(name: str, values: object, geometry: Table) -> SplitOverride:
     """Decode the changes of one named split.
+
+    Args:
+        name: Split name.
+        values: The split's table from `splits`, with `add`, `remove`, and
+            `geometry` keys.
+        geometry: The shared geometry table, with the packaged defaults. A
+            split's own `geometry` merges onto it.
 
     Returns:
         The split's fields to add and remove, and its geometry if it sets one.
