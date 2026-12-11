@@ -262,8 +262,10 @@ so start the loop under `if __name__ == "__main__":`.
   definition's fingerprint; `dataset`, the dataset's identity; `split`;
   `count`, the number of charts; and `synth_plot`, the package version.
 
-`Loading.options` and `Loading.splits` are read-only after construction, so
-assigning to them raises `TypeError`. Load a new definition to change them.
+`Loading.options` and `Loading.splits` are read-only after construction.
+Editing an entry of either raises `TypeError`, and reassigning the attribute
+raises `AttributeError`, because the definition is frozen. Load a new
+definition to change them.
 A `Loading` holds dicts, so it is unhashable. Do not use it as a cache or
 dict key. Use `loading.fingerprint()` instead.
 
@@ -597,12 +599,13 @@ evaluation includes each sample exactly once.
   `warp["steps"]` lists each step's affine and output size.
   - `antialias=True` averages floating maps and resizes the image with a
     filter that keeps thin lines. It needs whole-pixel offsets, positive
-    scales, and a whole number of at least one pixel for the source size times
-    each scale, and raises `ValueError` otherwise.
+    scales, and a source size times each scale within 1e-6 of a whole number
+    of at least one pixel, which it rounds to, and raises `ValueError`
+    otherwise.
   - A step records `"antialias": true` when its image was resized with the
     antialiased filter. A step without the flag was sampled bilinearly. The
-    flag also enters the warped `sample_id`, because an antialiased and a
-    bilinear warp of the same affine give different pixels.
+    flag also enters the warped `sample_id`, because changing the sampler can
+    change pixels.
   - Call `valid_region(view)` for the pixels that show the chart at full
     weight. It resamples a plane of ones through the steps with the sampler
     the image used at each step. A pixel is valid when its replayed chart

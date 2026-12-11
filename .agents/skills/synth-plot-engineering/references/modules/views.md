@@ -9,8 +9,8 @@ Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Che
 - `warp_sample` takes `maps=`, `antialias=` and `fill=`. It records the first chart's size in `metadata["warp"]["source"]` and composes onto a recorded warp. It also records each step's affine and output size in `metadata["warp"]["steps"]`, and `view_pair` records its steps the same way. The composed affine stays the coordinate transform.
 - `Warp` stays a pure affine, and `chain_document` takes each step with its flag. `_step_document` owns one step's document for the record and the hash.
 - An antialiased step records `"antialias": true` beside its affine, and a step without the key is bilinear. So a chain without antialiasing keeps its earlier document and `sample_id`.
-- The flag also enters the hash of a warped chart's `sample_id`, so an antialiased warp and a bilinear warp of one affine, which give different pixels, get different IDs. `Loading.prepare` records the source chart's ID, so item IDs do not change, and no other source reads the placed chart's `sample_id`.
-- An antialiased warp needs positive scales, whole-pixel offsets, and a whole number of at least one pixel for the source size times each scale, so its content rectangle is exact. It raises a `ValueError` naming the axis and printing the computed size with `repr` otherwise. Every placement from `loading.geometry.place` passes.
+- The flag also enters the hash of a warped chart's `sample_id`, because changing the sampler can change pixels. An antialiased warp and a bilinear warp of one affine get different IDs, even when the pixels match, as they do for an identity warp. `Loading.prepare` records the source chart's ID, so item IDs do not change, and no other source reads the placed chart's `sample_id`.
+- An antialiased warp needs positive scales, whole-pixel offsets, and a source size times each scale within `1e-6` of a whole number of at least one pixel, which it rounds to, so its content rectangle is exact. It raises a `ValueError` naming the axis and printing the computed size with `repr` otherwise. Every placement from `loading.geometry.place` passes.
 
 ## Valid region
 
