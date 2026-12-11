@@ -510,8 +510,9 @@ evaluation includes each sample exactly once.
   a crop followed by a pad back marks only the kept pixels.
   Pass a `profile` to change how a warp rebuilds its existing maps. Pass
   `maps=` to carry over only some maps, and `antialias=True` with whole-pixel
-  offsets and positive scales to average floating maps and resize the image
-  with a filter that keeps thin lines.
+  offsets, positive scales, and a whole number of pixels for the source size
+  times each scale, to average floating maps and resize the image with a
+  filter that keeps thin lines.
   A warp maps the anatomy, landmark, and relationship geometry that
   synth-plot writes. It copies other metadata unchanged. After a warp,
   `ink_overlap` pixel counts are area estimates, and crossing and touching

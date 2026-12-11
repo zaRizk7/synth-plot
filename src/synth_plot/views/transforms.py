@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Iterable
 from copy import deepcopy
 from typing import Any, cast
@@ -350,15 +351,23 @@ def _antialiased_content(
         Left and top edges, then width and height, in output pixels.
 
     Raises:
-        ValueError: An antialiased warp needs positive scales and integer offsets.
+        ValueError: An antialiased warp needs positive scales, integer offsets,
+            and a whole number of pixels for the source size times each scale.
     """
     if min(warp.scale) <= 0 or not all(float(o).is_integer() for o in warp.offset):
         raise ValueError(
             "An antialiased warp needs positive scales and integer offsets"
         )
-    width = max(1, round(source[0] * warp.scale[0]))
-    height = max(1, round(source[1] * warp.scale[1]))
-    return int(warp.offset[0]), int(warp.offset[1]), width, height
+    sizes = []
+    for axis, length, scale in zip("xy", source, warp.scale, strict=True):
+        size = length * scale
+        if not math.isclose(size, round(size), rel_tol=0, abs_tol=1e-6):
+            raise ValueError(
+                "An antialiased warp needs a whole-pixel content size, but the "
+                f"{axis} axis gives {length} * {scale:g} = {size:.6g} pixels"
+            )
+        sizes.append(max(1, round(size)))
+    return int(warp.offset[0]), int(warp.offset[1]), sizes[0], sizes[1]
 
 
 def _paste_resized(
@@ -673,8 +682,9 @@ def warp_sample(
         maps: Names of the maps to carry over. None carries every map.
         antialias: Resize with area-aware filters so thin lines survive a
             reduction. Floating maps and the target coverage are averaged and
-            other maps use the nearest pixel. This needs positive scales and
-            integer offsets.
+            other maps use the nearest pixel. This needs positive scales,
+            integer offsets, and a source size times each scale that is a
+            whole number of pixels, so the content rectangle is exact.
         fill: Color of the output pixels outside the source canvas.
 
     Returns:
@@ -682,7 +692,8 @@ def warp_sample(
 
     Raises:
         ValueError: Dense targets require retained instance paths, or an
-            antialiased warp has a negative scale or fractional offset.
+            antialiased warp has a negative scale, a fractional offset, or a
+            content size that is not a whole number of pixels.
     """
     width, height = warp.size
     warped, resample = _warp_raster(sample.image, warp, antialias=antialias, fill=fill)

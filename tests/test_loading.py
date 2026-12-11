@@ -1784,6 +1784,17 @@ def test_sparse_series_ids_keep_their_slots() -> None:
     )
 
 
+def test_placement_with_an_inexact_factor_keeps_whole_pixel_content() -> None:
+    """Place a 1000 pixel chart at a factor of 0.512, which is not exact."""
+    size = {"width": 512, "height": 512}
+    for mode in ("resize", "letterbox", "shorter_side"):
+        defn = loading(fields=["binary"], geometry={"mode": mode, "size": size})
+        item = defn.prepare(chart(size=(1000, 600)), split="train")
+        left, top, right, bottom = item.transform.content()
+        assert item.valid.sum() == (right - left) * (bottom - top), mode
+        assert _level(item, "binary").supervised.any(), mode
+
+
 def test_absent_series_slots_have_zero_ink_rows() -> None:
     sample = chart()
     ink = [*("coverage", "visible_coverage", "occluded_coverage", "amodal")]

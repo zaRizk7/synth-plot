@@ -885,6 +885,25 @@ def test_antialiased_warp_needs_positive_scales_and_whole_offsets(
         warp_sample(chart(), Warp(*warp, (384, 256)), antialias=True)
 
 
+def test_antialiased_warp_needs_whole_pixel_content() -> None:
+    """Reject a scale that leaves a fraction of a pixel, and keep a whole one."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(128, 96))
+    with pytest.raises(ValueError, match=r"whole-pixel content.*x axis.*63\.6"):
+        warp_sample(sample, Warp((63.6 / 128, 1), (0, 0), (64, 96)), antialias=True)
+    with pytest.raises(ValueError, match=r"whole-pixel content.*y axis.*47\.5"):
+        warp_sample(sample, Warp((1, 47.5 / 96), (0, 0), (128, 48)), antialias=True)
+    fill = (12, 34, 56)
+    assert not (sample.image == fill).all(-1).any()
+    half = warp_sample(
+        sample, Warp((0.5, 1), (0, 0), (64, 96)), antialias=True, fill=fill
+    )
+    wide = warp_sample(half, Warp((8, 1), (0, 0), (512, 96)), antialias=True, fill=fill)
+    assert valid_region(wide).all()
+    assert not (wide.image == fill).all(-1).any()
+
+
 def test_valid_region_marks_warp_borders_through_composition() -> None:
     """Accumulate borders of repeated warps and keep the first source size."""
     from synth_plot.views import Warp, valid_region, warp_sample
