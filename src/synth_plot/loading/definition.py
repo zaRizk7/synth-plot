@@ -656,7 +656,10 @@ def _decode_geometry(values: Table, path: str) -> Geometry:
     geometry = decode_record(
         Geometry, values | {"size": choices, "weights": weights}, path
     )
-    total = math.fsum(geometry.weights)
+    try:
+        total = math.fsum(geometry.weights)
+    except OverflowError:
+        raise ValueError(f"{path}.size.weights must have a finite sum") from None
     if not math.isfinite(total):
         raise ValueError(f"{path}.size.weights must be finite")
     return replace(

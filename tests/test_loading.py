@@ -1351,6 +1351,15 @@ def test_definition_rejects_unmatched_weights_and_non_tables() -> None:
         loading(geometry={"size": size})
 
 
+def test_overflowing_size_weights_name_the_setting() -> None:
+    size = {"choices": [{"width": 8, "height": 8}] * 2, "weights": [1e308, 1e308]}
+    with pytest.raises(ValueError, match=r"^geometry\.size\.weights must have"):
+        loading(geometry={"size": size})
+    train = {"geometry": {"size": size}}
+    with pytest.raises(ValueError, match=r"^splits\.train\.geometry\.size\.weights"):
+        loading(splits={"train": train})
+
+
 def test_required_options_and_path_fields_name_the_problem() -> None:
     with pytest.raises(ValueError, match=r"options\.binary\.threshold is not set"):
         required_option(None, "binary", "threshold")
