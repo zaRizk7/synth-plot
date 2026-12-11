@@ -17,7 +17,7 @@ from msgspec.structs import replace
 
 from ..fields.landmarks import landmark_fields, landmark_heatmaps
 from ..fields.masks import paint_order, segmentation
-from ..fields.paths import DENSE_FIELDS, nearest_segments
+from ..fields.paths import DENSE_FIELDS, nearest_segments, step_slices
 from ..render.layers import stroke_segments
 from ..sample.records import Instance, Sample
 from ..sample.types import Array, Box
@@ -433,14 +433,10 @@ def _affinity_support(grid: Array, steps: tuple[tuple[int, int], ...]) -> Array:
     Returns:
         Boolean array in row, column, and step order.
     """
-    height, width = grid.shape
-    mask = np.zeros((height, width, len(steps)), dtype=bool)
-    for index, (dx, dy) in enumerate(steps):
-        left, right = max(0, -dx), min(width, width - dx)
-        top, bottom = max(0, -dy), min(height, height - dy)
-        if left < right and top < bottom:
-            mask[top:bottom, left:right, index] = (
-                grid[top:bottom, left:right]
-                & grid[top + dy : bottom + dy, left + dx : right + dx]
-            )
+    mask = np.zeros((*grid.shape, len(steps)), dtype=bool)
+    for index, step in enumerate(steps):
+        slices = step_slices(step, grid.shape)
+        if slices is not None:
+            cells, landed = slices
+            mask[(*cells, index)] = grid[cells] & grid[landed]
     return mask

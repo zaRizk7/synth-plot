@@ -152,21 +152,42 @@ def _project_segments(
             )
 
 
+def step_slices(
+    step: tuple[int, int], shape: tuple[int, int]
+) -> tuple[tuple[slice, slice], tuple[slice, slice]] | None:
+    """Locate the grid cells whose step lands inside the grid.
+
+    Args:
+        step: Displacement as (dx, dy) in cells.
+        shape: Grid height and width.
+
+    Returns:
+        The row and column slices of those cells, then of the cells their
+        step lands on, or None when every step leaves the grid.
+    """
+    dx, dy = step
+    height, width = shape
+    left, right = max(0, -dx), min(width, width - dx)
+    top, bottom = max(0, -dy), min(height, height - dy)
+    if left >= right or top >= bottom:
+        return None
+    cells = (slice(top, bottom), slice(left, right))
+    return cells, (slice(top + dy, bottom + dy), slice(left + dx, right + dx))
+
+
 def _path_affinity(owner: Array, steps: tuple[tuple[int, int], ...]) -> Array:
     """Mark displaced pixels that share a non-background series ID.
 
     Returns:
         One Boolean channel for each displacement.
     """
-    height, width = owner.shape
     affinity = np.zeros((*owner.shape, len(steps)), dtype=bool)
-    for index, (x, y) in enumerate(steps):
-        left, right = max(0, -x), min(width, width - x)
-        top, bottom = max(0, -y), min(height, height - y)
-        if left < right and top < bottom:
-            first = owner[top:bottom, left:right]
-            second = owner[top + y : bottom + y, left + x : right + x]
-            affinity[top:bottom, left:right, index] = (first != 0) & (first == second)
+    for index, step in enumerate(steps):
+        slices = step_slices(step, owner.shape)
+        if slices is not None:
+            cells, landed = slices
+            first, second = owner[cells], owner[landed]
+            affinity[(*cells, index)] = (first != 0) & (first == second)
     return affinity
 
 

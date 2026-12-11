@@ -9,7 +9,7 @@ Start with `derive_targets` and `select_fields`. Follow native renderer geometry
 | [`fields/landmarks.py`](../../../../../src/synth_plot/fields/landmarks.py) | Describe landmark records, mark them on a raster, and rasterize their heatmaps. |
 | [`fields/masks.py`](../../../../../src/synth_plot/fields/masks.py) | Derive image-grid masks from ordered artist coverage, and read a chart's stored paint order with `paint_order`. |
 | [`fields/overlap.py`](../../../../../src/synth_plot/fields/overlap.py) | Measure nearby footprints and intersection regions on the image grid. |
-| [`fields/paths.py`](../../../../../src/synth_plot/fields/paths.py) | Sample native paths and measure their nearest segments and intersections. |
+| [`fields/paths.py`](../../../../../src/synth_plot/fields/paths.py) | Sample native paths and measure their nearest segments and intersections. `step_slices` gives the cells of a grid whose affinity step stays inside it. |
 
 Focused checks: [`tests/test_geometry.py`](../../../../../tests/test_geometry.py), [`tests/test_views.py`](../../../../../tests/test_views.py).
 
