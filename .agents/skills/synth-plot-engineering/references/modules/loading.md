@@ -24,7 +24,7 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 
 `frames.py` converts record coordinates between output pixels and the frames.
 
-- `encode_points`, `decode_points`, `encode_boxes`, and `decode_boxes` take output pixels, with boxes as left, top, right, bottom, and a `FrameContext` whose plot box and coordinates are in output pixels.
+- `encode_points` and `encode_boxes` take output pixels and return values in the selected frame. `decode_points` and `decode_boxes` take values in the selected frame and return output pixels. Boxes are left, top, right, bottom, and a `FrameContext` has a plot box and coordinates in output pixels.
 - The `plot_area` and `centered` frames take their map from `sample.coordinates.plot_origin_extent`, which `Coordinates.to_plot_area` also uses with `y_direction="up"`. The loader asks for `"down"` and computes no extent itself. It gives `1 / width`, `-1 / height`, `-left / width`, and `bottom / height` with `height` as `bottom - top`, so a degenerate box gives the same signed infinities, NaNs, and warnings as the base loader.
 - The `image` and `canvas` frames with pixel centers divide by the axis size less one, so an axis of one pixel raises a `ValueError` naming the frame and the axis. `edges` takes any size.
 
@@ -58,7 +58,7 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 - `series_present` marks the slots whose instance exists. It counts the coverage slots when the chart stores coverage, the largest series id of the paths otherwise, and the entries of `metadata["curve_provenance"]`, which every generated and archived chart stores, when it has neither. Coverage and provenance that disagree raise a `ValueError` naming both counts, and an empty provenance list is a chart with zero series. `prepare` counts the slots and runs this check on the source chart before placement, because a placement keeps only the maps its fields need. A split with fields needs one of the three.
 - Sparse series ids keep their slots. `prepare` passes the slot count to `point_record` and `path_maps`, so points, centerline, and landmark heatmaps give a missing series a zero row with no supervision. The per-series ink fields (`coverage`, `visible_coverage`, `occluded_coverage`, `amodal`, `multilabel`, and `visible_multilabel`) are zeroed in those slots on a copy, because an identity placement shares the stored coverage.
 - At an identity placement an item may share arrays with the source chart. `distance` is `+inf` beyond its radius in an item, and `Collate` zeroes every unsupervised entry. The records, `coordinates`, and `plot_box` stay in output pixels. The `predict` split, or a split without fields, fills only the image, `valid`, the transform, and the `SourceRef`.
-- `Loading.encode` converts the records that a split loads to their frames and formats, starts each record's error with its field name, keeps point padding at zero, gives points an empty link axis when `links = false`, and needs the batch `canvas` for the `canvas` frame.
+- `Loading.encode` converts the records that a split loads from output pixels to their frames and formats, starts each record's error with its field name, keeps point padding at zero, gives points an empty link axis when `links = false`, and needs the batch `canvas` for the `canvas` frame.
 - Each item keeps the definition's fingerprint in `definition_fingerprint`. `Prepared` is the picklable map-style dataset of items, and it computes the fingerprint once. Its key is a chart index, or a chart index and a size index from a batch sampler, where a size of None draws the size as a plain index does.
 
 | Module | Responsibility |
@@ -79,7 +79,7 @@ Focused checks are in [`tests/test_loading.py`](../../../../../tests/test_loadin
 - Frames: `test_plot_area_frame_matches_the_base_on_degenerate_boxes`, `test_plot_area_frame_warns_once_like_the_base`, `test_pixel_centers_on_a_one_pixel_axis_name_the_field`, `test_frames_encode_hand_computed_values`, `test_points_round_trip_in_every_frame`, and `test_boxes_round_trip_in_every_frame_and_format`.
 - Records: `test_points_keep_exact_links_when_subsampled`.
 - Fields: `test_path_distance_is_released_after_use`.
-- Items: `test_prepare_reads_no_stored_map_but_coverage`, `test_boxes_only_resize_checks_coverage_against_provenance`, `test_boxes_only_resize_keeps_the_coverage_slots`, `test_anatomy_only_charts_count_series_from_provenance`, `test_sparse_series_ids_keep_their_slots`, `test_sparse_series_ids_collate_in_their_slots`, `test_absent_series_slots_have_zero_ink_rows`, and `test_online_and_archive_items_are_identical`.
+- Items: `test_online_and_archive_items_are_identical` checks that a generator and both archive layouts give the same item. The others are `test_prepare_reads_no_stored_map_but_coverage`, `test_boxes_only_resize_checks_coverage_against_provenance`, `test_boxes_only_resize_keeps_the_coverage_slots`, `test_anatomy_only_charts_count_series_from_provenance`, `test_sparse_series_ids_keep_their_slots`, `test_sparse_series_ids_collate_in_their_slots`, and `test_absent_series_slots_have_zero_ink_rows`.
 
 ```related-files
 [loading]
