@@ -6,7 +6,7 @@ import math
 import pickle
 import re
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pytest
@@ -1158,3 +1158,29 @@ def test_box_deltas_need_one_valid_reference() -> None:
     for kind, bad in bad_references:
         with pytest.raises(ValueError, match="positive width"):
             convert_boxes(boxes, kind, "dxdydwdh", reference=torch.tensor(bad))
+    unknown = cast("BoxCoding", "cxcy")
+    pairs: tuple[tuple[BoxCoding, BoxCoding], ...] = (
+        (unknown, "xyxy"),
+        ("xyxy", unknown),
+    )
+    for source, target in pairs:
+        with pytest.raises(ValueError, match="Unknown box format 'cxcy'"):
+            convert_boxes(boxes, source, target)
+
+
+def test_box_deltas_broadcast_and_carry_gradients() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot.torch import convert_boxes
+
+    boxes = torch.tensor([[[110.0, 60.0, 40.0, 20.0]] * 3] * 2, requires_grad=True)
+    reference = torch.tensor([[100.0, 50.0, 20.0, 10.0]] * 3, requires_grad=True)
+    deltas = convert_boxes(boxes, "cxcywh", "dxdydwdh", reference=reference)
+    assert deltas.shape == (2, 3, 4)
+    expected = torch.tensor([0.5, 1.0, math.log(2), math.log(2)])
+    torch.testing.assert_close(deltas, expected.expand(2, 3, 4))
+    box_grad, reference_grad = torch.autograd.grad(deltas.sum(), (boxes, reference))
+    # d/dg of (dx + dy + dw + dh) is (1/pw, 1/ph, 1/gw, 1/gh)
+    torch.testing.assert_close(
+        box_grad, torch.tensor([0.05, 0.1, 0.025, 0.05]).expand(2, 3, 4)
+    )
+    assert torch.isfinite(reference_grad).all()

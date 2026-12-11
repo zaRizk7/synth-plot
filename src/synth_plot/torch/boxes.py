@@ -11,6 +11,7 @@ from typing import Literal
 import torch
 
 type BoxCoding = Literal["xyxy", "xywh", "cxcywh", "dxdydwdh"]
+_CODINGS: tuple[BoxCoding, ...] = ("xyxy", "xywh", "cxcywh", "dxdydwdh")
 
 
 def _to_xyxy(boxes: torch.Tensor, kind: str) -> torch.Tensor:
@@ -57,9 +58,15 @@ def convert_boxes(
         The boxes in the target format, in the shape of the broadcast boxes.
 
     Raises:
-        ValueError: The reference is missing, given without deltas, or has a
-            width or height that is not positive, or both formats are deltas.
+        ValueError: A format is unknown, both formats are deltas, or the
+            reference is missing, given without deltas, or has a width or
+            height that is not positive.
     """
+    for kind in (source, target):
+        if kind not in _CODINGS:
+            raise ValueError(
+                f"Unknown box format {kind!r}. Use one of {', '.join(_CODINGS)}"
+            )
     deltas = (source == "dxdydwdh", target == "dxdydwdh")
     if all(deltas):
         raise ValueError("dxdydwdh cannot be on both sides")
