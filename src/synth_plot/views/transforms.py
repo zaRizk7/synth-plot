@@ -480,11 +480,10 @@ def _warp_raster(
 def valid_region(sample: Sample) -> Array:
     """Mark the pixels that show the chart that was warped.
 
-    A pixel is valid when its centre maps inside the canvas of every step of
-    the recorded chain, so a crop followed by a pad back marks only the kept
-    pixels. Each step reads the previous step's region at the nearest pixel,
-    and the composed affine must also put the centre inside the source, so a
-    fractional shift that returns to the canvas adds no pixel.
+    A pixel is valid when its centre, mapped back through the recorded steps
+    without rounding, lies inside the source canvas and inside the output
+    canvas of every earlier step, so a crop followed by a pad back marks only
+    the kept pixels.
 
     Args:
         sample: A chart, with or without a recorded warp.
@@ -496,15 +495,18 @@ def valid_region(sample: Sample) -> Array:
     if (recorded := _recorded_warp(sample)) is None:
         return np.ones(sample.image.shape[:2], dtype=bool)
     source = convert(recorded["source"], tuple[int, int])
-    width, height = source
-    region = np.ones((height, width), dtype=bool)
     steps = _recorded_steps(recorded)
-    for step in steps:
-        x, y, inside = _centres(step, (width, height))
-        rows, cols = np.clip(y, 0, height - 1), np.clip(x, 0, width - 1)
-        region = inside & region[rows[:, None], cols[None, :]]
-        width, height = step.size
-    return region & _centres(_composed(steps), source)[2]
+    canvases = [source, *(step.size for step in steps[:-1])]
+    width, height = steps[-1].size
+    x, y = np.arange(width) + 0.5, np.arange(height) + 0.5
+    columns, rows = np.ones(width, dtype=bool), np.ones(height, dtype=bool)
+    for step, canvas in zip(reversed(steps), reversed(canvases), strict=True):
+        inverse = step.inverse(canvas)
+        x = x * inverse.scale[0] + inverse.offset[0]
+        y = y * inverse.scale[1] + inverse.offset[1]
+        columns &= (0 <= x) & (x < canvas[0])
+        rows &= (0 <= y) & (y < canvas[1])
+    return rows[:, None] & columns[None, :]
 
 
 def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordinates]:

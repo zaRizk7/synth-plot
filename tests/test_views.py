@@ -912,6 +912,23 @@ def test_valid_region_requires_the_composed_warp_to_stay_inside() -> None:
     assert valid_region(right)[:, 1:].all() and not valid_region(right)[:, 0].any()
 
 
+def test_valid_region_checks_every_canvas_without_rounding() -> None:
+    """Drop a column that an intermediate canvas excludes at its continuous centre."""
+    from synth_plot.views import Warp, valid_region, warp_sample
+
+    sample = chart(size=(128, 96))
+    narrow = warp_sample(sample, Warp((1, 1), (0.75, 0), (8, 96)))
+    right = warp_sample(narrow, Warp((1, 1), (0.65, 0), (128, 96)))
+    back = warp_sample(right, Warp((1, 1), (-1.4, 0), (128, 96)))
+    region = valid_region(back)
+    # The composed affine is the identity. The centre 7.5 maps to 8.9, then to
+    # 8.25 on the 8-pixel canvas, which excludes it. Rounding to the pixel at
+    # 8.5 of the 128-pixel canvas, which maps inside, marks column 7 valid.
+    assert not region[:, 7].any()
+    assert not region[:, 7:].any()
+    assert region[:, :7].all()
+
+
 def test_valid_region_is_everywhere_for_an_unwarped_chart() -> None:
     """Treat a chart that no warp touched as fully valid."""
     from synth_plot.views import valid_region

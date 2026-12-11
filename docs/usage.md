@@ -505,9 +505,9 @@ evaluation includes each sample exactly once.
   geometry. `warp["source"]` is the width and height of the first chart in
   the chain, and warping a warped chart composes the two warps.
   `warp["steps"]` lists each step's affine and output size. Call
-  `valid_region(view)` for the pixels whose centre maps inside the canvas of
-  every step and, through the composed affine, inside the source, so a crop
-  followed by a pad back marks only the kept pixels.
+  `valid_region(view)` for the pixels whose centre, mapped back through the
+  steps without rounding, lies inside the source and every earlier canvas, so
+  a crop followed by a pad back marks only the kept pixels.
   Pass a `profile` to change how a warp rebuilds its existing maps. Pass
   `maps=` to carry over only some maps, and `antialias=True` with whole-pixel
   offsets and positive scales to average floating maps and resize the image
