@@ -17,6 +17,7 @@ import synth_plot
 from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     import torch
@@ -355,7 +356,11 @@ def test_predict_batch_has_image_valid_and_transform_only() -> None:
     assert [source.sample_id for source in batch.source] == [
         item.source.sample_id for item in items
     ]
-    with pytest.raises(ValueError, match="prepared for the predict split"):
+    message = (
+        f"Cannot collate chart {items[0].source.sample_id!r}: it was prepared "
+        "for the predict split, not the train split"
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
         Collate(defn, "train")(items)
     with pytest.raises(ValueError, match="empty batch"):
         Collate(defn, "predict")([])
@@ -622,6 +627,44 @@ def test_missing_field_names_the_split() -> None:
         _ = predict.fields["binary"]
 
 
+def _encoding(name: str, value: object) -> Callable[..., dict[str, object]]:
+    """Return a stand-in for `Loading.encode` that swaps one encoded field."""
+    from synth_plot.loading import Loading
+
+    real = Loading.encode
+
+    def encode(
+        self: Loading, item: Item, *, split: str, canvas: tuple[int, int] | None
+    ) -> dict[str, object]:
+        return {**real(self, item, split=split, canvas=canvas), name: value}
+
+    return encode
+
+
+def test_wrong_record_types_name_the_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("torch")
+    from synth_plot.loading import Loading
+    from synth_plot.torch import Collate
+    from synth_plot.torch.batch import BatchFields
+
+    defn = loading(fields=["keypoints", "points", "boxes"])
+    item = defn.prepare(chart(), split="train")
+    expected = {
+        "keypoints": "KeypointRecord",
+        "points": "PointRecord",
+        "boxes": "BoxRecord",
+    }
+    for name, kind in expected.items():
+        with monkeypatch.context() as patch:
+            patch.setattr(Loading, "encode", _encoding(name, np.zeros(2)))
+            with pytest.raises(TypeError, match=f"{name} is ndarray, not {kind}"):
+                Collate(defn, "train")([item])
+    batch = Collate(defn, "train")([item])
+    broken = replace(batch[0], fields=BatchFields("train", {"series_present": [1]}))
+    with pytest.raises(TypeError, match="series_present is list, not Tensor"):
+        _ = broken.series
+
+
 def test_collate_names_a_chart_without_a_plot_area() -> None:
     pytest.importorskip("torch")
     from synth_plot.torch import Collate
@@ -852,8 +895,6 @@ def test_chart_source_identifies_the_chart() -> None:
 
 
 def test_batch_moves_and_pins(monkeypatch: pytest.MonkeyPatch) -> None:
-    from collections.abc import Callable
-
     torch = pytest.importorskip("torch")
     from torch.utils.data._utils.pin_memory import pin_memory
 
@@ -1294,8 +1335,9 @@ def test_box_deltas_need_one_valid_reference() -> None:
         (unknown, "xyxy"),
         ("xyxy", unknown),
     )
-    for source, target in pairs:
-        with pytest.raises(ValueError, match="Unknown box format 'cxcy'"):
+    for (source, target), argument in zip(pairs, ("source", "target"), strict=True):
+        message = f"Unknown box format 'cxcy' for {argument}. Use one of xyxy, xywh"
+        with pytest.raises(ValueError, match=re.escape(message)):
             convert_boxes(boxes, source, target)
 
 

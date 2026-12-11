@@ -288,10 +288,11 @@ class Chart(Struct):
 
         Raises:
             KeyError: The split loads no fields, so there are no series slots.
+            TypeError: `series_present` is not a tensor.
         """
         present = self.fields["series_present"]
         if not isinstance(present, torch.Tensor):
-            raise TypeError(f"Expected Tensor, not {type(present).__name__}")
+            raise TypeError(f"series_present is {type(present).__name__}, not Tensor")
         keypoints = self.fields.get("keypoints")
         views = []
         for slot in present.nonzero().flatten().tolist():

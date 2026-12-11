@@ -86,8 +86,9 @@ class Collate:
         for item in items:
             if item.source.split != self.split:
                 raise ValueError(
-                    f"Collate for the {self.split} split got a chart prepared "
-                    f"for the {item.source.split} split"
+                    f"Cannot collate chart {item.source.sample_id!r}: it was "
+                    f"prepared for the {item.source.split} split, not the "
+                    f"{self.split} split"
                 )
             if item.definition_fingerprint != self.definition_fingerprint:
                 raise ValueError(
@@ -278,12 +279,12 @@ def _record(
         coordinates.
     """
     if name == "coordinates":
-        return [_of(value, Coordinates) for value in values]
+        return [_of(name, value, Coordinates) for value in values]
     if name == "plot_box":
-        plot_boxes = [_of(value, np.ndarray) for value in values]
+        plot_boxes = [_of(name, value, np.ndarray) for value in values]
         return torch.from_numpy(np.stack(plot_boxes).astype(np.float64, copy=False))
     if name == "keypoints":
-        keypoints = [_of(value, KeypointRecord) for value in values]
+        keypoints = [_of(name, value, KeypointRecord) for value in values]
         return KeypointBatch(
             _ragged([record.keypoints for record in keypoints], np.float64),
             _ragged([record.present for record in keypoints], np.bool_),
@@ -292,14 +293,14 @@ def _record(
             _ragged([record.kind for record in keypoints], np.int64, fill=-1),
         )
     if name == "points":
-        points = [_of(value, PointRecord) for value in values]
+        points = [_of(name, value, PointRecord) for value in values]
         _check_series(name, [record.points for record in points], present)
         return PointBatch(
             _ragged([record.points for record in points], np.float64),
             _ragged([record.valid for record in points], np.bool_),
             _ragged([record.links for record in points], np.bool_),
         )
-    records = [_of(value, BoxRecord) for value in values]
+    records = [_of(name, value, BoxRecord) for value in values]
     return BoxBatch(
         _ragged([record.boxes for record in records], np.float64),
         _ragged([record.labels for record in records], np.int64, fill=-1),
@@ -354,15 +355,21 @@ def _padded(
     return torch.from_numpy(output)
 
 
-def _of[T](value: object, kind: type[T]) -> T:
+def _of[T](name: str, value: object, kind: type[T]) -> T:
     """Narrow an encoded record field to its type.
+
+    Args:
+        name: Field name, used in the message.
+        value: The encoded field of one chart.
+        kind: The type that the field must have.
 
     Returns:
         The value.
 
     Raises:
-        TypeError: The value is not a `kind`.
+        TypeError: The value is not a `kind`. The message names the field and
+            both types.
     """
     if not isinstance(value, kind):
-        raise TypeError(f"Expected {kind.__name__}, not {type(value).__name__}")
+        raise TypeError(f"{name} is {type(value).__name__}, not {kind.__name__}")
     return value

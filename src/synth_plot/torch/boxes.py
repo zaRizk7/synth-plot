@@ -78,14 +78,16 @@ def convert_boxes(
         The boxes in the target format, in the shape of the broadcast boxes.
 
     Raises:
-        ValueError: A format is unknown, both formats are deltas, or the
+        ValueError: A format is unknown, naming `source` or `target`, both
+            formats are deltas, or the
             reference is missing, given without deltas, or has a width or
             height that is not positive.
     """
-    for kind in (source, target):
+    for argument, kind in (("source", source), ("target", target)):
         if kind not in _CODINGS:
             raise ValueError(
-                f"Unknown box format {kind!r}. Use one of {', '.join(_CODINGS)}"
+                f"Unknown box format {kind!r} for {argument}. "
+                f"Use one of {', '.join(_CODINGS)}"
             )
     if source != "dxdydwdh" and target != "dxdydwdh":
         if reference is not None:
