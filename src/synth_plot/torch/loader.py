@@ -184,7 +184,8 @@ def _replica(rank: int | None, world_size: int | None) -> tuple[int, int]:
             `torch.distributed`.
 
     Returns:
-        The rank and world size, with 0 and 1 outside distributed training.
+        The rank and world size. An omitted argument is 0 for the rank and 1
+        for the world size outside distributed training.
     """
     distributed = torch.distributed
     if distributed.is_available() and distributed.is_initialized():
