@@ -77,6 +77,10 @@ counts everything. The dependency audit skips only the advisories in
   and the actual algorithm used by each operation.
 - Keep reusable type aliases in the owning package's `types.py`. Use
   `type` syntax and the documented runtime exception for Typer metadata.
+  The gate's `layering` check rejects a `type` statement in any other
+  module. A union alias that names a record whose module imports that
+  `types.py` imports the record under `TYPE_CHECKING`.
+- Write prose in American English: color, center, behavior, neighbor.
 - Extract a helper when it removes duplication or makes a distinct operation
   easier to call, understand, or test. Keep short, single-use steps inline
   when extraction would make the workflow harder to follow. Verify the
