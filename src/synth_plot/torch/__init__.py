@@ -1,61 +1,19 @@
-"""Optional PyTorch adapter. Import this module after installing the torch extra.
-
-Wrap the finite dataset with TorchDataset. Use collate to pad images while
-retaining ragged targets in sample order. Use collate_targets to batch
-supervised tensors explicitly.
-"""
+"""Optional PyTorch adapter. Import this module after installing the torch extra."""
 
 from collections.abc import Iterator, Sized
+from importlib.util import find_spec
 from itertools import cycle, islice
 
-try:
-    import torch
-except ModuleNotFoundError as exc:
-    if exc.name != "torch":
-        raise
-    raise ImportError("Install synth-plot[torch] to use the PyTorch adapter") from exc
+if find_spec("torch") is None:
+    raise ImportError("Install synth-plot[torch] to use the PyTorch adapter")
 
-from ..dataset import Dataset
+import torch
+
 from ..utils.digest import identity_digest
 from .batch import Batch as Batch
-from .batch import collate as collate
-from .targets import TargetBatch as TargetBatch
-from .targets import collate_targets as collate_targets
-
-
-class TorchDataset[T](torch.utils.data.Dataset[T]):
-    """Expose a synth-plot dataset to PyTorch data loaders.
-
-    Attributes:
-        dataset: Finite synth-plot dataset passed to the adapter.
-    """
-
-    def __init__(self, dataset: Dataset[T]):
-        """Wrap a finite synth-plot dataset for PyTorch.
-
-        Args:
-            dataset: Finite synth-plot dataset to adapt.
-        """
-        self.dataset = dataset
-
-    def __len__(self) -> int:
-        """Return the wrapped dataset length.
-
-        Returns:
-            The wrapped dataset length.
-        """
-        return len(self.dataset)
-
-    def __getitem__(self, index: int) -> T:
-        """Return a sample from the wrapped dataset.
-
-        Args:
-            index: Zero-based sample index.
-
-        Returns:
-            A sample from the wrapped dataset.
-        """
-        return self.dataset[index]
+from .batch import Chart as Chart
+from .batch import SeriesView as SeriesView
+from .collation import Collate as Collate
 
 
 class EpochSampler(torch.utils.data.Sampler[int]):
