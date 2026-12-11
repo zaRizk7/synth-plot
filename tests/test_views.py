@@ -894,6 +894,9 @@ def test_antialiased_warp_needs_whole_pixel_content() -> None:
         warp_sample(sample, Warp((63.6 / 128, 1), (0, 0), (64, 96)), antialias=True)
     with pytest.raises(ValueError, match=r"whole-pixel content.*y axis.*47\.5"):
         warp_sample(sample, Warp((1, 47.5 / 96), (0, 0), (128, 48)), antialias=True)
+    # A size just past a whole pixel must print with enough digits to differ.
+    with pytest.raises(ValueError, match=r"x axis gives .* = 1\.0000015 pixels"):
+        warp_sample(sample, Warp((1.0000015 / 128, 1), (0, 0), (1, 96)), antialias=True)
     fill = (12, 34, 56)
     assert not (sample.image == fill).all(-1).any()
     half = warp_sample(
@@ -902,6 +905,17 @@ def test_antialiased_warp_needs_whole_pixel_content() -> None:
     wide = warp_sample(half, Warp((8, 1), (0, 0), (512, 96)), antialias=True, fill=fill)
     assert valid_region(wide).all()
     assert not (wide.image == fill).all(-1).any()
+
+
+def test_antialiased_warp_needs_content_of_at_least_one_pixel() -> None:
+    """Reject a width within the tolerance of zero instead of clamping it to one."""
+    from synth_plot.views import Warp, warp_sample
+
+    sample = chart(size=(128, 96))
+    with pytest.raises(ValueError, match=r"at least one pixel.*x axis.*5e-07"):
+        warp_sample(sample, Warp((5e-7 / 128, 1), (0, 0), (1, 96)), antialias=True)
+    with pytest.raises(ValueError, match=r"at least one pixel.*y axis.*5e-07"):
+        warp_sample(sample, Warp((1, 5e-7 / 96), (0, 0), (128, 1)), antialias=True)
 
 
 def test_valid_region_marks_warp_borders_through_composition() -> None:

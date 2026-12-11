@@ -352,7 +352,8 @@ def _antialiased_content(
 
     Raises:
         ValueError: An antialiased warp needs positive scales, integer offsets,
-            and a whole number of pixels for the source size times each scale.
+            and a whole number of pixels, at least one, for the source size
+            times each scale.
     """
     if min(warp.scale) <= 0 or not all(float(o).is_integer() for o in warp.offset):
         raise ValueError(
@@ -361,12 +362,15 @@ def _antialiased_content(
     sizes = []
     for axis, length, scale in zip("xy", source, warp.scale, strict=True):
         size = length * scale
-        if not math.isclose(size, round(size), rel_tol=0, abs_tol=1e-6):
+        if round(size) < 1 or not math.isclose(
+            size, round(size), rel_tol=0, abs_tol=1e-6
+        ):
             raise ValueError(
-                "An antialiased warp needs a whole-pixel content size, but the "
-                f"{axis} axis gives {length} * {scale:g} = {size:.6g} pixels"
+                "An antialiased warp needs a whole-pixel content size of at least "
+                f"one pixel, but the {axis} axis gives {length} * {scale:.12g} = "
+                f"{size:.12g} pixels"
             )
-        sizes.append(max(1, round(size)))
+        sizes.append(round(size))
     return int(warp.offset[0]), int(warp.offset[1]), sizes[0], sizes[1]
 
 
@@ -694,7 +698,8 @@ def warp_sample(
             reduction. Floating maps and the target coverage are averaged and
             other maps use the nearest pixel. This needs positive scales,
             integer offsets, and a source size times each scale that is a
-            whole number of pixels, so the content rectangle is exact.
+            whole number of at least one pixel, so the content rectangle is
+            exact.
         fill: Color of the output pixels outside the source canvas.
 
     Returns:
@@ -703,7 +708,7 @@ def warp_sample(
     Raises:
         ValueError: Dense targets require retained instance paths, or an
             antialiased warp has a negative scale, a fractional offset, or a
-            content size that is not a whole number of pixels.
+            content size that is not a whole number of at least one pixel.
     """
     width, height = warp.size
     warped, resample = _warp_raster(sample.image, warp, antialias=antialias, fill=fill)
