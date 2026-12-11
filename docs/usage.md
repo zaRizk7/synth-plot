@@ -512,7 +512,8 @@ loading = Loading.load(
 )
 batch = next(iter(loading.loader(charts, batch_size=8)))
 boxes = batch.fields["boxes"]  # N × B × 4, output pixels: cx, cy, w, h
-# A model predicts these. A copy of the truth shifted by 4 pixels stands in.
+# A model's reference boxes belong here. This illustrative stand-in adds 4 to
+# both center coordinates and both sizes of the truth, in the `cxcywh` layout.
 predicted = boxes.boxes + 4.0  # N × B × 4, output pixels, with w and h above 0
 usable = boxes.present & boxes.in_frame  # N × B bool, true for boxes to use
 truth = boxes.boxes[usable]
