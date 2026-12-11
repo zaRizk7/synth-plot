@@ -17,13 +17,17 @@ from synth_plot.loading.definition import INK_FIELDS, PATH_FIELDS, SERIES_MAPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     import torch
 
     from synth_plot.loading import Loading
     from synth_plot.loading.records import FieldMap, Item
+    from synth_plot.sample.records import Sample
     from synth_plot.torch import Batch
     from synth_plot.torch.batch import Chart, FieldTensor
+    from synth_plot.torch.loader import Loader
+    from synth_plot.torch.types import BatchKeys
 
 DENSE = frozenset((*INK_FIELDS, *PATH_FIELDS))
 FIELDS = [
@@ -99,6 +103,41 @@ def _record[T](batch: Batch, name: str, kind: type[T]) -> T:
     return field
 
 
+def _online(
+    count: int, *settings: str, split: str = "train"
+) -> synth_plot.Dataset[Sample]:
+    """Build a small online dataset of one split, without quality tiers.
+
+    Returns:
+        `count` charts of 192 by 128 pixels unless `settings` change the sizes.
+    """
+    config = synth_plot.load_config(
+        settings=("space.sizes=[[192,128]]", "space.quality=[]", *settings)
+    )
+    return synth_plot.Dataset.online(config, count, split=split)
+
+
+def _sized(choose: str) -> Loading:
+    """Letterbox binary masks into two sizes chosen by one rule.
+
+    Returns:
+        A definition with the sizes 128 by 128 and 160 by 96.
+    """
+    sizes = [{"width": 128, "height": 128}, {"width": 160, "height": 96}]
+    geometry = {"mode": "letterbox", "size": sizes, "choose": choose}
+    return loading(fields=["binary"], geometry=geometry)
+
+
+def _keys(loader: Loader, epoch: int = 0) -> list[BatchKeys]:
+    """List the chart and size keys of one epoch without preparing any chart.
+
+    Returns:
+        Each batch's chart indices and size indices.
+    """
+    loader.set_epoch(epoch)
+    return list(loader.batch_sampler)
+
+
 def _tensors(batch: Batch) -> list[torch.Tensor]:
     """List every tensor of a batch in a fixed order.
 
@@ -135,6 +174,18 @@ def test_core_does_not_import_torch() -> None:
         ],
         check=True,
     )
+
+
+def test_loader_names_the_missing_torch_extra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hide torch in this process, as an environment without the extra has it."""
+    monkeypatch.setitem(sys.modules, "torch", None)
+    for name in [name for name in sys.modules if name.startswith("synth_plot.torch")]:
+        monkeypatch.delitem(sys.modules, name)
+    data = synth_plot.Dataset.online(synth_plot.Generator("extra"), 1)
+    with pytest.raises(ImportError, match=r"synth-plot\[torch\]"):
+        loading().loader(data, batch_size=1)
 
 
 def test_root_package_does_not_reexport_torch_names() -> None:
@@ -274,6 +325,21 @@ def test_scalar_and_array_strides_round_the_canvas_alike() -> None:
         )
         batch = Collate(defn, "train")([defn.prepare(sample, split="train")])
         assert batch.image.shape[-2:] == (192, 192)
+
+
+def test_loader_batches_follow_the_stride_type() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch.batch import FieldTensor
+
+    data = _online(2)
+    scalar = loading(fields=["binary"], options={"binary": {"strides": 1}})
+    table = loading(fields=["binary"], options={"binary": {"strides": [1]}})
+    one = next(iter(scalar.loader(data, batch_size=2)))
+    both = next(iter(table.loader(data, batch_size=2)))
+    assert isinstance(one.fields["binary"], FieldTensor)
+    level = both.fields["binary"]
+    assert isinstance(level, dict) and list(level) == [1]
+    assert level[1].target.shape == one.fields["binary"].target.shape
 
 
 def test_predict_batch_has_image_valid_and_transform_only() -> None:
@@ -920,6 +986,274 @@ def test_distributed_training_and_evaluation_batch_counts() -> None:
     assert not list(EpochSampler([], seed="ranks", rank=1, num_replicas=2))
 
 
+def test_loader_trains_a_tiny_model() -> None:
+    torch = pytest.importorskip("torch")
+    from synth_plot import Dataset, Loading, load_config
+
+    config = load_config(settings=("space.sizes=[[192,128]]", "space.quality=[]"))
+    data = Dataset.online(config, 6, split="train")
+    defn = Loading.load(
+        table={
+            "fields": ["centerline", "boxes"],
+            "geometry": {"mode": "letterbox", "size": {"width": 128, "height": 128}},
+            "options": {
+                "centerline": {"strides": [1, 4]},
+                "boxes": {"format": "cxcywh", "frame": "image"},
+            },
+        }
+    )
+    batch = next(iter(defn.loader(data, batch_size=3)))
+    line = batch.fields["centerline"][4]
+    logits = torch.nn.Conv2d(3, 1, 4, stride=4)(batch.image.float() / 255)
+    supervised = line.supervised.any(1)
+    loss = torch.nn.functional.binary_cross_entropy_with_logits(
+        logits[:, 0][supervised], line.target.any(1)[supervised].float()
+    )
+    assert torch.isfinite(loss)
+    boxes = batch.fields["boxes"].boxes[batch.fields["boxes"].present]
+    assert len(boxes) and bool(((boxes >= 0) & (boxes <= 1)).all())
+
+
+def test_batch_sizes_are_shared_and_repeatable() -> None:
+    from itertools import islice
+
+    pytest.importorskip("torch")
+    from synth_plot.loading.geometry import choose_size
+
+    data = _online(16)
+    defn = _sized("batch")
+    loader = defn.loader(data, batch_size=2)
+    first = _keys(loader)
+    assert len(first) == len(loader) == 8
+    draws = [{size_index for _, size_index in batch} for batch in first]
+    assert all(len(sizes) == 1 for sizes in draws)
+    assert set.union(*draws) == {0, 1}
+    assert _keys(loader) == first
+    assert _keys(defn.loader(data, batch_size=2)) == first
+    assert [
+        {size_index for _, size_index in batch} for batch in _keys(loader, 1)
+    ] != draws
+    assert _keys(defn.loader(data, batch_size=2, seed="other")) != first
+    loader.set_epoch(0)
+    for batch, keys in zip(islice(loader, 2), first, strict=False):
+        size = defn.geometry.size[
+            next(size_index for _, size_index in keys if size_index is not None)
+        ]
+        assert tuple(batch.image.shape[-2:]) == (size.height, size.width)
+        assert [source.index for source in batch.source] == [i for i, _ in keys]
+    chart_rule = _sized("chart")
+    charts = chart_rule.loader(data, batch_size=2)
+    assert {size_index for batch in _keys(charts) for _, size_index in batch} == {None}
+    mixed = next(iter(charts))
+    for transform, source in zip(mixed.transform, mixed.source, strict=True):
+        own = choose_size(chart_rule.geometry, key=source.sample_id)
+        size = chart_rule.geometry.size[own]
+        assert transform.warp.size == (size.width, size.height)
+
+
+def test_evaluation_uses_the_first_size_and_no_shuffle() -> None:
+    pytest.importorskip("torch")
+    data = _online(5, split="validation")
+    defn = _sized("batch")
+    loader = defn.loader(data, batch_size=2)
+    expected = [[(0, 0), (1, 0)], [(2, 0), (3, 0)], [(4, 0)]]
+    assert _keys(loader, 3) == expected and len(loader) == 3
+    batch = next(iter(loader))
+    assert tuple(batch.image.shape[-2:]) == (128, 128)
+    assert batch.split == "validation"
+    with pytest.raises(ValueError, match="each sample exactly once"):
+        defn.loader(data, batch_size=2, drop_last=True)
+
+
+def test_training_drops_the_last_partial_batch_on_request() -> None:
+    pytest.importorskip("torch")
+    data = _online(5)
+    defn = loading(fields=["binary"])
+    for drop, sizes in ((False, [2, 2, 1]), (True, [2, 2])):
+        loader = defn.loader(data, batch_size=2, drop_last=drop)
+        assert [len(batch) for batch in _keys(loader)] == sizes
+        assert len(loader) == len(sizes)
+    for drop, sizes in ((False, [2, 1]), (True, [2])):
+        for rank in range(2):
+            loader = defn.loader(
+                data, batch_size=2, drop_last=drop, rank=rank, world_size=2
+            )
+            assert [len(batch) for batch in _keys(loader)] == sizes
+    ahead = defn.loader(data, batch_size=2, workers=1, prefetch_factor=3)
+    assert ahead.prefetch_factor == 3
+
+
+def test_aspect_batches_stay_within_one_group_in_epoch_order() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.loading.geometry import aspect_group
+    from synth_plot.torch import EpochSampler
+
+    data = _online(9, "space.sizes=[[192,128],[128,192],[200,120]]")
+    defn = _sized("aspect")
+    generator = data.source
+    assert isinstance(generator, synth_plot.Generator)
+    groups = [
+        aspect_group(defn.geometry, generator.spec(index).content.size)
+        for index in range(len(data))
+    ]
+    assert set(groups) == {0, 1}
+    loader = defn.loader(data, batch_size=2)
+    keys = _keys(loader, 2)
+    assert len(keys) == len(loader)
+    assert sorted(index for batch in keys for index, _ in batch) == list(range(9))
+    order = EpochSampler(data, seed=data.identity)
+    order.set_epoch(2)
+    epoch = list(order)
+    for batch in keys:
+        assert {size_index for _, size_index in batch} == {groups[batch[0][0]]}
+        assert all(groups[index] == size_index for index, size_index in batch)
+    for group in (0, 1):
+        mine = [
+            index
+            for batch in keys
+            for index, size_index in batch
+            if size_index == group
+        ]
+        assert mine == [index for index in epoch if groups[index] == group]
+    first = next(iter(defn.loader(data, batch_size=2)))
+    size = defn.geometry.size[groups[first.source[0].index]]
+    assert tuple(first.image.shape[-2:]) == (size.height, size.width)
+
+
+def test_aspect_batches_drop_and_deal_by_hand() -> None:
+    pytest.importorskip("torch")
+    from synth_plot.torch import EpochSampler, SizedBatchSampler
+
+    defn = _sized("aspect")
+
+    def sizes(index: int) -> tuple[int, int]:
+        return (200, 100) if index < 4 else (90, 100)
+
+    def batches(drop: bool, rank: int = 0, replicas: int = 1) -> list[list[int]]:
+        order = EpochSampler(
+            range(7), seed="hand", rank=rank, num_replicas=replicas, drop_last=drop
+        )
+        sampler = SizedBatchSampler(
+            order,
+            batch_size=2,
+            loading=defn,
+            split="train",
+            seed="hand",
+            drop_last=drop,
+            source_size=sizes,
+        )
+        keys = list(sampler)
+        assert len(keys) == len(sampler)
+        for batch in keys:
+            assert {size_index for _, size_index in batch} == {
+                1 if batch[0][0] < 4 else 0
+            }
+        return [[index for index, _ in batch] for batch in keys]
+
+    assert sorted(map(len, batches(False))) == [1, 2, 2, 2]
+    assert sorted(map(len, batches(True))) == [2, 2, 2]
+    assert [len(batches(False, rank, 2)) for rank in range(2)] == [2, 2]
+    assert [len(batches(True, rank, 2)) for rank in range(2)] == [1, 1]
+    order = EpochSampler(range(3), seed="hand")
+    with pytest.raises(ValueError, match="source size"):
+        list(
+            SizedBatchSampler(
+                order,
+                batch_size=2,
+                loading=defn,
+                split="train",
+                seed="s",
+                drop_last=False,
+            )
+        )
+    with pytest.raises(ValueError, match="positive integer"):
+        SizedBatchSampler(
+            order, batch_size=0, loading=defn, split="train", seed="s", drop_last=False
+        )
+
+
+def test_distributed_ranks_get_disjoint_charts() -> None:
+    pytest.importorskip("torch")
+    data = _online(6)
+    defn = loading(fields=["binary"])
+    parts = [
+        _keys(defn.loader(data, batch_size=2, rank=rank, world_size=2))
+        for rank in range(2)
+    ]
+    assert [len(part) for part in parts] == [2, 2]
+    first, second = ({index for batch in part for index, _ in batch} for part in parts)
+    assert not first & second and first | second == set(range(6))
+
+
+def test_aspect_ranks_equal_batch_counts_cover_all_one_size_per_batch() -> None:
+    pytest.importorskip("torch")
+    data = _online(7, "space.sizes=[[192,128],[128,192]]")
+    aspect = [
+        _keys(_sized("aspect").loader(data, batch_size=2, rank=rank, world_size=2))
+        for rank in range(2)
+    ]
+    assert len(aspect[0]) == len(aspect[1])
+    seen = {index for part in aspect for batch in part for index, _ in batch}
+    assert seen == set(range(7))
+    assert all(
+        len({size_index for _, size_index in batch}) == 1 for p in aspect for batch in p
+    )
+
+
+def test_loader_reads_rank_from_torch_distributed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    torch = pytest.importorskip("torch")
+    distributed = torch.distributed
+    monkeypatch.setattr(distributed, "is_available", lambda: True)
+    monkeypatch.setattr(distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(distributed, "get_rank", lambda: 1)
+    monkeypatch.setattr(distributed, "get_world_size", lambda: 2)
+    data = _online(6)
+    loader = loading(fields=["binary"]).loader(data, batch_size=2)
+    order = loader.batch_sampler.order
+    assert (order.rank, order.num_replicas, order.seed) == (1, 2, data.identity)
+    assert loader.pin_memory == torch.cuda.is_available()
+    assert not loader.persistent_workers
+    other = loading(fields=["binary"]).loader(data, batch_size=2, rank=0)
+    assert (other.batch_sampler.order.rank, other.batch_sampler.order.num_replicas) == (
+        0,
+        2,
+    )
+
+
+def test_spawned_workers_match_in_process_batches() -> None:
+    torch = pytest.importorskip("torch")
+    data = _online(4)
+    defn = loading(fields=["binary", "keypoints", "boxes"])
+    local = list(defn.loader(data, batch_size=2))
+    loader = defn.loader(data, batch_size=2, workers=2, multiprocessing_context="spawn")
+    assert loader.persistent_workers
+    spawned = list(loader)
+    del loader
+    assert len(spawned) == len(local) == 2
+    for left, right in zip(spawned, local, strict=True):
+        assert left.source == right.source and left.transform == right.transform
+        for one, two in zip(_tensors(left), _tensors(right), strict=True):
+            assert torch.equal(one, two)
+    with pytest.raises(KeyError, match="train split does not load 'points'"):
+        _ = spawned[0].fields["points"]
+
+
+def test_describe_reports_fingerprints() -> None:
+    pytest.importorskip("torch")
+    data = _online(3)
+    defn = loading(fields=["binary"])
+    loader = defn.loader(data, batch_size=2)
+    assert loader.describe() == {
+        "loading": defn.fingerprint(),
+        "dataset": data.identity,
+        "split": "train",
+        "count": 3,
+        "synth_plot": synth_plot.__version__,
+    }
+
+
 def test_sparse_series_ids_collate_in_their_slots() -> None:
     torch = pytest.importorskip("torch")
     from synth_plot.torch import Collate
@@ -1069,6 +1403,56 @@ def test_batch_rejects_float64_coordinates_for_mps_before_moving() -> None:
         assert torch.equal(tensor, kept)
     cpu = batch.to("cpu", coordinates=torch.float64)
     assert [t.dtype for t in _tensors(cpu)] == [t.dtype for t in before]
+
+
+def test_record_batches_move_to_mps() -> None:
+    torch = pytest.importorskip("torch")
+    if not torch.backends.mps.is_available():
+        pytest.skip("needs an MPS device")
+    from synth_plot.torch.batch import BoxBatch
+
+    data = synth_plot.Dataset.online(
+        synth_plot.Generator(
+            "mps", space=synth_plot.SplitSpace(sizes=((192, 128),), quality=())
+        ),
+        2,
+    )
+    defn = loading(fields=["binary", "keypoints", "points", "boxes", "plot_box"])
+    batch = next(iter(defn.loader(data, batch_size=2)))
+    moved = batch.to("mps")
+    assert all(tensor.device.type == "mps" for tensor in _tensors(moved))
+    boxes = moved.fields["boxes"]
+    assert isinstance(boxes, BoxBatch) and boxes.boxes.dtype == torch.float32
+    host = batch.fields["boxes"]
+    assert isinstance(host, BoxBatch)
+    torch.testing.assert_close(boxes.boxes.cpu(), host.boxes.float())
+
+
+def test_online_and_archive_loaders_give_identical_batches(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+
+    space = synth_plot.SplitSpace(sizes=((384, 256), (192, 128)), quality=())
+    source = synth_plot.Generator("parity", space=space)
+    synth_plot.write_dataset(source, tmp_path / "zip", 6)
+    online = synth_plot.Dataset.online(source, 6)
+    archive = synth_plot.Dataset.offline(tmp_path / "zip")
+    assert online.identity != archive.identity
+    sizes = [{"width": 128, "height": 128}, {"width": 160, "height": 96}]
+    defn = loading(
+        fields=["binary", "centerline", "keypoints", "points", "boxes"],
+        geometry={"mode": "letterbox", "size": sizes, "choose": "batch"},
+    )
+    loaders = [
+        defn.loader(data, batch_size=2, seed="shared") for data in (online, archive)
+    ]
+    keys = _keys(loaders[0])
+    assert keys == _keys(loaders[1]) and len(keys) == 3
+    assert {size_index for batch in keys for _, size_index in batch} == {0, 1}
+    for left, right in zip(*loaders, strict=True):
+        assert left.source == right.source and left.transform == right.transform
+        assert list(left.fields) == list(right.fields)
+        for a, b in zip(_tensors(left), _tensors(right), strict=True):
+            assert a.dtype == b.dtype and torch.equal(a, b)
 
 
 def test_mixed_letterboxed_batch_maps_records_back_to_source() -> None:

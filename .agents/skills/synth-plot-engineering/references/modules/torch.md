@@ -1,5 +1,23 @@
 # PyTorch adapter
 
+Start with `Loading.loader`, which imports `build_loader` from `loader.py` only when called. `build_loader` wraps the dataset in `Prepared`, orders it with `EpochSampler`, batches that order with `SizedBatchSampler`, and returns a `Loader`. `Collate` in `collation.py` pads the prepared items into a `Batch`, which `batch.py` owns with its `Chart` and `SeriesView` selections. `Loading` in `loading/definition.py` holds the definition that every part checks. The [usage guide](../../../../../docs/usage.md) states the public behavior.
+
+## Loader
+
+`loader.py` builds the loader of one split.
+
+- `build_loader` takes the split from `dataset.split`, the seed from `dataset.identity` unless one is given, and the rank and world size from `torch.distributed` when it is initialized.
+- `Loader` is the `DataLoader` subclass that owns the one cast of `Prepared` to a torch `Dataset`. It uses persistent workers when `workers > 0`, takes `pin_memory` from `torch.cuda.is_available()` by default, and has `set_epoch` and `describe()`. `describe()` reports the `loading` fingerprint, the `dataset` identity, the `split`, the `count`, and the `synth_plot` version.
+- Keep spawned-worker tests to two workers and a few charts.
+
+## Sampling
+
+`sampler.py` orders the charts and batches them with their output size indices.
+
+- `EpochSampler` shuffles only `train`, and `SizedBatchSampler` draws size indices only from `split_geometry(split).size`. One size gives 0. `batch` draws `choose_size` from `seed:epoch:rank:batch`. `chart` gives None, and `Prepared` passes it to `prepare`, which draws by the sample ID.
+- `aspect` reads each chart's size once through the `source_size` that `build_loader` passes, `Dataset.source_size`, which resolves a generator's spec without rendering and reads an archive chart. It groups the charts with `aspect_group` and forms batches within each group in the epoch order of all charts. It deals the batches to the replicas in turn, repeating or truncating to a multiple of the replicas in training like `EpochSampler`.
+- Verify equal training batch counts of `EpochSampler` with the torch extra.
+
 ## Collation
 
 `Collate(loading, split)` in `collation.py` is the collation function of `Prepared` items.
@@ -25,11 +43,17 @@
 | [`torch/__init__.py`](../../../../../src/synth_plot/torch/__init__.py) | Optional PyTorch adapter. Import this module after installing the torch extra. |
 | [`torch/batch.py`](../../../../../src/synth_plot/torch/batch.py) | Hold a padded batch of one split, with its field tensors and records, and select charts and series from it. |
 | [`torch/collation.py`](../../../../../src/synth_plot/torch/collation.py) | Pad prepared charts of one split into a batch of dense fields, records, and series slots. |
+| [`torch/loader.py`](../../../../../src/synth_plot/torch/loader.py) | Build a data loader of one split in one call. |
+| [`torch/sampler.py`](../../../../../src/synth_plot/torch/sampler.py) | Order charts for an epoch across distributed replicas, and batch them with their output size indices. |
 | [`torch/types.py`](../../../../../src/synth_plot/torch/types.py) | Field types for padded PyTorch batches, the batch, chart, and series field unions, `BoxCoding`, `BatchKeys`, and `LoaderOptions`. |
 
 Focused checks are in [`tests/test_torch.py`](../../../../../tests/test_torch.py). It prepares charts with the shared helpers in [`tests/loading_support.py`](../../../../../tests/loading_support.py).
 
+- Loader: `test_loader_trains_a_tiny_model`, `test_describe_reports_fingerprints`, `test_loader_reads_rank_from_torch_distributed`, and `test_spawned_workers_match_in_process_batches`, which also pins pickling into spawned workers.
+- Sampling: `test_batch_sizes_are_shared_and_repeatable`, `test_evaluation_uses_the_first_size_and_no_shuffle`, `test_aspect_batches_stay_within_one_group_in_epoch_order`, `test_aspect_batches_drop_and_deal_by_hand`, `test_distributed_ranks_get_disjoint_charts`, and `test_aspect_ranks_equal_batch_counts_cover_all_one_size_per_batch`.
+- Whole entry points: `test_online_and_archive_loaders_give_identical_batches` compares a generator's loader with its ZIP archive's under one explicit `seed` for a whole epoch. `test_mixed_letterboxed_batch_maps_records_back_to_source` decodes a keypoint, a point, and a box of each chart in a mixed-size 512 × 512 batch to source pixels within 1e-6 px with `rtol=0`.
 - Collation: `test_predict_batch_has_image_valid_and_transform_only`, `test_collate_rejects_items_of_another_definition`, `test_batched_scalar_stride_gives_one_level`, `test_batched_array_strides_give_a_stride_table`, `test_dense_fields_keep_their_layout_dtype_and_zeros`, `test_canvas_frame_uses_the_padded_canvas`, `test_canvas_frame_scales_points_and_boxes`, and `test_wrong_record_types_name_the_field`.
+- Batches: `test_batch_rejects_float64_coordinates_for_mps_before_moving` (checked without MPS hardware), `test_batch_moves_coordinates_in_a_chosen_dtype`, `test_batch_casts_coordinates_again_after_a_cast`, and on a Mac `test_record_batches_move_to_mps`. Selection: `test_missing_field_names_the_split`, `test_batch_index_and_slice_are_views`, `test_series_view_gathers_one_series`, `test_series_view_skips_padded_slots_and_absent_fields`, `test_unpadded_crops_to_the_chart`, and `test_chart_source_identifies_the_chart`.
 
 ```related-files
 [torch]

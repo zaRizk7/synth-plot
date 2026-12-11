@@ -1,9 +1,10 @@
 """Field types for padded PyTorch batches, box codings, batch keys, and loader options."""
 
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Required, TypedDict
 
 import torch
 
+from ..loading.types import ChartKey
 from ..sample.coordinates import Coordinates
 from ..utils.metadata import describe_field
 
@@ -29,6 +30,21 @@ type ChartField = (
     | Coordinates
 )
 type SeriesField = FieldTensor | dict[int, FieldTensor] | PointBatch
+type BatchKeys = list[ChartKey]
+
+
+class LoaderOptions(TypedDict, total=False):
+    """Keyword options of `Loading.loader`, as `build_loader` takes them."""
+
+    batch_size: Required[int]
+    workers: int
+    seed: str | None
+    drop_last: bool
+    prefetch_factor: int | None
+    pin_memory: bool | None
+    rank: int | None
+    world_size: int | None
+    multiprocessing_context: str | None
 
 
 type _Split = Annotated[str, describe_field("Split that the charts were prepared for.")]

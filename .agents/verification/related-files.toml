@@ -389,6 +389,8 @@ files = [
     "src/synth_plot/torch/__init__.py",
     "src/synth_plot/torch/batch.py",
     "src/synth_plot/torch/collation.py",
+    "src/synth_plot/torch/loader.py",
+    "src/synth_plot/torch/sampler.py",
     "src/synth_plot/torch/types.py",
     "tests/loading_support.py",
     "tests/test_torch.py",

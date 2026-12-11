@@ -1,5 +1,7 @@
 # Loader definition
 
+Start with `Loading.load` in `definition.py`. It reads the packaged defaults in `configs/default/loading.toml`, then files, a table, and dotted settings, with the shared overlay helpers in `config/loader.py`. `Loading.prepare` turns one chart into an `Item`, `Loading.encode` converts its records to frames, and `Loading.loader` builds the PyTorch loader. Keep tunable values in `loading.toml` and fixed vocabularies, such as `BOX_CLASSES`, beside their code. The package imports neither torch nor SciPy, and only `Loading.loader` imports the torch layer, when it is called. The root package exports `Loading` and `load_config`. The [usage guide](../../../../../docs/usage.md) states the public behavior of each field.
+
 ## Definition
 
 `definition.py` owns the definition and its checks.
