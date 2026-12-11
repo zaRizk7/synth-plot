@@ -207,7 +207,7 @@ build a PyTorch loader of one split in one call.
 from synth_plot import Dataset, Loading, load_config
 
 config = load_config("plots.toml")
-train = Dataset.online(config, 64, split="train")  # or Dataset.offline("data/train")
+charts = Dataset.online(config, 64, split="train")  # or Dataset.offline("data/train")
 loading = Loading.load(
     table={
         "fields": ["centerline", "boxes"],
@@ -215,14 +215,24 @@ loading = Loading.load(
         "options": {"centerline": {"strides": [1, 8]}},
     }
 )
-loader = loading.loader(train, batch_size=8, workers=4)
-for epoch in range(10):
-    loader.set_epoch(epoch)
-    for batch in loader:
-        images = batch.image.float() / 255  # N × 3 × H × W
-        line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
-        boxes = batch.fields["boxes"]  # .boxes, .labels, .present
+
+
+def train() -> None:
+    loader = loading.loader(charts, batch_size=8, workers=4)
+    for epoch in range(10):
+        loader.set_epoch(epoch)
+        for batch in loader:
+            images = batch.image.float() / 255  # N × 3 × H × W
+            line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
+            boxes = batch.fields["boxes"]  # .boxes, .labels, .present
+
+
+if __name__ == "__main__":
+    train()
 ```
+
+Workers start in fresh processes on macOS, which import the script again,
+so start the loop under `if __name__ == "__main__":`.
 
 `Loading.loader` returns a `Loader`, a `DataLoader` subclass that yields one
 `Batch` per step. The dataset's `split` selects the fields and the geometry.
@@ -250,6 +260,20 @@ for epoch in range(10):
 
 A `Loading` holds dicts, so it is unhashable. Do not use it as a cache or
 dict key. Use `loading.fingerprint()` instead.
+
+### Geometry modes
+
+`geometry.mode` places each chart in its output size. Every mode pads the
+batch canvas to `pad_multiple` with `fill`.
+
+| `mode` | Placement | Reads `size` and `choose` | Reads `align` |
+| --- | --- | --- | --- |
+| `none` (default) | Keeps the chart at its own size. | No | No |
+| `resize` | Stretches the chart to the size. | Yes | No |
+| `letterbox` | Fits the chart inside the size and fills the borders with `fill`. | Yes | Yes |
+| `shorter_side` | Scales the shorter side to the size's shorter side, unless the longer side would exceed the size's longer side. The output is the scaled chart. | Yes | No |
+
+`none` ignores `size`, `choose`, and `align` without a warning.
 
 ### Output sizes
 
@@ -300,7 +324,7 @@ coordinate options under `[options.<name>]`.
 | --- | --- |
 | `pixels` | Output image pixels, with the origin at the top left. |
 | `source_pixels` | Pixels of the source chart, before placement. |
-| `image` | Normalized by the chart's own region in the output, without letterbox borders or batch padding. |
+| `image` | Normalized by the chart's own region in the output, without letterbox borders or batch padding. With `centers`, it counts the source chart's pixel centres: 0 and 1 are the centres of the source chart's first and last pixels, mapped into the output. |
 | `canvas` | Normalized by the padded batch canvas. It depends on the other charts in the batch. |
 | `plot_area` | 0 to 1 over the axes box, with the origin at the bottom left and y up. |
 | `centered` | -0.5 to 0.5 around the centre of the axes box, with y up. |
@@ -429,11 +453,16 @@ sides, raises `ValueError`.
 ```python
 from synth_plot.torch import convert_boxes
 
-truth = batch.fields["boxes"].boxes  # loaded with format "cxcywh", frame "pixels"
-deltas = convert_boxes(truth, "cxcywh", "dxdydwdh", reference=predicted)
+boxes = batch.fields["boxes"]  # loaded with format "cxcywh", frame "pixels"
+usable = boxes.present & boxes.in_frame  # padding and clipped-out boxes have no area
+truth = boxes.boxes[usable]
+deltas = convert_boxes(truth, "cxcywh", "dxdydwdh", reference=predicted[usable])
 ```
 
-The reference is usually a prediction, so make the deltas in the loss.
+Select the boxes with `present` and `in_frame` first. A padded or clipped-out
+box has zero width, and its `dw` would be `-inf`. The reference boxes must
+have a positive width and height, or `convert_boxes` raises. The reference is
+usually a prediction, so make the deltas in the loss.
 
 ### Custom loops
 
