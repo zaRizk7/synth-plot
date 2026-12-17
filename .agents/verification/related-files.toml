@@ -364,6 +364,7 @@ files = [
     "tests/conftest.py",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
+    "tests/test_eval_contracts.py",
     "tests/test_related_review.py",
     "tools/benchmark_profiles.py",
     "tools/calibrate.py",

@@ -25,7 +25,7 @@ responsibility. Keep each operation with the subsystem that owns it.
 variables that Git exports to hooks. The `pre-push` hook can then run the
 suite without the git fixtures writing to the pushed repository.
 
-Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py).
+Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py), [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py).
 
 ```related-files
 [tooling]
@@ -52,6 +52,7 @@ files = [
     "tests/conftest.py",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
+    "tests/test_eval_contracts.py",
     "tests/test_related_review.py",
 ]
 ```

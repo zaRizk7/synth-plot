@@ -189,7 +189,12 @@ def _require_trailers(
 
 
 def validate(
-    message: str, paths: list[str], required: set[str], rules: dict[str, Any]
+    message: str,
+    paths: list[str],
+    required: set[str],
+    rules: dict[str, Any],
+    *,
+    own_every_path: bool = False,
 ) -> None:
     """Check the commit subject, body, and trailers against the project rules.
 
@@ -199,12 +204,16 @@ def validate(
         paths: Paths in series index order.
         required: Extra trailers required by the observed change.
         rules: Commit validation rules loaded from the project configuration.
+        own_every_path: Require the scope to own every changed path under
+            `src/synth_plot/`. Scope `synth_plot` owns all of them.
 
     Raises:
         ValueError: The subject, body, scope, or trailers fail validation.
     """
     lines = [line for line in message.strip().splitlines() if not line.startswith("#")]
-    breaking = _validate_subject(lines[0] if lines else "", paths, rules)
+    breaking = _validate_subject(
+        lines[0] if lines else "", paths, rules, own_every_path=own_every_path
+    )
     if len(lines) < 3 or lines[1]:
         raise ValueError("Use a blank line before commit trailers")
     trailers = _validate_trailers(_trailer_lines(lines[2:], rules), rules)
@@ -214,7 +223,9 @@ def validate(
         raise ValueError(f"Missing trailer: {', '.join(sorted(missing))}")
 
 
-def _validate_subject(subject: str, paths: list[str], rules: dict[str, Any]) -> bool:
+def _validate_subject(
+    subject: str, paths: list[str], rules: dict[str, Any], *, own_every_path: bool
+) -> bool:
     """Check the subject format and ownership scope.
 
     Returns:
@@ -230,6 +241,12 @@ def _validate_subject(subject: str, paths: list[str], rules: dict[str, Any]) -> 
         raise ValueError("Invalid commit subject")
     if match[2] not in _scopes(paths, rules):
         raise ValueError(f"Commit scope {match[2]!r} does not match the changed paths")
+    if own_every_path and match[2] != "synth_plot":
+        for path in paths:
+            if path.startswith("src/synth_plot/") and match[2] not in _scopes(
+                [path], rules
+            ):
+                raise ValueError(f"Commit scope {match[2]!r} does not own {path}")
     return bool(match[3])
 
 
@@ -451,6 +468,7 @@ def main() -> int:
                 paths,
                 _require_trailers(paths, before, after, changes, amend=amend),
                 rules,
+                own_every_path=True,
             )
             validate_reviews(text, amend=amend)
         else:

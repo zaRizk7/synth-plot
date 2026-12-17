@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterator
 from importlib import import_module
 from importlib.metadata import packages_distributions
 from importlib.util import find_spec
@@ -30,6 +31,17 @@ STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
 # The core gate cannot import the torch layer; the full gate measures it.
 CORE_OMIT = ("synth_plot/torch",)
 _EXTRA_IMPORTS = {"metrics": ("scipy", "skimage"), "torch": ("torch",)}
+STRICT_PREFIXES = tuple(
+    path.removeprefix("src/synth_plot/")
+    for path in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "tool"
+    ]["synth_plot"]["gates"]["strict_paths"]
+)
+CONTAINER_BASES = ("dict", "list", "set", "frozenset", "tuple", "UserDict", "UserList")
+CONTAINER_EXCEPTIONS = (
+    ("loading/definition.py", "ReadOnlyDict"),
+    ("torch/batch.py", "BatchFields"),
+)
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
@@ -43,6 +55,155 @@ def command(*args: str, env: dict[str, str] | None = None) -> None:
     """
     print("+", " ".join(args), flush=True)
     subprocess.run(args, cwd=ROOT, check=True, env=env)
+
+
+def source_trees(
+    root: Path, *, strict: bool = False
+) -> Iterator[tuple[str, ast.Module]]:
+    """Parse the source files, or only the files in the strict paths.
+
+    Yields:
+        The POSIX path relative to the root and the syntax tree of each file.
+    """
+    for path in sorted(root.rglob("*.py")):
+        where = path.relative_to(root).as_posix()
+        if not strict or where.startswith(STRICT_PREFIXES):
+            yield where, ast.parse(path.read_text(encoding="utf-8"))
+
+
+def project_imports(tree: ast.AST) -> Iterator[ast.ImportFrom]:
+    """Find the relative and `synth_plot` from-imports in a syntax tree.
+
+    Yields:
+        Each project import node.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (
+            node.level or (node.module or "").split(".")[0] == "synth_plot"
+        ):
+            yield node
+
+
+def check_private_modules(root: Path) -> None:
+    """Check that no module file has a private name.
+
+    Raises:
+        ValueError: A `_*.py` file other than `__init__.py` and `__main__.py`.
+    """
+    for path in sorted(root.rglob("_*.py")):
+        if path.name not in ("__init__.py", "__main__.py"):
+            raise ValueError(f"Private module {path.relative_to(root).as_posix()}")
+
+
+def check_private_imports(root: Path) -> None:
+    """Check that the strict paths import no private name of another module.
+
+    Raises:
+        ValueError: A project import names a `_x` outside a `types` module.
+    """
+    for where, tree in source_trees(root, strict=True):
+        for node in project_imports(tree):
+            if (node.module or "").rpartition(".")[2] == "types":
+                continue
+            for alias in node.names:
+                if alias.name.startswith("_"):
+                    raise ValueError(
+                        f"Private name {alias.name} imported in {where}:{node.lineno}"
+                    )
+
+
+def check_reexports(root: Path) -> None:
+    """Check that each relative import comes from the module that defines the name.
+
+    Raises:
+        ValueError: A module only imports a name that another module takes from it.
+    """
+    for where, tree in source_trees(root):
+        for node in project_imports(tree):
+            if not node.level or not node.module:
+                continue
+            base = (root / where).parents[node.level - 1]
+            target = base.joinpath(*node.module.split(".")).with_suffix(".py")
+            if not target.is_file():
+                continue
+            body = ast.parse(target.read_text(encoding="utf-8")).body
+            imported = {
+                alias.asname or alias.name
+                for statement in body
+                if isinstance(statement, ast.Import | ast.ImportFrom)
+                for alias in statement.names
+            }
+            for alias in node.names:
+                if alias.name in imported:
+                    raise ValueError(
+                        f"Re-export of {alias.name} in {where}:{node.lineno}"
+                    )
+
+
+def check_container_bases(root: Path) -> None:
+    """Check that no class derives from a builtin container.
+
+    Raises:
+        ValueError: A class base is a container type that has no exception.
+    """
+    for where, tree in source_trees(root):
+        for node in ast.walk(tree):
+            if (
+                not isinstance(node, ast.ClassDef)
+                or (where, node.name) in CONTAINER_EXCEPTIONS
+            ):
+                continue
+            for base in node.bases:
+                name = ast.unparse(base).split("[")[0].rpartition(".")[2]
+                if name in CONTAINER_BASES:
+                    raise ValueError(
+                        f"Class {node.name} derives from {name} in {where}:{node.lineno}"
+                    )
+
+
+def check_function_imports(root: Path) -> None:
+    """Check that the strict paths import project modules at module level.
+
+    Raises:
+        ValueError: A function body contains a project import.
+    """
+    for where, tree in source_trees(root, strict=True):
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+                for node in project_imports(function):
+                    raise ValueError(
+                        f"Project import in {function.name} in {where}:{node.lineno}"
+                    )
+
+
+def check_torch_layer(where: str, tree: ast.Module) -> None:
+    """Check that only the torch package imports `synth_plot.torch` at runtime.
+
+    Raises:
+        ValueError: A relative import resolves into the torch package.
+    """
+    guarded = {
+        id(node)
+        for block in ast.walk(tree)
+        if isinstance(block, ast.If) and ast.unparse(block.test) == "TYPE_CHECKING"
+        for statement in block.body
+        for node in ast.walk(statement)
+    }
+    parts = where.split("/")
+    for node in project_imports(tree):
+        if not node.level or id(node) in guarded:
+            continue
+        package = parts[: len(parts) - node.level]
+        module = node.module.split(".") if node.module else []
+        for alias in node.names:
+            if (
+                [*package, *module, alias.name][0] == "torch"
+                and parts[0] != "torch"
+                and (where, alias.name) != ("loading/definition.py", "build_loader")
+            ):
+                raise ValueError(
+                    f"Layer boundary for {ast.unparse(node)} in {where}:{node.lineno}"
+                )
 
 
 def layering(root: Path) -> set[str]:
@@ -63,7 +224,9 @@ def layering(root: Path) -> set[str]:
         relative = path.relative_to(root)
         owner = relative.parts[0].removesuffix(".py")
         where = relative.as_posix()
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        check_torch_layer(where, tree)
+        for node in ast.walk(tree):
             if isinstance(node, ast.TypeAlias) and path.name != "types.py":
                 raise ValueError(
                     f"Type alias {node.name.id} in {where}:{node.lineno} belongs "
@@ -258,7 +421,16 @@ def verify(mode: str) -> None:
         if mode in ("core", "all"):
             command(sys.executable, "-m", "ruff", "format", "--check", ".")
             command(sys.executable, "-m", "ruff", "check", ".")
-            imports = layering(ROOT / "src/synth_plot")
+            source = ROOT / "src/synth_plot"
+            imports = layering(source)
+            for check in (
+                check_private_modules,
+                check_private_imports,
+                check_reexports,
+                check_container_bases,
+                check_function_imports,
+            ):
+                check(source)
             check_project_references(imports)
             command(sys.executable, "-m", "bandit", "-q", "-r", "src")
         if mode == "all":
