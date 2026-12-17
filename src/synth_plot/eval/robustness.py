@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 from msgspec import Struct, convert, field
 
-from ..fields.masks import mask_iou
 from ..sample.records import Profile, Sample
 from ..sample.types import JSON
 from ..sampling.keys import SampleKey
+from ..utils.masks import mask_iou
 from ..utils.workers import ordered_spawn
 from ..views.corruptions import Catalog, ReportSettings, Step, catalog, view_pair
 from ..views.transforms import Warp, warp_sample

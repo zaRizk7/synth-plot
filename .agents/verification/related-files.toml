@@ -289,6 +289,7 @@ files = [
     "src/synth_plot/split/quotas.py",
     "src/synth_plot/split/reference.py",
     "src/synth_plot/split/types.py",
+    "src/synth_plot/utils/masks.py",
     "tests/test_evaluation_splits.py",
     "tests/test_release.py",
 ]
@@ -411,6 +412,7 @@ files = [
     "src/synth_plot/utils/digest.py",
     "src/synth_plot/utils/files.py",
     "src/synth_plot/utils/images.py",
+    "src/synth_plot/utils/masks.py",
     "src/synth_plot/utils/metadata.py",
     "src/synth_plot/utils/resources.py",
     "src/synth_plot/utils/serialization.py",

@@ -11,6 +11,7 @@ Use the owning function for assignment, digest, serialization, image, path, and 
 | [`utils/digest.py`](../../../../../src/synth_plot/utils/digest.py) | Content and identity digests shared across the package. |
 | [`utils/files.py`](../../../../../src/synth_plot/utils/files.py) | Manage temporary files on the destination filesystem. |
 | [`utils/images.py`](../../../../../src/synth_plot/utils/images.py) | Encode PNG files and decode RGB pixel arrays. |
+| [`utils/masks.py`](../../../../../src/synth_plot/utils/masks.py) | Compute the mask overlap used by evaluation, the split audit, and `fields.masks`. |
 | [`utils/metadata.py`](../../../../../src/synth_plot/utils/metadata.py) | Build Python metadata for record fields. |
 | [`utils/resources.py`](../../../../../src/synth_plot/utils/resources.py) | Locate bundled files in source and installed distributions. |
 | [`utils/serialization.py`](../../../../../src/synth_plot/utils/serialization.py) | Encode project JSON and preserve the original identity and archive bytes. |
