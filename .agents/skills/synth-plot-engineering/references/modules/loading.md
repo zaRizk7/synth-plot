@@ -26,6 +26,7 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 
 - `encode_points` and `encode_boxes` take output pixels and return values in the selected frame. `decode_points` and `decode_boxes` take values in the selected frame and return output pixels. Boxes in output pixels are left, top, right, bottom, and encoded boxes follow the field's `format`, such as `xywh` or `cxcywh`. A `FrameContext` has a plot box and coordinates in output pixels. Box layout conversions use `utils.boxes.convert_boxes` after the loader coerces the input to float64.
 - The `plot_area` and `centered` frames take their map from `sample.coordinates.plot_origin_extent`, which `Coordinates.to_plot_area` also uses with `y_direction="up"`. The loader asks for `"down"` and computes no extent itself. It gives `1 / width`, `-1 / height`, `-left / width`, and `bottom / height` with `height` as `bottom - top`, so a degenerate box gives the same signed infinities, NaNs, and warnings as the base loader.
+- `points_to_source` and `boxes_to_source` take record arrays in any of the loader frames and return source pixel edges in the input namespace and device. Invalid slots keep their values.
 - The `image` and `canvas` frames with pixel centers divide by the axis size less one, so an axis of one pixel raises a `ValueError` naming the frame and the axis. `edges` takes any size.
 
 ## Records
@@ -65,7 +66,7 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 | --- | --- |
 | [`loading/__init__.py`](../../../../../src/synth_plot/loading/__init__.py) | Public imports for the loader definition and prepared charts. |
 | [`loading/definition.py`](../../../../../src/synth_plot/loading/definition.py) | Load and validate the loader definition, with its split rules and fingerprint. |
-| [`loading/frames.py`](../../../../../src/synth_plot/loading/frames.py) | Convert record points and boxes between output pixels and the coordinate frames. |
+| [`loading/frames.py`](../../../../../src/synth_plot/loading/frames.py) | Convert record points and boxes between output pixels and the coordinate frames. Use `points_to_source` and `boxes_to_source` for evaluation arrays. |
 | [`loading/geometry.py`](../../../../../src/synth_plot/loading/geometry.py) | Place a source chart in an output size, warp it with a valid mask, and choose its size. |
 | [`loading/maps.py`](../../../../../src/synth_plot/loading/maps.py) | Derive the ink and path fields at an output stride and their supervision masks. |
 | [`loading/prepare.py`](../../../../../src/synth_plot/loading/prepare.py) | Prepare one chart as an item of the fields its split loads, encode its records, and serve items as a dataset. |
@@ -88,6 +89,7 @@ files = [
     "configs/default/loading.toml",
     "docs/usage.md",
     "src/synth_plot/config/loader.py",
+    "src/synth_plot/eval/inputs.py",
     "src/synth_plot/fields/landmarks.py",
     "src/synth_plot/fields/masks.py",
     "src/synth_plot/fields/paths.py",
@@ -95,6 +97,7 @@ files = [
     "src/synth_plot/views/transforms.py",
     "tests/loading_support.py",
     "tests/test_eval_arrays.py",
+    "tests/test_eval_inputs.py",
     "tests/test_loading.py",
     "tests/test_views.py",
 ]

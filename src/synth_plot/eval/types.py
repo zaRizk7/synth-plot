@@ -1,10 +1,121 @@
-"""Types for series matches and robustness measurements."""
+"""Types for predictions, series matches, and robustness measurements."""
 
-from collections.abc import Sequence
-from typing import Annotated
+from collections.abc import Mapping, Sequence
+from typing import Annotated, Protocol, runtime_checkable
 
+from msgspec import Meta
+
+from ..loading.definition import CoordinateOptions
+from ..loading.frames import FrameContext
+from ..loading.geometry import Transform
+from ..loading.records import SourceRef
 from ..sample.types import JSON
 from ..utils.metadata import describe_field
+from ..utils.types import BoxCoding
+
+type BatchedPredictions[A] = Mapping[str, A | Mapping[int, A]]
+type _ReferenceThreshold = Annotated[
+    float,
+    Meta(ge=0, le=1),
+    describe_field("Default native mask threshold for reference recovery."),
+]
+type _PredictionSource = Annotated[
+    SourceRef, describe_field("Identity of the source chart.")
+]
+type _PredictionTransform = Annotated[
+    Transform | None,
+    describe_field("Placement of the chart. None uses identity placement."),
+]
+type _PredictionContext = Annotated[
+    FrameContext, describe_field("Original placement and chart coordinate frame.")
+]
+type _PredictionCanvas = Annotated[
+    tuple[int, int] | None,
+    describe_field("Padded canvas as (width, height) in output pixels, if known."),
+]
+type _DenseCanvas = Annotated[
+    tuple[int, int], describe_field("Grid canvas as (width, height) in output pixels.")
+]
+type _DenseValues[A] = Annotated[A, describe_field("Values on the native output grid.")]
+type _DensePresent[A] = Annotated[
+    bool | A,
+    describe_field("Availability of the field or Boolean flags for its series slots."),
+]
+type _DenseStride = Annotated[
+    int, describe_field("Output pixels per cell along each axis.")
+]
+type _DenseThreshold = Annotated[
+    float, describe_field("Inclusive foreground threshold for continuous mask values.")
+]
+type _PredictionDense[D] = Annotated[
+    dict[str, D | dict[int, D]],
+    describe_field("Dense records by target and optional stride."),
+]
+type _PredictionRecord[R] = Annotated[
+    R | None,
+    describe_field("Prediction for this target. None means the target was omitted."),
+]
+type _PredictionOptions = Annotated[
+    CoordinateOptions, describe_field("Declared frame, range, and pixel convention.")
+]
+type _CurvePoints[A] = Annotated[
+    A, describe_field("Curve points in (S, P, 2) series, point, and x-y order.")
+]
+type _CurvePresent[A] = Annotated[
+    A | None,
+    describe_field("Boolean series presence of shape (S,). None includes all slots."),
+]
+type _CurveLinks[A] = Annotated[
+    A | None,
+    describe_field(
+        "Boolean adjacency links of shape (S, P - 1) for nonempty paths, if supplied."
+    ),
+]
+type _KeypointValues[A] = Annotated[A, describe_field("Keypoints in (K, 2) x-y order.")]
+type _BoxValues[A] = Annotated[
+    A, describe_field("Boxes of shape (B, 4), or (4,) for one box.")
+]
+type _PredictionValid[A] = Annotated[
+    A | None,
+    describe_field("Boolean flag for each coordinate slot. None includes all slots."),
+]
+type _PredictionVisible[A] = Annotated[
+    A | None, describe_field("Boolean visibility flag for each keypoint, if supplied.")
+]
+type _PredictionInFrame[A] = Annotated[
+    A | None, describe_field("Boolean image support flag for each box, if supplied.")
+]
+type _PredictionSeries[A] = Annotated[
+    A | None,
+    describe_field(
+        "Zero-based parent series slot, with -1 for no series, if supplied."
+    ),
+]
+type _OracleSeries[A] = Annotated[
+    A | None,
+    describe_field(
+        "Independent predicted series slots at original truth-box positions."
+    ),
+]
+type _PredictionKind[A] = Annotated[
+    A | None,
+    describe_field("Integer keypoint kinds in the loader's vocabulary, if supplied."),
+]
+type _PredictionLabels[A] = Annotated[
+    A | None,
+    describe_field("Integer box classes in the loader's vocabulary, if supplied."),
+]
+type _PredictionScores[A] = Annotated[
+    A | None,
+    describe_field("Confidence for each curve, keypoint, or box, if supplied."),
+]
+type _PredictionFormat = Annotated[
+    BoxCoding, describe_field("Layout of the box coordinates.")
+]
+type _BoxReference[A] = Annotated[
+    A | None,
+    describe_field("Reference boxes in xyxy in the prediction frame for box deltas."),
+]
 
 type _SeriesPairs = Sequence[tuple[int, int]]
 type _Conditions[T] = dict[str, tuple[T, ...]]
@@ -30,3 +141,35 @@ type _Destroyed = Annotated[
     int,
     describe_field("Number of views that failed the visibility floor."),
 ]
+
+
+@runtime_checkable
+class FieldTarget(Protocol):
+    """A loaded dense field at one stride."""
+
+    @property
+    def target(self) -> object: ...
+
+
+@runtime_checkable
+class PointTarget(Protocol):
+    """Loaded curve points of a batch."""
+
+    @property
+    def links(self) -> object: ...
+
+
+@runtime_checkable
+class KeypointTarget(Protocol):
+    """Loaded keypoints of a batch."""
+
+    @property
+    def keypoints(self) -> object: ...
+
+
+@runtime_checkable
+class BoxTarget(Protocol):
+    """Loaded boxes of a batch."""
+
+    @property
+    def boxes(self) -> object: ...

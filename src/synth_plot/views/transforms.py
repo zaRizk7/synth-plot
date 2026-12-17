@@ -62,6 +62,26 @@ class Warp(Struct, frozen=True):
         """
         return coords * self.scale + self.offset
 
+    def coordinates(self, frame: Coordinates) -> Coordinates:
+        """Place a chart's data-to-image frame and its plot bounds.
+
+        Args:
+            frame: Coordinates of the chart in source pixels.
+
+        Returns:
+            Coordinates in output pixels.
+        """
+        bounds = frame.plot_bounds
+        return replace(
+            frame,
+            scale=(frame.scale[0] * self.scale[0], frame.scale[1] * self.scale[1]),
+            offset=(
+                frame.offset[0] * self.scale[0] + self.offset[0],
+                frame.offset[1] * self.scale[1] + self.offset[1],
+            ),
+            plot_bounds=None if bounds is None else self.box(bounds),
+        )
+
     def box(self, bounds: Box) -> Box:
         """Map and order the edges of a box in the output image.
 
@@ -585,21 +605,7 @@ def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordina
         )
         for item in sample.paths_for_targets
     ]
-    base_frame = sample.coordinates
-    bounds = base_frame.plot_bounds
-    frame = replace(
-        base_frame,
-        scale=(
-            base_frame.scale[0] * warp.scale[0],
-            base_frame.scale[1] * warp.scale[1],
-        ),
-        offset=(
-            base_frame.offset[0] * warp.scale[0] + warp.offset[0],
-            base_frame.offset[1] * warp.scale[1] + warp.offset[1],
-        ),
-        plot_bounds=None if bounds is None else warp.box(bounds),
-    )
-    return instances, frame
+    return instances, warp.coordinates(sample.coordinates)
 
 
 def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:

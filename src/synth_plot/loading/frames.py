@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
+from array_api_compat import array_namespace
 from msgspec import Struct
 
-from ..sample.coordinates import Coordinates, plot_origin_extent
+from ..sample.coordinates import Coordinates, affine_points, plot_origin_extent
 from ..sample.types import Array, Box, Points
 from ..utils import boxes as box_layouts
+from ..utils.types import Array as NativeArray
+from ..utils.types import ArrayNamespace, BoxCoding, aligned_arrays
 from .definition import (
     BoxOptions,
     CoordinateOptions,
@@ -128,6 +131,169 @@ def decode_boxes(
     boxes = np.asarray(values, dtype=np.float64)
     corners = _corners(box_layouts.convert_boxes(boxes, options.format, "xyxy"))
     return _ordered(_decode(corners, options, context))
+
+
+def points_to_source[A](
+    values: A,
+    options: CoordinateOptions,
+    context: FrameContext,
+    *,
+    valid: object | None = None,
+) -> A:
+    """Convert record points to source pixel edges in the input namespace.
+
+    Args:
+        values: Floating-point array of `(..., 2)` x and y in the record frame.
+        options: Frame, range, and pixel convention of the record.
+        context: Placement and chart geometry of the record.
+        valid: Boolean array of valid point slots, or None if all are valid.
+
+    Returns:
+        The mapped points in the input shape, dtype, and device. The values of
+        invalid slots stay unchanged.
+
+    Raises:
+        TypeError: The points or the validity mask are not suitable arrays.
+    """
+    check_coordinates(options, "options", boxes=False)
+    if not isinstance(values, NativeArray):
+        raise TypeError("Expected arrays from one Array API namespace")
+    xp: ArrayNamespace = array_namespace(values)
+    mask = _record_mask(xp, values, valid, 2)
+    safe = xp.asarray(0.5, dtype=values.dtype, device=values.device)
+    mapped = _points_to_source(xp, xp.where(mask, values, safe), options, context)
+    return xp.where(mask, mapped, values)
+
+
+def boxes_to_source[A](
+    values: A,
+    options: CoordinateOptions,
+    context: FrameContext,
+    *,
+    format: BoxCoding,
+    reference: A | None = None,
+    valid: object | None = None,
+) -> A:
+    """Convert record boxes to source pixel edges in the input namespace.
+
+    Args:
+        values: Floating-point array of `(..., 4)` boxes in the record frame.
+        options: Frame, range, and pixel convention of the record.
+        context: Placement and chart geometry of the record.
+        format: Layout of the boxes.
+        reference: Reference boxes in `xyxy` for `dxdydwdh`, or None otherwise.
+            The reference uses the input frame, dtype, and device. Its shape
+            can broadcast to the shape of `values`.
+        valid: Boolean array of valid box slots, or None if all are valid.
+
+    Returns:
+        Boxes as left, top, right, bottom in the input shape, dtype, and device.
+        The values of invalid slots stay unchanged.
+
+    Raises:
+        TypeError: The boxes, reference, or validity mask are not suitable arrays.
+        ValueError: An eligible decoded box has nonfinite coordinates or
+            nonpositive width or height.
+    """
+    check_coordinates(options, "options", boxes=True)
+    if not isinstance(values, NativeArray):
+        raise TypeError("Expected arrays from one Array API namespace")
+    xp: ArrayNamespace = array_namespace(values)
+    mask = _record_mask(xp, values, valid, 4)
+    corners = _record_corners(xp, values, format, reference, mask)
+    box_layouts.check_xyxy(xp, corners, mask[..., 0])
+    points = xp.reshape(corners, (*values.shape[:-1], 2, 2))
+    mapped = _points_to_source(xp, points, options, context)
+    first, second = mapped[..., 0, :], mapped[..., 1, :]
+    ordered = xp.concat((xp.minimum(first, second), xp.maximum(first, second)), axis=-1)
+    return xp.where(mask, ordered, values)
+
+
+def _record_mask(
+    xp: ArrayNamespace, values: NativeArray, valid: object | None, width: int
+) -> NativeArray:
+    """Check record coordinates and their optional validity mask.
+
+    Returns:
+        The mask of valid slots with a trailing broadcast axis.
+
+    Raises:
+        TypeError: The coordinates or the mask have the wrong dtype or device.
+        ValueError: The coordinates or the mask have the wrong shape.
+    """
+    if values.shape[-1:] != (width,):
+        raise ValueError(f"Record coordinates need a last dimension of {width}")
+    if not xp.isdtype(values.dtype, "real floating"):
+        raise TypeError("Expected floating-point record coordinates")
+    if valid is None:
+        return xp.ones_like(values[..., :1], dtype=xp.bool)
+    _, _, mask = aligned_arrays(values, valid)
+    if not xp.isdtype(mask.dtype, "bool"):
+        raise TypeError("The validity mask must be Boolean")
+    if mask.shape != values.shape[:-1]:
+        raise ValueError("The validity mask must match the shape of record slots")
+    return mask[..., None]
+
+
+def _record_corners(
+    xp: ArrayNamespace,
+    boxes: NativeArray,
+    format: BoxCoding,
+    reference: object | None,
+    mask: NativeArray,
+) -> NativeArray:
+    """Decode box layouts and skip unused delta slots and reference boxes.
+
+    Returns:
+        Record boxes as corner pairs in the input frame.
+
+    Raises:
+        TypeError: The reference has another dtype or device than the boxes.
+        ValueError: The reference shape does not broadcast to the box shape.
+    """
+    zero = xp.asarray(0.0, dtype=boxes.dtype, device=boxes.device)
+    boxes = xp.where(mask, boxes, zero)
+    if reference is None:
+        return box_layouts.convert_boxes(boxes, format, "xyxy")
+    _, _, anchor = aligned_arrays(boxes, reference)
+    if anchor.dtype != boxes.dtype:
+        raise TypeError("Reference boxes must have the coordinate dtype and device")
+    if anchor.shape[-1:] != (4,) or (
+        np.broadcast_shapes(anchor.shape, boxes.shape) != boxes.shape
+    ):
+        raise ValueError("Reference boxes must broadcast to the shape of record boxes")
+    if format == "dxdydwdh":
+        unit = xp.asarray((0, 0, 1, 1), dtype=boxes.dtype, device=boxes.device)
+        anchor = xp.where(mask, anchor, unit)
+    return box_layouts.convert_boxes(boxes, format, "xyxy", reference=anchor)
+
+
+def _points_to_source(
+    xp: ArrayNamespace,
+    values: NativeArray,
+    options: CoordinateOptions,
+    context: FrameContext,
+) -> NativeArray:
+    """Apply the frame and placement maps in the record namespace.
+
+    Returns:
+        Points in top-left source pixels.
+
+    Raises:
+        ValueError: A data coordinate is nonfinite or outside the axis domain.
+    """
+    if options.frame == "data":
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            output = context.coordinates.to_image_array(xp, values)
+        if not bool(xp.all(xp.isfinite(values) & xp.isfinite(output))):
+            raise ValueError("Data coordinates must be finite and in the axis domain")
+    else:
+        scale, offset = _affine(options, context)
+        gain = xp.asarray(scale, dtype=values.dtype, device=values.device)
+        shift = xp.asarray(offset, dtype=values.dtype, device=values.device)
+        output = (values - shift) / gain
+    inverse = context.transform.warp.inverse(context.transform.source)
+    return affine_points(xp, output, inverse.scale, inverse.offset)
 
 
 def _encode(

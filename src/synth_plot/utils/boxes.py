@@ -75,6 +75,24 @@ def convert_boxes[A](
     return _layout(xp, boxes, source, target)
 
 
+def check_xyxy(xp: ArrayNamespace, boxes: Array, valid: Array) -> None:
+    """Require finite `xyxy` boxes with positive area in eligible slots.
+
+    Args:
+        xp: Namespace of the arrays.
+        boxes: `(..., 4)` real boxes as left, top, right, bottom.
+        valid: Boolean flag for each box slot.
+
+    Raises:
+        ValueError: An eligible box is nonfinite or has no positive area.
+    """
+    usable = xp.all(xp.isfinite(boxes), axis=-1) & xp.all(
+        boxes[..., 2:] > boxes[..., :2], axis=-1
+    )
+    if not bool(xp.all(usable | ~valid)):
+        raise ValueError("Eligible boxes must be finite and have positive area")
+
+
 def _check_boxes(xp: ArrayNamespace, boxes: Array) -> None:
     """Require four real coordinates along the last dimension.
 

@@ -1,0 +1,2 @@
+# Threshold the native mask before projection or reference recovery.
+reference_threshold = 0.5
