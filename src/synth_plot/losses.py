@@ -1,8 +1,15 @@
 """Differentiable chart losses on Array API inputs."""
 
 from .utils import masks
+from .utils.boxes import check_xyxy, overlaps
 from .utils.statistics import reduce_loss_terms
-from .utils.types import Array, ArrayNamespace, LossReduction, aligned_arrays
+from .utils.types import (
+    Array,
+    ArrayNamespace,
+    LossReduction,
+    aligned_arrays,
+    floating_dtype,
+)
 
 
 def soft_dice_loss(
@@ -64,6 +71,57 @@ def soft_dice_loss(
     charts = shape[0] if len(shape) >= 2 else 1
     return reduce_loss_terms(
         xp, terms, eligible, chart_count=charts, reduction=reduction
+    )
+
+
+def generalized_box_iou_loss(
+    y_true: object,
+    y_pred: object,
+    *,
+    valid: object | None = None,
+    reduction: LossReduction = "batchmean",
+) -> Array:
+    """Measure generalized IoU loss on aligned positive-area `xyxy` boxes.
+
+    Args:
+        y_true: Real boxes of shape (..., 4). With two or more term axes, the
+            first is the chart axis.
+        y_pred: Floating boxes of the same shape and device.
+        valid: Boolean flag that broadcasts to the box slots. Excluded boxes
+            need no valid coordinates.
+        reduction: Divide by charts, divide by eligible boxes, or keep one
+            term per slot with zero in excluded slots.
+
+    Returns:
+        Losses on the prediction device and graph. Reduced empty support gives
+        a graph-connected zero.
+
+    Raises:
+        TypeError: The inputs or validity have unsupported types.
+        ValueError: The shapes, eligible boxes, or reduction are invalid.
+    """
+    xp, truth, prediction = aligned_arrays(y_true, y_pred, same_shape=True)
+    if not xp.isdtype(prediction.dtype, "real floating"):
+        raise TypeError("Box loss requires floating predictions")
+    shape = prediction.shape[:-1]
+    if valid is None:
+        eligible = xp.full(shape, True, dtype=xp.bool, device=prediction.device)
+    else:
+        eligible = xp.broadcast_to(masks.boolean_support(prediction, valid), shape)
+    check_xyxy(xp, truth, eligible)
+    check_xyxy(xp, prediction, eligible)
+    dtype = floating_dtype(xp, truth, prediction)
+    # Excluded slots get a unit box, so their NaN values cannot reach a gradient.
+    unit = xp.asarray([0, 0, 1, 1], dtype=dtype, device=prediction.device)
+    support = eligible[..., None]
+    _, giou = overlaps(
+        xp,
+        xp.where(support, xp.astype(truth, dtype), unit),
+        xp.where(support, xp.astype(prediction, dtype), unit),
+    )
+    charts = shape[0] if len(shape) >= 2 else 1
+    return reduce_loss_terms(
+        xp, -giou + 1, eligible, chart_count=charts, reduction=reduction
     )
 
 

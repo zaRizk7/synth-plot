@@ -50,7 +50,12 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 Pass probabilities to [`soft_dice_loss`](../../../../../src/synth_plot/losses.py).
 Pass `field.valid` for cell support. Use the compact mask flags for
 instance eligibility. Use `batchmean` to divide the total by the chart
-count. Use `instance_mean` to divide by the eligible mask count. Check it
+count. Use `instance_mean` to divide by the eligible mask count.
+
+Pass aligned `xyxy` boxes to
+[`generalized_box_iou_loss`](../../../../../src/synth_plot/losses.py). Pass
+the box presence flags as `valid`. It uses the same `overlaps` geometry as
+the box scores. Check both losses
 with [`tests/test_losses.py`](../../../../../tests/test_losses.py).
 
 ## Boxes

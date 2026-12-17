@@ -1,5 +1,7 @@
 """Check differentiable losses on NumPy and optional PyTorch arrays."""
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -74,3 +76,49 @@ def test_soft_dice_preserves_gradients_and_device(device: str) -> None:
     assert float(empty.detach()) == 0
     empty.backward()
     torch.testing.assert_close(prediction.grad, torch.zeros_like(prediction))
+
+
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "mps"])
+def test_giou_shares_box_geometry_and_preserves_gradients(backend: str) -> None:
+    from synth_plot.losses import generalized_box_iou_loss
+
+    truth: Any = np.array(
+        [[[0, 0, 2, 2], [0, 0, 1, 1], [0, 0, 0, 0]]], dtype=np.float32
+    )
+    prediction: Any = np.array(
+        [[[3, 0, 5, 2], [1, 0, 2, 1], [0, 0, 0, 0]]], dtype=np.float32
+    )
+    valid: Any = np.array([[True, True, False]])
+    if backend != "numpy":
+        torch = pytest.importorskip("torch")
+        if backend == "mps" and not torch.backends.mps.is_available():
+            pytest.skip("MPS is unavailable")
+        truth, prediction, valid = (
+            torch.as_tensor(array, device=backend)
+            for array in (truth, prediction, valid)
+        )
+        prediction.requires_grad_()
+
+    terms: Any = generalized_box_iou_loss(
+        truth, prediction, valid=valid, reduction="none"
+    )
+    assert terms.device == prediction.device
+    assert terms[0].tolist() == pytest.approx([1.2, 1.0, 0.0], abs=1e-6)
+    loss: Any = generalized_box_iou_loss(truth, prediction, valid=valid)
+    assert loss.tolist() == pytest.approx(2.2, abs=1e-6)
+    mean: Any = generalized_box_iou_loss(
+        truth, prediction, valid=valid, reduction="instance_mean"
+    )
+    assert mean.tolist() == pytest.approx(1.1, abs=1e-6)
+    empty: Any = generalized_box_iou_loss(truth, prediction, valid=valid & ~valid)
+    assert empty.tolist() == 0
+
+    if backend != "numpy":
+        loss.backward()
+        assert prediction.grad is not None
+        assert bool(torch.isfinite(prediction.grad).all())
+        assert bool(prediction.grad[0, 0].any())
+        assert not bool(prediction.grad[0, 2].any())
+        prediction.grad = None
+        empty.backward()
+        torch.testing.assert_close(prediction.grad, torch.zeros_like(prediction))
