@@ -7,7 +7,7 @@ Use the owning function for assignment, digest, serialization, image, path, and 
 | [`utils/__init__.py`](../../../../../src/synth_plot/utils/__init__.py) | Shared helpers used across the package. |
 | [`utils/assignment/__init__.py`](../../../../../src/synth_plot/utils/assignment/__init__.py) | Select one-to-one pairs from a matrix of scores. |
 | [`utils/assignment/types.py`](../../../../../src/synth_plot/utils/assignment/types.py) | Result types for one-to-one assignment. |
-| [`utils/boxes.py`](../../../../../src/synth_plot/utils/boxes.py) | Convert box layouts and reference deltas in the input array namespace. Check eligible boxes with `check_xyxy`. |
+| [`utils/boxes.py`](../../../../../src/synth_plot/utils/boxes.py) | Convert box layouts and reference deltas in the input array namespace. Check eligible boxes with `check_xyxy`. Compute intersection over union and generalized intersection over union with `overlaps`. |
 | [`utils/digest.py`](../../../../../src/synth_plot/utils/digest.py) | Content and identity digests shared across the package. |
 | [`utils/files.py`](../../../../../src/synth_plot/utils/files.py) | Manage temporary files on the destination filesystem. |
 | [`utils/geometry.py`](../../../../../src/synth_plot/utils/geometry.py) | Own point, segment, and Chamfer distances. Reduce bounded pairwise blocks with `nearest_scores` and `chamfer`. Project offsets onto segments with `projection_fraction`. |

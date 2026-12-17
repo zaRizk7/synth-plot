@@ -75,22 +75,52 @@ def convert_boxes[A](
     return _layout(xp, boxes, source, target)
 
 
-def check_xyxy(xp: ArrayNamespace, boxes: Array, valid: Array) -> None:
+def check_xyxy(xp: ArrayNamespace, boxes: Array, valid: Array | None = None) -> None:
     """Require finite `xyxy` boxes with positive area in eligible slots.
 
     Args:
         xp: Namespace of the arrays.
         boxes: `(..., 4)` real boxes as left, top, right, bottom.
-        valid: Boolean flag for each box slot.
+        valid: Boolean flag for each box slot. None checks every slot.
 
     Raises:
-        ValueError: An eligible box is nonfinite or has no positive area.
+        TypeError: The coordinates are not real-valued.
+        ValueError: The last dimension is not 4, or an eligible box is
+            nonfinite or has no positive area.
     """
+    _check_boxes(xp, boxes)
     usable = xp.all(xp.isfinite(boxes), axis=-1) & xp.all(
         boxes[..., 2:] > boxes[..., :2], axis=-1
     )
-    if not bool(xp.all(usable | ~valid)):
+    if valid is not None:
+        usable = usable | ~valid
+    if not bool(xp.all(usable)):
         raise ValueError("Eligible boxes must be finite and have positive area")
+
+
+def overlaps(
+    xp: ArrayNamespace, truth: Array, prediction: Array
+) -> tuple[Array, Array]:
+    """Compare aligned or broadcast floating `xyxy` boxes.
+
+    Returns:
+        Intersection over union and generalized intersection over union. A
+        pair without area has zero for both.
+    """
+    low, high = truth[..., :2], truth[..., 2:]
+    other_low, other_high = prediction[..., :2], prediction[..., 2:]
+    size, other_size = high - low, other_high - other_low
+    shared = xp.clip(xp.minimum(high, other_high) - xp.maximum(low, other_low), 0, None)
+    hull = xp.maximum(high, other_high) - xp.minimum(low, other_low)
+    intersection = shared[..., 0] * shared[..., 1]
+    union = (
+        size[..., 0] * size[..., 1]
+        + other_size[..., 0] * other_size[..., 1]
+        - intersection
+    )
+    enclosing = hull[..., 0] * hull[..., 1]
+    iou = intersection / xp.where(union > 0, union, 1)
+    return iou, iou - (enclosing - union) / xp.where(enclosing > 0, enclosing, 1)
 
 
 def _check_boxes(xp: ArrayNamespace, boxes: Array) -> None:
