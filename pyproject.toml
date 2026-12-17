@@ -76,7 +76,11 @@ dev = [
 [tool.ruff.lint]
 preview = true
 explicit-preview-rules = true
-select = ["E4", "E7", "E9", "F", "I", "UP", "B", "C901", "PLR0912", "PLR0914", "PLR0915"]
+select = [
+    "E4", "E7", "E9", "F", "I", "UP", "B", "C901", "PLR0912", "PLR0914", "PLR0915",
+    "B901", "ERA001", "PGH003", "PGH004", "RUF100", "SLF001",
+    "TID251", "DOC201", "DOC402", "DOC501", "D417", "PLC0414", "PLR0917", "FBT001",
+]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -85,6 +89,19 @@ max-complexity = 10
 max-branches = 12
 max-locals = 15
 max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+# The strict rules apply only to [tool.synth_plot.gates] strict_paths.
+"!src/synth_plot/{eval/**,utils/boxes.py,utils/types.py,utils/grids.py,utils/masks.py,utils/statistics.py,utils/geometry.py,losses.py}" = [
+    "TID251", "DOC201", "DOC402", "DOC501", "D417", "PLC0414", "PLR0917", "FBT001",
+]
+"tests/**" = ["SLF001"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"dataclasses.dataclass".msg = "Use msgspec.Struct"
+"typing.NamedTuple".msg = "Use msgspec.Struct"
+"collections.namedtuple".msg = "Use msgspec.Struct"
+"typing.cast".msg = "Narrow the type instead"
 
 [tool.pyright]
 include = ["src", "tests"]
@@ -139,6 +156,20 @@ forbidden_body_words = ["so", "since", "because", "which"]
 ".github/" = "project"
 ".githooks/" = "project"
 
+[tool.synth_plot.gates]
+# Paths with the strict code rules. Keep the ruff per-file-ignores glob
+# and the mypy override module list in step with this list.
+strict_paths = [
+    "src/synth_plot/eval/",
+    "src/synth_plot/utils/boxes.py",
+    "src/synth_plot/utils/types.py",
+    "src/synth_plot/utils/grids.py",
+    "src/synth_plot/utils/masks.py",
+    "src/synth_plot/utils/statistics.py",
+    "src/synth_plot/utils/geometry.py",
+    "src/synth_plot/losses.py",
+]
+
 [tool.mypy]
 strict = true
 python_version = "3.12"
@@ -148,6 +179,14 @@ untyped_calls_exclude = ["matplotlib", "skimage"]
 [[tool.mypy.overrides]]
 module = ["scipy.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "synth_plot.eval.*", "synth_plot.utils.boxes", "synth_plot.utils.types",
+    "synth_plot.utils.grids", "synth_plot.utils.masks", "synth_plot.utils.statistics",
+    "synth_plot.utils.geometry", "synth_plot.losses",
+]
+disallow_any_explicit = true
 
 [tool.poe.tasks.verify]
 cmd = "python tools/verify.py"
