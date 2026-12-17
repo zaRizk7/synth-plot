@@ -11,6 +11,7 @@ import numpy as np
 
 from ..sample.records import Instance
 from ..sample.types import JSON, Array, Points
+from ..utils.geometry import projection_fraction
 
 DENSE_FIELDS = ("distance", "offset", "tangent", "field_instance", "affinity")
 
@@ -87,10 +88,7 @@ def _segment_projections(
     off_x = points[:, 0, None] - (col + 0.5)
     off_y = points[:, 1, None] - (row + 0.5)
     vx, vy = delta.T[:, :, None]
-    length2 = vx**2 + vy**2
-    fraction = np.clip(
-        -(off_x * vx + off_y * vy) / np.where(length2 == 0, 1, length2), 0, 1
-    )
+    fraction = projection_fraction(off_x, off_y, vx, vy)
     off_x += fraction * vx
     off_y += fraction * vy
     return row, col, off_x, off_y
