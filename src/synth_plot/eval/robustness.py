@@ -171,6 +171,9 @@ def _measure_sample(
 
     Returns:
         Measurements keyed by condition.
+
+    Raises:
+        ValueError: The base sample has no string sample ID.
     """
     base = source.sample(index, retain_paths=True)
     results = {name: _ConditionStats() for name in conditions}
