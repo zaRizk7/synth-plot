@@ -69,6 +69,13 @@ type _Sources[T] = Annotated[
     list[T],
     describe_field("Split, index, and identity of each chart, in batch order."),
 ]
+type _DefinitionFingerprint = Annotated[
+    str | None,
+    describe_field(
+        "Fingerprint of the loader definition that prepared the charts. None "
+        "for a record that did not come from `Collate`."
+    ),
+]
 type _Fields[T] = Annotated[
     T,
     describe_field(

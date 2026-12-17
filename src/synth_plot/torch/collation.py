@@ -110,6 +110,7 @@ class Collate:
             [item.source for item in items],
             BatchFields(self.split, fields),
             _mask_flags(items, fields),
+            self.definition_fingerprint,
         )
 
     def _largest_stride(self, names: Sequence[str]) -> int:

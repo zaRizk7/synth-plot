@@ -118,6 +118,7 @@ class Batch(Struct):
     source: batch_types._Sources[SourceRef]
     fields: batch_types._Fields[BatchFields[BatchField]]
     mask_instance_valid: batch_types._MaskInstanceValid = field(default_factory=dict)
+    definition_fingerprint: batch_types._DefinitionFingerprint = None
 
     def __len__(self) -> int:
         """Return the number of charts.
@@ -186,6 +187,7 @@ class Batch(Struct):
                 },
             ),
             _map_mask_flags(self.mask_instance_valid, lambda tensor: tensor[row]),
+            self.definition_fingerprint,
         )
 
     def to(
@@ -298,6 +300,7 @@ class Chart(Struct):
     source: batch_types._ChartSource[SourceRef]
     fields: batch_types._ChartFields[BatchFields[ChartField]]
     mask_instance_valid: batch_types._MaskInstanceValid = field(default_factory=dict)
+    definition_fingerprint: batch_types._DefinitionFingerprint = None
 
     @property
     def series(self) -> tuple[SeriesView, ...]:

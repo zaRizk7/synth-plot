@@ -44,6 +44,8 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 - `chart.series` yields a `SeriesView` for each present slot in order, with the `[slot]` slice of every loaded per-series map, the slot's `points` row, and the present keypoints of that slot, or `None` when the split loads no keypoints. A chart without present series gives `()`. In `instance`, slot `s` has value `s + 1`.
 - Slices and views preserve the mask flags. A chart drops the batch axis.
   Unpadding leaves the flags as they are.
+- `Collate` sets `definition_fingerprint` to `Loading.fingerprint()`.
+  Slices, chart selections, unpadding, device moves, and pinning keep it.
 
 ## Losses
 
