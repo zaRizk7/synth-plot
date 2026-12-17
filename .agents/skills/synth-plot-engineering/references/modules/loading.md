@@ -101,6 +101,7 @@ files = [
     "tests/test_eval_arrays.py",
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_reference.py",
     "tests/test_loading.py",
     "tests/test_views.py",
 ]

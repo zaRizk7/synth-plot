@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from ..torch.types import BatchField
 
 _OUTPUT = CoordinateOptions("pixels", "unit", "edges")
-_SOURCE = CoordinateOptions("source_pixels", "unit", "edges")
+SOURCE_OPTIONS = CoordinateOptions("source_pixels", "unit", "edges")
 
 
 class DensePrediction[A](Struct, frozen=True):
@@ -397,7 +397,7 @@ def _source_curves[A](
         )
         valid = covered & present[:, None]
     mapped = points_to_source(curves.points, curves.options, context, valid=valid)
-    return replace(curves, points=mapped, options=_SOURCE)
+    return replace(curves, points=mapped, options=SOURCE_OPTIONS)
 
 
 def check_keypoints(record: KeypointPrediction[object]) -> Array:
@@ -442,7 +442,7 @@ def _source_keypoints[A](
     mapped = points_to_source(
         keypoints.keypoints, keypoints.options, context, valid=valid
     )
-    return replace(keypoints, keypoints=mapped, options=_SOURCE)
+    return replace(keypoints, keypoints=mapped, options=SOURCE_OPTIONS)
 
 
 def check_boxes(record: BoxPrediction[object]) -> Array:
@@ -490,7 +490,9 @@ def _source_boxes[A](
         reference=record.reference,
         valid=intersect_valid(record.valid, record.in_frame),
     )
-    return replace(record, boxes=mapped, options=_SOURCE, format="xyxy", reference=None)
+    return replace(
+        record, boxes=mapped, options=SOURCE_OPTIONS, format="xyxy", reference=None
+    )
 
 
 def map_predictions[A](
@@ -722,17 +724,25 @@ def _row[A](values: A, row: int) -> A:
     return values[row]
 
 
+def same_type[A](value: object, like: A) -> A:
+    """Narrow a computed array to the array type of another array.
+
+    Returns:
+        The same array, typed as `like`.
+
+    Raises:
+        TypeError: The value is not of that array type.
+    """
+    if not isinstance(value, type(like)):
+        raise TypeError("Arrays must share one array type")
+    return value
+
+
 def _loaded[A](values: object, row: int, like: A) -> A:
     """Select a chart slice of a loader array that pairs with a prediction row.
 
     Returns:
         A view of the loader row, typed as the prediction array.
-
-    Raises:
-        TypeError: The loader row is not of the prediction array type.
     """
     _, array = array_of(values)
-    selected = array[row]
-    if not isinstance(selected, type(like)):
-        raise TypeError("Loader arrays and predictions must share one array type")
-    return selected
+    return same_type(array[row], like)

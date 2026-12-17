@@ -26,6 +26,7 @@ files = [
     "docs/usage.md",
     "notebooks/02-configuration-and-targets.ipynb",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_reference.py",
     "tests/test_geometry.py",
     "tests/test_release.py",
     "tests/test_shards.py",

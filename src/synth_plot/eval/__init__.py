@@ -11,6 +11,10 @@ from .inputs import dense_to_source as dense_to_source
 from .inputs import map_predictions as map_predictions
 from .inputs import to_source as to_source
 from .matching import mask_matches as mask_matches
+from .reference import REFERENCE_VERSION as REFERENCE_VERSION
+from .reference import ReferenceCurves as ReferenceCurves
+from .reference import ReferenceFailure as ReferenceFailure
+from .reference import reference_curves as reference_curves
 from .reporting import evaluate_masks as evaluate_masks
 from .reporting import evaluate_sample as evaluate_sample
 from .robustness import darkest_score as darkest_score
@@ -20,3 +24,4 @@ from .settings import MetricsSettings as MetricsSettings
 from .settings import metrics_settings as metrics_settings
 from .types import BatchedPredictions as BatchedPredictions
 from .types import DenseLayout as DenseLayout
+from .types import ReferenceReason as ReferenceReason

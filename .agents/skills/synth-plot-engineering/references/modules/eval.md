@@ -11,6 +11,13 @@ source pixels. Declare `spatial_first` or `spatial_last` when the shape
 allows both layouts. Keep native values for losses. For a hard mask, apply
 the threshold to the native values before projection.
 
+Use `reference_curves` to recover paths from one dense target and stride. It
+thresholds the native values, projects them to the source grid, and takes one
+center per occupied column. The result keeps series slots, gaps, and the input
+device. Each excluded slot has a reason. Set `truth_ceiling=True` to check the
+stored truth paths for geometry that a raster can hide. The check uses the
+function-of-x rules of `curves.domain`.
+
 Use `metrics_settings()` to read the packaged metric defaults. A direct score
 uses its packaged threshold when you omit that option. The dense scores take
 their default tolerances and match threshold from these settings. Decorated
@@ -28,12 +35,13 @@ scores accept the reduction options of
 | [`eval/keypoints.py`](../../../../../src/synth_plot/eval/keypoints.py) | Measure the distance between landmarks. Score keypoint detections. `match_keypoints` gives the one matching that all keypoint scores read. |
 | [`eval/matching.py`](../../../../../src/synth_plot/eval/matching.py) | Match instance masks, resolve paired series IDs, pool evidence counts, order confidence scores, and rank detections. |
 | [`eval/metrics.py`](../../../../../src/synth_plot/eval/metrics.py) | Export the standalone scores and evaluation functions. |
+| [`eval/reference.py`](../../../../../src/synth_plot/eval/reference.py) | Recover one center per column from dense masks and report excluded series. |
 | [`eval/reporting.py`](../../../../../src/synth_plot/eval/reporting.py) | Select the scores for the chart targets and assemble reports. |
 | [`eval/robustness.py`](../../../../../src/synth_plot/eval/robustness.py) | Measure robustness across paired chart views and severity levels. Define `darkest_score` and `similarity`. |
 | [`eval/settings.py`](../../../../../src/synth_plot/eval/settings.py) | Load packaged metric defaults. |
 | [`eval/types.py`](../../../../../src/synth_plot/eval/types.py) | Types for predictions, loaded targets, series matches, and robustness measurements. |
 
-Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection. Use [`tests/test_eval_curves.py`](../../../../../tests/test_eval_curves.py) to check curve, series, and break scores. Use [`tests/test_eval_localization.py`](../../../../../tests/test_eval_localization.py) to check box, keypoint, and legend scores. Use [`tests/test_eval_dense.py`](../../../../../tests/test_eval_dense.py) to check dense scores and [`tests/test_eval_settings.py`](../../../../../tests/test_eval_settings.py) to check the defaults.
+Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection. Use [`tests/test_eval_curves.py`](../../../../../tests/test_eval_curves.py) to check curve, series, and break scores. Use [`tests/test_eval_localization.py`](../../../../../tests/test_eval_localization.py) to check box, keypoint, and legend scores. Use [`tests/test_eval_reference.py`](../../../../../tests/test_eval_reference.py) to check curve recovery. Use [`tests/test_eval_dense.py`](../../../../../tests/test_eval_dense.py) to check dense scores and [`tests/test_eval_settings.py`](../../../../../tests/test_eval_settings.py) to check the defaults.
 
 ```related-files
 [eval]
@@ -58,6 +66,7 @@ files = [
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
     "tests/test_eval_localization.py",
+    "tests/test_eval_reference.py",
     "tests/test_eval_settings.py",
     "tests/test_views.py",
 ]

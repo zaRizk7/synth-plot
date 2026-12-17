@@ -16,6 +16,34 @@ from ..utils.types import Array, BoxCoding
 
 type BatchedPredictions[A] = Mapping[str, A | Mapping[int, A]]
 type DenseLayout = Literal["spatial_first", "spatial_last"]
+type ReferenceReason = Literal[
+    "absent",
+    "empty",
+    "missing_truth_path",
+    "multiple_runs",
+    "not_a_function",
+    "vertical_segment",
+    "vertical_time",
+]
+type _ReferenceSeriesId = Annotated[
+    int, describe_field("One-based series ID of the excluded slot.")
+]
+type _ReferenceReason = Annotated[
+    ReferenceReason,
+    describe_field("Reason the reference conversion excluded the slot."),
+]
+type _ReferenceVersion = Annotated[
+    Literal[1], describe_field("Version of the reference conversion.")
+]
+type _ReferenceTarget = Annotated[
+    str, describe_field("Name of the dense target used for recovery.")
+]
+type _ReferenceFailures[R] = Annotated[
+    tuple[R, ...], describe_field("Exclusions in ascending series ID order.")
+]
+type _RecoveredCurves[R] = Annotated[
+    R, describe_field("Curve record with one slot per input series.")
+]
 type _ReferenceThreshold = Annotated[
     float,
     Meta(ge=0, le=1),

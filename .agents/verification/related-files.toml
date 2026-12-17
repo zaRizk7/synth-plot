@@ -94,6 +94,7 @@ files = [
     "src/synth_plot/eval/keypoints.py",
     "src/synth_plot/eval/matching.py",
     "src/synth_plot/eval/metrics.py",
+    "src/synth_plot/eval/reference.py",
     "src/synth_plot/eval/reporting.py",
     "src/synth_plot/eval/robustness.py",
     "src/synth_plot/eval/settings.py",
@@ -114,6 +115,7 @@ files = [
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
     "tests/test_eval_localization.py",
+    "tests/test_eval_reference.py",
     "tests/test_eval_settings.py",
     "tests/test_views.py",
 ]
@@ -160,6 +162,7 @@ files = [
     "tests/test_eval_arrays.py",
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_reference.py",
     "tests/test_loading.py",
     "tests/test_views.py",
 ]
@@ -248,6 +251,7 @@ files = [
     "src/synth_plot/sample/records.py",
     "src/synth_plot/sample/types.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_reference.py",
     "tests/test_geometry.py",
     "tests/test_release.py",
     "tests/test_shards.py",
