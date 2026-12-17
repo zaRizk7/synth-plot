@@ -1,10 +1,16 @@
-"""Check the syntactic source gates and the strict path settings."""
+"""Check the source gates, the strict path settings, and the metric owners."""
 
 import tomllib
+from importlib.util import find_spec
 from pathlib import Path
 from runpy import run_path
 
+import numpy as np
 import pytest
+from msgspec.structs import replace
+
+from synth_plot import Generator, SplitSpace
+from synth_plot.eval import evaluate_sample, metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = run_path(str(ROOT / "tools" / "verify.py"))
@@ -111,3 +117,70 @@ def test_ruff_and_mypy_settings_name_the_strict_paths() -> None:
         mypy.add(path.removesuffix("*") if path.endswith("/*") else path + ".py")
     assert ruff == strict
     assert mypy == strict
+
+
+def test_metrics_accept_metric_inputs_without_samples() -> None:
+    mask = np.array([[True, True], [False, False]])
+    predicted_mask = np.array([[True, False], [False, False]])
+    points = np.array([[0.0, 0.0], [1.0, 0.0]])
+
+    assert metrics.mask_iou_score(mask, predicted_mask) == 0.5
+    assert metrics.axis_projection_error(points, points + [3.0, 4.0]) == 5.0
+    assert metrics.curve_distance(points, points + [0.0, 1.0]) == 1.0
+    assert metrics.landmark_distance((1.0, 1.0), (1.0, 3.0)) == 2.0
+
+
+def test_eval_uses_canonical_metric_definitions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Build the sample report with the same metrics that callers can import."""
+    assert find_spec("synth_plot.eval.legacy") is None
+
+    from synth_plot.eval import axes, curves, dense, keypoints
+    from synth_plot.split import audit
+    from synth_plot.utils import masks
+
+    assert metrics.mask_iou_score is dense.mask_iou_score
+    assert metrics.mask_iou is masks.mask_iou
+    assert metrics.axis_projection_error is axes.axis_projection_error
+    assert metrics.curve_distance is curves.curve_distance
+    assert metrics.landmark_distance is keypoints.landmark_distance
+    assert metrics.structural_similarity_score is dense.structural_similarity_score
+
+    source = Generator(
+        "metric-definitions", space=SplitSpace(sizes=((192, 128),), instances=(1, 1))
+    )
+    base = source[0]
+    sample = replace(base, metadata={**base.metadata, "subset": "contract"})
+    with monkeypatch.context() as shared:
+        shared.setattr(masks, "mask_iou", lambda *_: 0.125)
+        assert (
+            metrics.mask_iou_score(sample.maps["binary"], sample.maps["binary"])
+            == 0.125
+        )
+        assert audit.shortcuts(sample)["color_iou"] == 0.125
+        assert audit.shortcuts(sample)["darkest_iou"] == 0.125
+
+    monkeypatch.setattr(dense, "centerline_iou", lambda *_: 0.25)
+    monkeypatch.setattr(curves, "curve_distance", lambda *_: 2.0)
+    monkeypatch.setattr(keypoints, "landmark_distance", lambda *_: 3.0)
+    monkeypatch.setattr(axes, "axis_projection_error", lambda *_: 4.0)
+
+    assert evaluate_sample(sample, sample) == {
+        "instance_precision": 1.0,
+        "instance_recall": 1.0,
+        "mask_iou": 1.0,
+        "centerline_iou": 0.25,
+        "curve_error_px": 2.0,
+        "landmark_error_px": 3.0,
+        "axis_error_px": 4.0,
+        "subset": "contract",
+    }
+
+    binary_only = replace(sample, maps={"binary": sample.maps["binary"]})
+    monkeypatch.setattr(dense, "mask_iou_score", lambda *_: 0.5)
+    assert evaluate_sample(binary_only, binary_only)["foreground_iou"] == 0.5
+    assert metrics.darkest_score(binary_only) == 0.5
+
+    monkeypatch.setattr(dense, "structural_similarity_score", lambda *_: 0.75)
+    assert metrics.similarity(sample, sample) == 0.75

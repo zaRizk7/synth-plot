@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from msgspec import Struct, convert, field
+from PIL import Image
 
 from ..sample.records import Profile, Sample
 from ..sample.types import JSON
 from ..sampling.keys import SampleKey
-from ..utils.masks import mask_iou
 from ..utils.workers import ordered_spawn
 from ..views.corruptions import Catalog, ReportSettings, Step, catalog, view_pair
 from ..views.transforms import Warp, warp_sample
 from ..views.types import Kind
-from .metrics import darkest_score, similarity
+from . import dense
 from .types import (
     _Conditions,
     _Consistency,
@@ -33,6 +33,84 @@ from .types import (
 
 if TYPE_CHECKING:
     from ..dataset import Generator
+
+
+def darkest_score(sample: Sample) -> float:
+    """Score a simple image-only foreground prediction.
+
+    Returns:
+        Intersection over union between thresholded dark pixels and foreground.
+
+    Raises:
+        ValueError: The sample has no binary foreground target.
+    """
+    if "binary" not in sample.maps:
+        raise ValueError("Foreground scoring requires the binary target")
+    gray = np.asarray(Image.fromarray(sample.image).convert("L"))
+    return dense.mask_iou_score(sample.maps["binary"], gray < np.quantile(gray, 0.05))
+
+
+def similarity(base: Sample, candidate: Sample) -> float:
+    """Measure structural similarity using the metrics extra.
+
+    Args:
+        base: Sample whose image defines the comparison grid.
+        candidate: Sample to resize to the base dimensions for comparison.
+
+    Returns:
+        The structural similarity score. A score of one means identical images.
+
+    Raises:
+        ImportError: The optional scikit-image package is unavailable.
+        ValueError: The base image is less than three pixels wide or high.
+    """
+    return dense.structural_similarity_score(base.image, candidate.image)
+
+
+def below_evidence_floor(
+    candidate: Sample,
+    *,
+    base_visible: int,
+    ssim: float,
+    image_floor: float,
+    visibility_floor: float,
+) -> bool:
+    """Check whether a view keeps too little image and path evidence.
+
+    Args:
+        candidate: View with the corrupted image and paths.
+        base_visible: Visible path point count in the clean chart.
+        ssim: Structural similarity between the clean and corrupted images.
+        image_floor: Minimum structural similarity.
+        visibility_floor: Minimum ratio of visible points to the clean count.
+
+    Returns:
+        True if the view falls below either applicable threshold.
+    """
+    return ssim < image_floor or (
+        base_visible > 0
+        and _visible_points(candidate) / base_visible < visibility_floor
+    )
+
+
+def score_change(base: float, candidate: float) -> tuple[float, float | None, int]:
+    """Compare two scores and check whether the decision at 0.5 changes.
+
+    Args:
+        base: Score for the clean chart.
+        candidate: Score for the corrupted chart.
+
+    Returns:
+        The score delta, the relative score, and a decision flip count of zero
+        or one. The relative score is candidate divided by a positive base. It
+        is one for two zero scores and None for other cases.
+    """
+    relative = None
+    if base > 0:
+        relative = candidate / base
+    elif candidate == 0:
+        relative = 1.0
+    return candidate - base, relative, int((base >= 0.5) != (candidate >= 0.5))
 
 
 def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JSON]:
@@ -146,7 +224,7 @@ def _warp_consistency(base: Sample, derived: Sample, profile: Profile) -> float 
         warp = convert(value, type=Warp)
         old_size = (base.image.shape[1], base.image.shape[0])
         restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
-        return mask_iou(base.maps["binary"], restored.maps["binary"])
+        return dense.mask_iou_score(base.maps["binary"], restored.maps["binary"])
     return None
 
 
@@ -186,8 +264,12 @@ def _measure_sample(
         _, derived = view_pair(base, steps, profile=source.profile)
         ssim = measure_similarity(base, derived)
         final = score(derived)
-        weak = ssim < settings.image_floor or (
-            visible and _visible_points(derived) / visible < settings.visibility_floor
+        weak = below_evidence_floor(
+            derived,
+            base_visible=visible,
+            ssim=ssim,
+            image_floor=settings.image_floor,
+            visibility_floor=settings.visibility_floor,
         )
         stats = results[name]
         stats.pairs.append(
@@ -204,12 +286,11 @@ def _measure_sample(
         if weak:
             stats.destroyed += 1
             continue
-        stats.deltas.append(final - initial)
-        if initial > 0:
-            stats.relative[identifier] = final / initial
-        elif final == 0:
-            stats.relative[identifier] = 1.0
-        stats.flips += int((initial >= 0.5) != (final >= 0.5))
+        delta, relative, flip = score_change(initial, final)
+        stats.deltas.append(delta)
+        if relative is not None:
+            stats.relative[identifier] = relative
+        stats.flips += flip
         if (
             len(steps) == 1
             and (consistency := _warp_consistency(base, derived, source.profile))

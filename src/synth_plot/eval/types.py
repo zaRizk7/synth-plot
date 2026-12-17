@@ -1,10 +1,12 @@
-"""Field types for robustness measurements."""
+"""Types for series matches and robustness measurements."""
 
+from collections.abc import Sequence
 from typing import Annotated
 
 from ..sample.types import JSON
 from ..utils.metadata import describe_field
 
+type _SeriesPairs = Sequence[tuple[int, int]]
 type _Conditions[T] = dict[str, tuple[T, ...]]
 type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
 type _Pairs = Annotated[
