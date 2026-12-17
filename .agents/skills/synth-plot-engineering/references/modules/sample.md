@@ -4,7 +4,9 @@ Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordina
 
 `Coordinates.to_image_array` maps data points to image pixel edges in the
 input array namespace. Custom axes use the adjacent knots to interpolate or
-the nearest end segment to extrapolate.
+the nearest end segment to extrapolate. `Coordinates.to_data_array` maps image
+pixel edges back to data units, and `AxisScale.inverse_array` inverts one axis
+in the input namespace.
 
 | Module | Responsibility |
 | --- | --- |

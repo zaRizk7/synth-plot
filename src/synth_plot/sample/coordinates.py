@@ -139,17 +139,23 @@ class AxisScale(Struct, frozen=True):
             return self._custom_array(xp, values)
         return values
 
-    def _custom_array(self, xp: ArrayNamespace, values: Array) -> Array:
+    def _custom_array(
+        self, xp: ArrayNamespace, values: Array, *, inverse: bool = False
+    ) -> Array:
         """Interpolate at custom knots and extrapolate with the end segments.
 
         Args:
             xp: Namespace of the values.
-            values: Floating-point data values.
+            values: Floating-point data values, or axis coordinates when
+                `inverse` is true.
+            inverse: Map axis coordinates back to data values.
 
         Returns:
             Scaled values with the original shape, dtype, and device.
         """
         input_knots, output_knots = zip(*self.knots, strict=True)
+        if inverse:
+            input_knots, output_knots = output_knots, input_knots
         x = xp.asarray(input_knots, dtype=values.dtype, device=values.device)
         y = xp.asarray(output_knots, dtype=values.dtype, device=values.device)
         flat = xp.reshape(values, (-1,), copy=True)
@@ -169,31 +175,52 @@ class AxisScale(Struct, frozen=True):
         Returns:
             Data values for the supplied axis coordinates.
         """
+        if self.kind == "custom":
+            return self._custom(values, True)
+        data: Points = self.inverse_array(np, values, bounds_dtype=np.float64)
+        return data
+
+    def inverse_array(
+        self, xp: Any, values: Any, *, bounds_dtype: object = None
+    ) -> Any:
+        """Invert the axis scale in the namespace of the values.
+
+        Args:
+            xp: Namespace of the values, such as NumPy or the Torch namespace.
+            values: Axis coordinates in that namespace.
+            bounds_dtype: Dtype of the open logit bounds. None uses the dtype
+                of the logit result.
+
+        Returns:
+            Data values with the original shape and device.
+        """
         if self.kind == "power":
-            return np.sign(values) * np.abs(values) ** (1 / self.power)
+            return xp.sign(values) * xp.abs(values) ** (1 / self.power)
         if self.kind == "logit":
-            stable = np.exp(-np.logaddexp(0, -values))
-            interior = np.clip(stable, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0))
-            return np.where(np.isfinite(values), interior, stable)
+            stable = xp.exp(-xp.logaddexp(xp.zeros_like(values), -values))
+            zero = xp.zeros_like(stable, dtype=bounds_dtype)
+            one = xp.ones_like(stable, dtype=bounds_dtype)
+            interior = xp.clip(stable, xp.nextafter(zero, one), xp.nextafter(one, zero))
+            return xp.where(xp.isfinite(values), interior, stable)
         if self.kind == "log":
             return 10.0**values
         if self.kind == "exponential":
             with np.errstate(divide="ignore", invalid="ignore"):
-                return np.log(values)
+                return xp.log(values)
         if self.kind == "symlog":
-            ratio = np.abs(values) / self.linthresh
+            ratio = xp.abs(values) / self.linthresh
             linear = 10 / 9
             return (
-                np.sign(values)
+                xp.sign(values)
                 * self.linthresh
-                * np.where(
+                * xp.where(
                     ratio <= linear,
                     ratio / linear,
-                    10.0 ** np.maximum(ratio - linear, 0),
+                    10.0 ** xp.clip(ratio - linear, 0, None),
                 )
             )
         if self.kind == "custom":
-            return self._custom(values, True)
+            return self._custom_array(xp, values, inverse=True)
         return values
 
 
@@ -292,6 +319,23 @@ class Coordinates(Struct, frozen=True):
             axis=-1,
         )
         return affine_points(xp, scaled, self.scale, self.offset)
+
+    def to_data_array(self, xp: ArrayNamespace, image: Array) -> Array:
+        """Map `(..., 2)` array points from image pixel edges to data units.
+
+        Returns:
+            Data coordinates with the original dtype and device.
+        """
+        scale = xp.asarray(self.scale, dtype=image.dtype, device=image.device)
+        offset = xp.asarray(self.offset, dtype=image.dtype, device=image.device)
+        scaled = (image - offset) / scale
+        return xp.stack(
+            (
+                self.x.inverse_array(xp, scaled[..., 0]),
+                self.y.inverse_array(xp, scaled[..., 1]),
+            ),
+            axis=-1,
+        )
 
     def to_data(self, image: Points) -> Points:
         """Return data coordinates for top-left image points.

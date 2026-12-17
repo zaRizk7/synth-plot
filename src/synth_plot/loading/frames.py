@@ -165,6 +165,50 @@ def points_to_source[A](
     return xp.where(mask, mapped, values)
 
 
+def points_from_source[A](
+    values: A,
+    options: CoordinateOptions,
+    context: FrameContext,
+    *,
+    valid: object | None = None,
+) -> A:
+    """Convert source pixel edges to the frame of a record field.
+
+    Args:
+        values: Floating-point array of `(..., 2)` x and y in source pixels.
+        options: Frame, range, and pixel convention of the output.
+        context: Placement and chart geometry of the record.
+        valid: Boolean array of valid point slots, or None if all are valid.
+
+    Returns:
+        The mapped points in the input shape, dtype, and device. The values of
+        invalid slots stay unchanged.
+
+    Raises:
+        TypeError: The points or the validity mask are not suitable arrays.
+        ValueError: A valid point has no finite data coordinate.
+    """
+    check_coordinates(options, "options", boxes=False)
+    if not isinstance(values, NativeArray):
+        raise TypeError("Expected arrays from one Array API namespace")
+    xp: ArrayNamespace = array_namespace(values)
+    mask = _record_mask(xp, values, valid, 2)
+    if options.frame == "source_pixels" and options.pixel == "edges":
+        # A round trip through the placement would add rounding error.
+        return values
+    warp = context.transform.warp
+    output = affine_points(xp, values, warp.scale, warp.offset)
+    if options.frame == "data":
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            mapped = context.coordinates.to_data_array(xp, output)
+        if not bool(xp.all(xp.isfinite(mapped) | ~mask)):
+            raise ValueError("Source points must map to finite data coordinates")
+    else:
+        scale, offset = _affine(options, context)
+        mapped = affine_points(xp, output, scale.tolist(), offset.tolist())
+    return xp.where(mask, mapped, values)
+
+
 def boxes_to_source[A](
     values: A,
     options: CoordinateOptions,
