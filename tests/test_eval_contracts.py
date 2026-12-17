@@ -1,7 +1,11 @@
 """Check the source gates, the strict path settings, and the metric owners."""
 
+import subprocess
+import sys
 import tomllib
+from collections.abc import Callable
 from importlib.util import find_spec
+from inspect import Parameter, signature
 from pathlib import Path
 from runpy import run_path
 
@@ -187,3 +191,185 @@ def test_eval_uses_canonical_metric_definitions(
 
     monkeypatch.setattr(dense, "structural_similarity_score", lambda *_: 0.75)
     assert metrics.similarity(sample, sample) == 0.75
+
+
+EVAL_GATE = (
+    "layering",
+    "check_metric_dispatcher",
+    "check_report_dispatchers",
+    "check_eval_imports",
+    "check_eval_operations",
+)
+
+
+def run_eval_gate(root: Path) -> None:
+    for check in EVAL_GATE:
+        GATE[check](root)
+
+
+def test_metric_dispatchers_only_compose() -> None:
+    """Check the real package with the same rules used by the gate."""
+    run_eval_gate(ROOT / "src/synth_plot")
+
+
+def test_eval_rules_gate_rejects_prohibited_fixtures(tmp_path: Path) -> None:
+    """Report the file and line of each forbidden operation."""
+    clean = {
+        "eval/metrics.py": (
+            '"""Exports."""\n'
+            "from .dense import mask_iou_score\n"
+            "score = mask_iou_score\n"
+            '__all__ = ["mask_iou_score", "score"]\n'
+        ),
+        "eval/dense.py": (
+            "from typing import TYPE_CHECKING\n"
+            "if TYPE_CHECKING:\n    from ..torch.batch import Batch\n"
+            "if TYPE_CHECKING:\n    from scipy import sparse\n"
+            "def score(x):\n    import scipy\n    return x.detach()\n"
+        ),
+        "eval/reporting.py": (
+            "import numpy as np\n"
+            "def read_indexed(root):\n"
+            "    from ..storage.shards import reader\n"
+            "    return reader.ShardArchive(root)\n"
+            "def evaluate_masks(a, b):\n    return mask_iou_score(a, b)\n"
+            "def evaluate_sample(a):\n    return np.concatenate(a)\n"
+        ),
+    }
+    write_tree(tmp_path, clean)
+    run_eval_gate(tmp_path)
+    prohibited = [
+        ("dense.py", "import torch\n", 1),
+        ("dense.py", "from ..torch.batch import Batch\n", 1),
+        ("dense.py", "import torchvision.models\n", 1),
+        ("dense.py", "import transformers\n", 1),
+        ("dense.py", "import scipy\n", 1),
+        ("dense.py", "if True:\n    import scipy\n", 2),
+        ("dense.py", "class Probe:\n    import scipy\n", 2),
+        ("dense.py", "from skimage import metrics\n", 1),
+        ("dense.py", "import zipfile\n", 1),
+        ("dense.py", "from ..storage import zipfile\n", 1),
+        ("dense.py", "def score(x):\n    return x.cpu()\n", 2),
+        ("dense.py", "def score(x):\n    return x.cuda()\n", 2),
+        ("dense.py", "def score(x):\n    return x.to('cpu')\n", 2),
+        ("dense.py", "def score(x):\n    return x.numpy()\n", 2),
+        ("metrics.py", "def score(x):\n    return x + 1\n", 1),
+        ("metrics.py", "value = 1 + 2\n", 1),
+        ("reporting.py", "from ..storage.bundles import Archive\n", 1),
+        ("reporting.py", "from ..storage import Archive\n", 1),
+        ("reporting.py", "from ..storage.archive import open_archive\n", 1),
+        (
+            "reporting.py",
+            "from .. import storage as st\ndef read(root):\n    return st.Archive(root)\n",
+            3,
+        ),
+        (
+            "reporting.py",
+            "from ..storage import archive as reader\n"
+            "def read(root):\n    return reader.open_archive(root)\n",
+            3,
+        ),
+        (
+            "reporting.py",
+            "import numpy as np\ndef evaluate_masks(a, b):\n"
+            "    return np.divide(a, b)\n",
+            3,
+        ),
+        (
+            "reporting.py",
+            "def evaluate_masks(a, b):\n    return (a & b).sum() / (a | b).sum()\n",
+            2,
+        ),
+        (
+            "reporting.py",
+            "from ..storage import archive as reader\nclass Report:\n    from ..storage.shards import reader\n    def read(self, root):\n        return reader.open_archive(root)\n",
+            5,
+        ),
+        (
+            "reporting.py",
+            "from typing import TYPE_CHECKING\nfrom ..storage import archive as reader\nclass Report:\n    if TYPE_CHECKING:\n        from ..storage.shards import reader\n    read = staticmethod(reader.open_archive)\n",
+            6,
+        ),
+        (
+            "reporting.py",
+            "from typing import TYPE_CHECKING\nfrom ..storage import archive as reader\ndef read(root):\n    from ..storage.shards import reader\n    class Report:\n        if TYPE_CHECKING:\n            from ..storage.shards import reader\n        archive = reader.open_archive(root)\n    return Report.archive\n",
+            8,
+        ),
+        (
+            "reporting.py",
+            "from ..storage import archive as reader\nclass Report:\n    archive = reader.open_archive(root)\n    from ..storage.shards import reader\n",
+            3,
+        ),
+        (
+            "reporting.py",
+            "from ..storage import archive as reader\ndef read(root):\n    class Report:\n        from ..storage.shards import reader\n        del reader\n        archive = reader.open_archive(root)\n    return Report.archive\n",
+            6,
+        ),
+        ("reporting.py", "def build_report(x):\n    return sum(x)\n", 2),
+        ("robustness.py", "def robustness_report(x):\n    return x.mean()\n", 2),
+        ("evaluator.py", "def _measure(x):\n    return x - 1\n", 2),
+        ("evaluator.py", "def report(x):\n    return sum(x)\n", 2),
+    ]
+    for name, source, line in prohibited:
+        write_tree(tmp_path, clean | {f"eval/{name}": source})
+        with pytest.raises(ValueError, match=rf"eval/{name}:{line}"):
+            run_eval_gate(tmp_path)
+        (tmp_path / "eval" / name).unlink()
+
+
+def test_metrics_optional_dependencies_keep_core_importable() -> None:
+    """Import the public evaluator while optional packages are unavailable."""
+    code = """
+import builtins
+original = builtins.__import__
+def blocked(name, *args, **kwargs):
+    if name.split('.')[0] in {'torch', 'scipy', 'skimage'}:
+        raise ImportError(name)
+    return original(name, *args, **kwargs)
+builtins.__import__ = blocked
+from synth_plot.eval import Evaluator, InstanceLossBatch, EvaluationReport
+from synth_plot.eval.metrics import mask_iou_score
+import numpy as np
+assert mask_iou_score(np.array([[True]]), np.array([[True]])) == 1
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_decorated_metrics_keep_declared_reduction_keywords() -> None:
+    """Keep signatures and forward metric-specific options through reductions."""
+    for metric in (metrics.mask_iou_score, metrics.mean_absolute_error):
+        found = signature(metric)
+        for name, default in (
+            ("batch_axis", None),
+            ("batch_reduction", "mean"),
+            ("label_average", "macro"),
+        ):
+            assert found.parameters[name].kind is Parameter.KEYWORD_ONLY
+            assert found.parameters[name].default == default
+        assert found.return_annotation is not Parameter.empty
+    points = np.array([[0.0, 0.0]])
+    assert (
+        float(np.asarray(metrics.chamfer_distance(points, points + [3, 4], p=1))) == 7
+    )
+    unchecked: Callable[..., object] = metrics.mask_iou_score
+    with pytest.raises(TypeError):
+        unchecked(points, points, batch_reducion="mean")
+    with pytest.raises(ValueError):
+        unchecked(
+            np.ones((1, 1), dtype=bool),
+            np.ones((1, 1), dtype=bool),
+            batch_reduction="bad",
+        )
+
+
+def test_direct_metric_imports_work_in_validation() -> None:
+    """Use standalone metrics without sample records."""
+    from synth_plot.eval.metrics import chamfer_distance, mask_iou_score
+
+    assert mask_iou_score(np.array([[1, 1]]), np.array([[1, 0]])) == 0.5
+    assert (
+        float(
+            np.asarray(chamfer_distance(np.array([[0.0, 0.0]]), np.array([[0.0, 1.0]])))
+        )
+        == 1
+    )

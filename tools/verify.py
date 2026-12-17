@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from importlib import import_module
 from importlib.metadata import packages_distributions
 from importlib.util import find_spec
@@ -42,6 +42,40 @@ CONTAINER_EXCEPTIONS = (
     ("loading/definition.py", "ReadOnlyDict"),
     ("torch/batch.py", "BatchFields"),
 )
+# Report dispatchers call the metric owners and compute no score.
+EVAL_DISPATCHERS = {
+    "eval/evaluator.py": ("_measure", "report"),
+    "eval/reporting.py": ("build_report", "evaluate_masks", "evaluate_sample"),
+    "eval/robustness.py": ("robustness_report",),
+}
+SCORE_OPERATORS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.FloorDiv)
+SCORE_CALLS = (
+    "sum",
+    "mean",
+    "prod",
+    "dot",
+    "count_nonzero",
+    "divide",
+    "true_divide",
+    "truediv",
+    "subtract",
+    "multiply",
+    "power",
+)
+# `layering` and `check_torch_layer` already reject Torch.
+EVAL_PACKAGES_BANNED = ("torchvision", "transformers", "zipfile")
+ZIP_OWNERS = (
+    "storage.zip",
+    "storage.bundles",
+    "storage.Archive",
+    "storage.archive.Archive",
+    "storage.archive.open_archive",
+    "storage.open_archive",
+    "storage.write_dataset",
+    "storage.write_sample_files",
+)
+ZIP_NAMES = frozenset(owner.rpartition(".")[2] for owner in ZIP_OWNERS)
+DEVICE_METHODS = ("cpu", "cuda", "to", "numpy")
 
 
 def command(*args: str, env: dict[str, str] | None = None) -> None:
@@ -58,16 +92,18 @@ def command(*args: str, env: dict[str, str] | None = None) -> None:
 
 
 def source_trees(
-    root: Path, *, strict: bool = False
+    root: Path, *, strict: bool = False, under: str = ""
 ) -> Iterator[tuple[str, ast.Module]]:
-    """Parse the source files, or only the files in the strict paths.
+    """Parse the source files, or those in the strict paths or under a prefix.
 
     Yields:
         The POSIX path relative to the root and the syntax tree of each file.
     """
     for path in sorted(root.rglob("*.py")):
         where = path.relative_to(root).as_posix()
-        if not strict or where.startswith(STRICT_PREFIXES):
+        if where.startswith(under) and (
+            not strict or where.startswith(STRICT_PREFIXES)
+        ):
             yield where, ast.parse(path.read_text(encoding="utf-8"))
 
 
@@ -82,6 +118,29 @@ def project_imports(tree: ast.AST) -> Iterator[ast.ImportFrom]:
             node.level or (node.module or "").split(".")[0] == "synth_plot"
         ):
             yield node
+
+
+def node_ids(statements: Iterable[ast.stmt]) -> set[int]:
+    """Identify every node in a block of statements.
+
+    Returns:
+        The object ids of the nodes.
+    """
+    return {id(node) for statement in statements for node in ast.walk(statement)}
+
+
+def type_checking_ids(tree: ast.AST) -> set[int]:
+    """Identify the nodes that only a type checker reads.
+
+    Returns:
+        The object ids of the nodes in `TYPE_CHECKING` blocks.
+    """
+    return {
+        found
+        for block in ast.walk(tree)
+        if isinstance(block, ast.If) and ast.unparse(block.test) == "TYPE_CHECKING"
+        for found in node_ids(block.body)
+    }
 
 
 def check_private_modules(root: Path) -> None:
@@ -182,13 +241,7 @@ def check_torch_layer(where: str, tree: ast.Module) -> None:
     Raises:
         ValueError: A relative import resolves into the torch package.
     """
-    guarded = {
-        id(node)
-        for block in ast.walk(tree)
-        if isinstance(block, ast.If) and ast.unparse(block.test) == "TYPE_CHECKING"
-        for statement in block.body
-        for node in ast.walk(statement)
-    }
+    guarded = type_checking_ids(tree)
     parts = where.split("/")
     for node in project_imports(tree):
         if not node.level or id(node) in guarded:
@@ -204,6 +257,101 @@ def check_torch_layer(where: str, tree: ast.Module) -> None:
                 raise ValueError(
                     f"Layer boundary for {ast.unparse(node)} in {where}:{node.lineno}"
                 )
+
+
+def check_metric_dispatcher(root: Path) -> None:
+    """Check that `eval/metrics.py` only imports, aliases, and exports.
+
+    Raises:
+        ValueError: A statement does more than compose the metric owners.
+    """
+    for where, tree in source_trees(root, under="eval/metrics.py"):
+        for statement in tree.body:
+            match statement:
+                case (
+                    ast.Import()
+                    | ast.ImportFrom()
+                    | ast.Expr(value=ast.Constant(value=str()))
+                    | ast.Assign(targets=[ast.Name()], value=ast.Name())
+                    | ast.Assign(targets=[ast.Name(id="__all__")], value=ast.List())
+                ):
+                    continue
+                case _:
+                    raise ValueError(
+                        f"Metric dispatcher computes in {where}:{statement.lineno}"
+                    )
+
+
+def check_report_dispatchers(root: Path) -> None:
+    """Check that the report dispatchers do no score arithmetic.
+
+    Raises:
+        ValueError: A dispatcher uses an arithmetic operator or a reduction.
+    """
+    for where, tree in source_trees(root, under="eval/"):
+        for function in ast.walk(tree):
+            if not (
+                isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+                and function.name in EVAL_DISPATCHERS.get(where, ())
+            ):
+                continue
+            for node in ast.walk(function):
+                if (
+                    isinstance(node, ast.BinOp) and isinstance(node.op, SCORE_OPERATORS)
+                ) or (
+                    isinstance(node, ast.Call)
+                    and ast.unparse(node.func).rpartition(".")[2] in SCORE_CALLS
+                ):
+                    raise ValueError(
+                        f"Score arithmetic in {function.name} in {where}:{node.lineno}"
+                    )
+
+
+def check_eval_imports(root: Path) -> None:
+    """Check the optional, model, and ZIP imports of the evaluation package.
+
+    Raises:
+        ValueError: SciPy or scikit-image loads at module scope, or an import
+            names a model package or a ZIP owner.
+    """
+    for where, tree in source_trees(root, under="eval/"):
+        deferred = type_checking_ids(tree)
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+                deferred |= node_ids(function.body)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Import | ast.ImportFrom):
+                continue
+            module = node.module if isinstance(node, ast.ImportFrom) else None
+            for alias in node.names:
+                name = f"{module}.{alias.name}" if module else alias.name
+                package = name.split(".")[0]
+                if package in _EXTRA_IMPORTS["metrics"] and id(node) not in deferred:
+                    raise ValueError(
+                        f"Module-scope import of {name} in {where}:{node.lineno}"
+                    )
+                if package in EVAL_PACKAGES_BANNED or name.startswith(ZIP_OWNERS):
+                    raise ValueError(
+                        f"Prohibited import of {name} in {where}:{node.lineno}"
+                    )
+
+
+def check_eval_operations(root: Path) -> None:
+    """Check that evaluation opens no ZIP data and moves no array to a device.
+
+    Raises:
+        ValueError: An attribute names a ZIP owner, or a call transfers data.
+    """
+    for where, tree in source_trees(root, under="eval/"):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in ZIP_NAMES:
+                raise ValueError(f"ZIP owner {node.attr} in {where}:{node.lineno}")
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in DEVICE_METHODS
+            ):
+                raise ValueError(f"Device transfer in {where}:{node.lineno}")
 
 
 def layering(root: Path) -> set[str]:
@@ -429,6 +577,10 @@ def verify(mode: str) -> None:
                 check_reexports,
                 check_container_bases,
                 check_function_imports,
+                check_metric_dispatcher,
+                check_report_dispatchers,
+                check_eval_imports,
+                check_eval_operations,
             ):
                 check(source)
             check_project_references(imports)
