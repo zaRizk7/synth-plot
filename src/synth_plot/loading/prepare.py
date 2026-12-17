@@ -104,7 +104,7 @@ def requirements(sample: Sample, fields: Collection[str]) -> None:
                 f"{name} needs {data}, which this chart does not store. "
                 f"Generate the charts with {setting}"
             )
-    slots = _has_paths(sample) or "coverage" in sample.maps
+    slots = has_paths(sample) or "coverage" in sample.maps
     if fields and not (slots or _provenance(sample) is not None):
         data, setting = _SLOT_NEED
         raise ValueError(
@@ -125,14 +125,14 @@ def _missing(sample: Sample, name: str) -> tuple[str, str] | None:
     """
     if name in INK_FIELDS and not all(key in sample.maps for key in _INK_MAPS):
         return _INK_NEED
-    if name in (*PATH_FIELDS, "keypoints", "points") and not _has_paths(sample):
+    if name in (*PATH_FIELDS, "keypoints", "points") and not has_paths(sample):
         return _PATH_NEED
     if name == "boxes" and sample.metadata.get("anatomy") is None:
         return _BOX_NEED
     return None
 
 
-def _has_paths(sample: Sample) -> bool:
+def has_paths(sample: Sample) -> bool:
     """Return whether a chart retains its series paths, even if it has no series.
 
     A chart without series stores no instances, so the stored target names
@@ -337,9 +337,37 @@ def _series_present(sample: Sample) -> Array:
             f"A series path has id {max(ids)}, but the chart has "
             f"{slots} series slots in its coverage map"
         )
-    if not _has_paths(sample):
+    if not has_paths(sample):
         return np.ones(slots, dtype=bool)
     return np.isin(np.arange(1, slots + 1), ids)
+
+
+def source_dense_fields(
+    loading: Loading, sample: Sample, names: Collection[str]
+) -> tuple[dict[str, FieldMap], Array]:
+    """Build dense truth on the source chart's stride-one grid.
+
+    Args:
+        loading: Loader definition, which gives each field's options.
+        sample: Source chart, before placement.
+        names: Ink and path field names. A field whose stored data the chart
+            lacks is left out.
+
+    Returns:
+        The fields in name order, with every source pixel eligible for their
+        supervision, and one flag per series slot. A chart without series can
+        supply a field.
+
+    Raises:
+        TypeError: A name with stored data is not an ink or path field.
+    """
+    available = sorted(name for name in names if _missing(sample, name) is None)
+    for name in available:
+        option_of(loading.options, name, MapOptions)
+    present = _series_present(sample)
+    valid = np.ones(sample.image.shape[:2], dtype=bool)
+    fields = _dense_grid(loading, sample, valid, present, available, 1)
+    return {name: fields[name] for name in available}, present
 
 
 def _dense_fields(
@@ -374,21 +402,47 @@ def _dense_fields(
     for name in names:
         for stride in options[name].levels:
             by_stride.setdefault(stride, []).append(name)
-    built: dict[int, dict[str, FieldMap]] = {}
-    for stride, group in sorted(by_stride.items()):
-        ink = [name for name in group if name in INK_FIELDS]
-        path = [name for name in group if name in PATH_FIELDS]
-        built[stride] = {}
-        if ink:
-            built[stride] |= _ink_grid(loading, sample, valid, present, ink, stride)
-        if path:
-            built[stride] |= _path_grid(loading, sample, valid, present, path, stride)
+    built = {
+        stride: _dense_grid(loading, sample, valid, present, group, stride)
+        for stride, group in sorted(by_stride.items())
+    }
     return {
         name: {stride: built[stride][name] for stride in option.strides}
         if isinstance(option.strides, tuple)
         else built[option.strides][name]
         for name, option in options.items()
     }
+
+
+def _dense_grid(
+    loading: Loading,
+    sample: Sample,
+    valid: Array,
+    present: Array,
+    names: list[str],
+    stride: int,
+) -> dict[str, FieldMap]:
+    """Build the ink and path fields of one stride's grid.
+
+    Args:
+        loading: Loader definition, which gives each field's options.
+        sample: Chart with the coverage maps and paths of its ink and path
+            fields.
+        valid: `(height, width)` full-resolution mask of the pixels that show
+            the chart.
+        present: Bool array with one entry per series slot.
+        names: Fields to build. Other names are skipped.
+        stride: Output stride of the grid, in image pixels per cell.
+
+    Returns:
+        The fields and their supervision, keyed by name.
+    """
+    ink = [name for name in names if name in INK_FIELDS]
+    path = [name for name in names if name in PATH_FIELDS]
+    fields = _ink_grid(loading, sample, valid, present, ink, stride) if ink else {}
+    if path:
+        fields |= _path_grid(loading, sample, valid, present, path, stride)
+    return fields
 
 
 def _ink_grid(

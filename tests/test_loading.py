@@ -70,6 +70,7 @@ from synth_plot.loading.maps import (
     path_supervision,
     scale_instances,
 )
+from synth_plot.loading.prepare import source_dense_fields
 from synth_plot.loading.records import (
     KEYPOINT_KINDS,
     BoxRecord,
@@ -1521,6 +1522,22 @@ def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
         for root in ("zip", "tar"):
             b = defn.prepare(Dataset.offline(tmp_path / root)[i], split="train")
             assert_items_equal(a, b)
+
+
+def test_source_dense_fields_distinguish_empty_from_missing() -> None:
+    definition = loading(fields=["coverage"], options={"coverage": {"strides": [8]}})
+    empty = empty_chart()
+    fields, present = source_dense_fields(definition, empty, ("coverage",))
+    assert present.shape == (0,)
+    assert fields["coverage"].target.shape == (0, *empty.image.shape[:2])
+    assert fields["coverage"].valid.shape == fields["coverage"].target.shape
+    assert (
+        source_dense_fields(definition, replace(empty, maps={}), ("coverage",))[0] == {}
+    )
+    prepared = definition.prepare(empty, split="train", index=0)
+    native = prepared.maps["coverage"]
+    assert isinstance(native, dict) and tuple(native) == (8,)
+    assert prepared.definition_fingerprint == definition.fingerprint()
 
 
 def test_missing_stored_data_names_the_setting() -> None:
