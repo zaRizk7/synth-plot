@@ -47,7 +47,7 @@ def darkest_score(sample: Sample) -> float:
     if "binary" not in sample.maps:
         raise ValueError("Foreground scoring requires the binary target")
     gray = np.asarray(Image.fromarray(sample.image).convert("L"))
-    return dense.mask_iou_score(sample.maps["binary"], gray < np.quantile(gray, 0.05))
+    return dense.foreground_iou(sample.maps["binary"], gray < np.quantile(gray, 0.05))
 
 
 def similarity(base: Sample, candidate: Sample) -> float:
@@ -224,7 +224,7 @@ def _warp_consistency(base: Sample, derived: Sample, profile: Profile) -> float 
         warp = convert(value, type=Warp)
         old_size = (base.image.shape[1], base.image.shape[0])
         restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
-        return dense.mask_iou_score(base.maps["binary"], restored.maps["binary"])
+        return dense.foreground_iou(base.maps["binary"], restored.maps["binary"])
     return None
 
 

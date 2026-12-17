@@ -153,7 +153,7 @@ def test_eval_uses_canonical_metric_definitions(
     base = source[0]
     sample = replace(base, metadata={**base.metadata, "subset": "contract"})
     with monkeypatch.context() as shared:
-        shared.setattr(masks, "mask_iou", lambda *_: 0.125)
+        shared.setattr(masks, "iou_from_counts", lambda *_: 0.125)
         assert (
             metrics.mask_iou_score(sample.maps["binary"], sample.maps["binary"])
             == 0.125

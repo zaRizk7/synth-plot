@@ -157,7 +157,7 @@ def evaluate_sample(
     else:
         metrics.update(instance_precision=None, instance_recall=None, mask_iou=None)
         if "binary" in truth.maps and "binary" in prediction.maps:
-            metrics["foreground_iou"] = dense.mask_iou_score(
+            metrics["foreground_iou"] = dense.foreground_iou(
                 truth.maps["binary"], prediction.maps["binary"]
             )
     if "centerline" in truth.maps and "centerline" in prediction.maps:

@@ -1,17 +1,114 @@
-"""Match true and predicted chart series."""
+"""Match true and predicted chart series and pool their match statistics."""
+
+from collections.abc import Sequence
+from functools import reduce
+from operator import add
+from typing import Self
 
 import numpy as np
+from msgspec import Struct
+from msgspec.structs import astuple
 
 from ..sample.records import Sample
-from ..sample.types import Array
+from ..sample.types import Array as ImageArray
 from ..utils.assignment import assign_pairs
 from ..utils.assignment.types import Match
 from ..utils.masks import mask_iou
+from ..utils.types import Array, array_of
+from . import types
 from .types import _SeriesPairs
 
 
+class Evidence(Struct, frozen=True):
+    """Statistics whose fields add across labels and charts."""
+
+    @classmethod
+    def merge(cls, values: Sequence[Self]) -> Self:
+        """Add each field over the records.
+
+        Returns:
+            The pooled record.
+        """
+        columns = zip(*map(astuple, values), strict=True)
+        return cls(*(reduce(add, column) for column in columns))
+
+
+class Counts(Evidence, frozen=True):
+    """Detection counts after one-to-one matching."""
+
+    truth: types._TruthCount
+    prediction: types._PredictionCount
+    matches: types._MatchCount
+
+    def precision(self) -> float | None:
+        """Score the matched fraction of the predictions.
+
+        Returns:
+            The fraction, zero for misses only, or None without detections.
+        """
+        return self.matches / self.prediction if self.prediction else self.f1()
+
+    def recall(self) -> float | None:
+        """Score the matched fraction of the truth.
+
+        Returns:
+            The fraction, zero for extras only, or None without detections.
+        """
+        return self.matches / self.truth if self.truth else self.f1()
+
+    def f1(self) -> float | None:
+        """Score detection F1.
+
+        Returns:
+            F1, or None without detections on either side.
+        """
+        total = self.truth + self.prediction
+        return 2 * self.matches / total if total else None
+
+
+class ErrorCount(Evidence, frozen=True):
+    """Sum and count of eligible errors in one chart and label."""
+
+    total: types._ErrorTotal
+    size: types._ErrorSize
+
+    def mean(self) -> Array | None:
+        """Average the errors.
+
+        Returns:
+            The mean error, or None without eligible entries.
+        """
+        return self.total / self.size if self.size else None
+
+
+def confidence_order(scores: Sequence[Array]) -> tuple[Array, Array]:
+    """Rank the confidence scores of one or more blocks from high to low.
+
+    Integer and float64 scores rank in float64, and other scores in float32.
+    MPS has no float64, so its scores rank in float32. Equal scores keep
+    their input order.
+
+    Returns:
+        The positions in rank order and the scores in that order.
+    """
+    xp, first = array_of(scores[0])
+    wide = any(
+        block.dtype == xp.float64 or not xp.isdtype(block.dtype, "real floating")
+        for block in scores
+    )
+    mps = getattr(first.device, "type", None) == "mps"
+    dtype = xp.float64 if wide and not mps else xp.float32
+    values = xp.concat([xp.astype(block, dtype) for block in scores], axis=0)
+    order = xp.argsort(values, descending=True)
+    return order, values[order]
+
+
 def mask_matches(
-    truth: Array, prediction: Array, *, minimum_iou: float = 0.5, optimal: bool = False
+    truth: ImageArray,
+    prediction: ImageArray,
+    *,
+    minimum_iou: float = 0.5,
+    optimal: bool = False,
 ) -> list[Match]:
     """Match each true and predicted instance at most once.
 

@@ -30,6 +30,7 @@ prefixes = ["src/synth_plot/utils/"]
 files = [
     "tests/test_acceptance.py",
     "tests/test_eval_arrays.py",
+    "tests/test_eval_dense.py",
     "tests/test_eval_grids.py",
     "tests/test_losses.py",
     "tests/test_shards.py",

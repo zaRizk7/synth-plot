@@ -104,10 +104,13 @@ files = [
     "src/synth_plot/utils/boxes.py",
     "src/synth_plot/utils/grids.py",
     "src/synth_plot/utils/masks.py",
+    "src/synth_plot/utils/statistics.py",
     "tests/test_eval_arrays.py",
     "tests/test_eval_contracts.py",
+    "tests/test_eval_dense.py",
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_settings.py",
     "tests/test_views.py",
 ]
 
@@ -446,6 +449,7 @@ files = [
     "src/synth_plot/utils/workers.py",
     "tests/test_acceptance.py",
     "tests/test_eval_arrays.py",
+    "tests/test_eval_dense.py",
     "tests/test_eval_grids.py",
     "tests/test_losses.py",
     "tests/test_shards.py",

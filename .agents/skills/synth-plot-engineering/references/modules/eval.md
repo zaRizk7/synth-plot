@@ -11,22 +11,28 @@ source pixels. Declare `spatial_first` or `spatial_last` when the shape
 allows both layouts. Keep native values for losses. For a hard mask, apply
 the threshold to the native values before projection.
 
+Use `metrics_settings()` to read the packaged metric defaults. A direct score
+uses its packaged threshold when you omit that option. The dense scores take
+their default tolerances and match threshold from these settings. Decorated
+scores accept the reduction options of
+[`utils/statistics.py`](../../../../../src/synth_plot/utils/statistics.py).
+
 | Module | Responsibility |
 | --- | --- |
 | [`eval/__init__.py`](../../../../../src/synth_plot/eval/__init__.py) | Public imports for eval operations and records. |
 | [`eval/axes.py`](../../../../../src/synth_plot/eval/axes.py) | Score aligned points from two axis projections. |
 | [`eval/curves.py`](../../../../../src/synth_plot/eval/curves.py) | Measure the distance between two paths. |
-| [`eval/dense.py`](../../../../../src/synth_plot/eval/dense.py) | Score mask overlap and structural similarity. Use `utils.masks.mask_iou` for overlap. |
+| [`eval/dense.py`](../../../../../src/synth_plot/eval/dense.py) | Score dense overlap, tolerance, skeletons, instance masks, field errors, ranked pixels, and structural similarity. |
 | [`eval/inputs.py`](../../../../../src/synth_plot/eval/inputs.py) | Define prediction records, bind loader targets, and convert geometry to the source chart. |
 | [`eval/keypoints.py`](../../../../../src/synth_plot/eval/keypoints.py) | Measure the distance between landmarks. |
-| [`eval/matching.py`](../../../../../src/synth_plot/eval/matching.py) | Match instance masks and resolve paired series IDs. |
+| [`eval/matching.py`](../../../../../src/synth_plot/eval/matching.py) | Match instance masks, resolve paired series IDs, pool evidence counts, and order confidence scores. |
 | [`eval/metrics.py`](../../../../../src/synth_plot/eval/metrics.py) | Export the standalone scores and evaluation functions. |
 | [`eval/reporting.py`](../../../../../src/synth_plot/eval/reporting.py) | Select the scores for the chart targets and assemble reports. |
 | [`eval/robustness.py`](../../../../../src/synth_plot/eval/robustness.py) | Measure robustness across paired chart views and severity levels. Define `darkest_score` and `similarity`. |
 | [`eval/settings.py`](../../../../../src/synth_plot/eval/settings.py) | Load packaged metric defaults. |
 | [`eval/types.py`](../../../../../src/synth_plot/eval/types.py) | Types for predictions, loaded targets, series matches, and robustness measurements. |
 
-Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection.
+Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection. Use [`tests/test_eval_dense.py`](../../../../../tests/test_eval_dense.py) to check dense scores and [`tests/test_eval_settings.py`](../../../../../tests/test_eval_settings.py) to check the defaults.
 
 ```related-files
 [eval]
@@ -42,10 +48,13 @@ files = [
     "src/synth_plot/utils/boxes.py",
     "src/synth_plot/utils/grids.py",
     "src/synth_plot/utils/masks.py",
+    "src/synth_plot/utils/statistics.py",
     "tests/test_eval_arrays.py",
     "tests/test_eval_contracts.py",
+    "tests/test_eval_dense.py",
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_settings.py",
     "tests/test_views.py",
 ]
 ```

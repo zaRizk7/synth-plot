@@ -16,5 +16,7 @@ from .reporting import evaluate_sample as evaluate_sample
 from .robustness import darkest_score as darkest_score
 from .robustness import robustness_report as robustness_report
 from .robustness import similarity as similarity
+from .settings import MetricsSettings as MetricsSettings
+from .settings import metrics_settings as metrics_settings
 from .types import BatchedPredictions as BatchedPredictions
 from .types import DenseLayout as DenseLayout

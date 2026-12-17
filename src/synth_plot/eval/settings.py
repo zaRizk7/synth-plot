@@ -11,7 +11,17 @@ from . import types
 class MetricsSettings(Struct, frozen=True, forbid_unknown_fields=True):
     """Packaged defaults for evaluation metrics."""
 
+    hausdorff_percentile: types._HausdorffPercentile
+    thin_tolerance: types._ThinTolerance
+    panoptic_tolerance: types._PanopticTolerance
+    panoptic_min_f: types._PanopticMinF
+    series_max_distance: types._SeriesDistance
+    keypoint_diagonal_fraction: types._KeypointFraction
+    break_tolerance: types._BreakTolerance
+    tick_tolerance: types._TickTolerance
     reference_threshold: types._ReferenceThreshold
+    box_iou_thresholds: types._BoxIoUThresholds
+    bootstrap_draws: types._BootstrapDraws
 
 
 @cache

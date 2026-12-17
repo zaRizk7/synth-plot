@@ -10,8 +10,9 @@ from ..loading.frames import FrameContext
 from ..loading.geometry import Transform
 from ..loading.records import SourceRef
 from ..sample.types import JSON
+from ..utils.assignment.types import Match
 from ..utils.metadata import describe_field
-from ..utils.types import BoxCoding
+from ..utils.types import Array, BoxCoding
 
 type BatchedPredictions[A] = Mapping[str, A | Mapping[int, A]]
 type DenseLayout = Literal["spatial_first", "spatial_last"]
@@ -19,6 +20,82 @@ type _ReferenceThreshold = Annotated[
     float,
     Meta(ge=0, le=1),
     describe_field("Default native mask threshold for reference recovery."),
+]
+type _HausdorffPercentile = Annotated[
+    float, Meta(ge=0, le=100), describe_field("Default directed Hausdorff percentile.")
+]
+type _ThinTolerance = Annotated[
+    float, Meta(ge=0), describe_field("Default thin-mask tolerance in source pixels.")
+]
+type _PanopticTolerance = Annotated[
+    float, Meta(ge=0), describe_field("Default panoptic tolerance in source pixels.")
+]
+type _PanopticMinF = Annotated[
+    float, Meta(gt=0, le=1), describe_field("Minimum tolerance F1 for a mask match.")
+]
+type _SeriesDistance = Annotated[
+    float, Meta(ge=0), describe_field("Maximum series match distance in source pixels.")
+]
+type _KeypointFraction = Annotated[
+    float,
+    Meta(ge=0, le=1),
+    describe_field("Default fraction of the plot diagonal for keypoints."),
+]
+type _BreakTolerance = Annotated[
+    float,
+    Meta(ge=0),
+    describe_field("Default break match tolerance along the source path."),
+]
+type _TickTolerance = Annotated[
+    float, Meta(ge=0), describe_field("Default tick center tolerance in source pixels.")
+]
+type _BoxIoUThresholds = Annotated[
+    tuple[Annotated[float, Meta(ge=0, le=1)], ...],
+    Meta(min_length=1),
+    describe_field("Ordered IoU thresholds for box detection reports."),
+]
+type _BootstrapDraws = Annotated[
+    int,
+    Meta(ge=1),
+    describe_field("Chart bootstrap resamples of an evaluation report."),
+]
+type _TruthCount = Annotated[int, describe_field("Eligible truth instances.")]
+type _PredictionCount = Annotated[int, describe_field("Eligible predicted instances.")]
+type _MatchCount = Annotated[int, describe_field("Matched pairs.")]
+type _ErrorTotal = Annotated[
+    Array, describe_field("Sum of the eligible errors on the input device.")
+]
+type _ErrorSize = Annotated[int, describe_field("Eligible error count.")]
+type _MaskArea = Annotated[
+    int, describe_field("Foreground pixel count on eligible cells.")
+]
+type _MaskIntersection = Annotated[
+    int, describe_field("Foreground pixel count shared by both masks.")
+]
+type _CoveredMaskArea = Annotated[
+    int, describe_field("Foreground pixel count within range of the opposite mask.")
+]
+type _MatchedMaskIoU = Annotated[
+    float, describe_field("Sum of intersection over union for the matched pairs.")
+]
+type _MaskPairs = Annotated[
+    list[Match],
+    describe_field(
+        "Matched truth slot, prediction slot, and intersection over union for each pair."
+    ),
+]
+type _MaskSlot = Annotated[
+    int, describe_field("Original slot index of an eligible instance mask.")
+]
+type _MaskGrid = Annotated[
+    Array, describe_field("Boolean foreground grid on the input device.")
+]
+type _MaskNeighborhood = Annotated[
+    Array, describe_field("Boolean grid of cells within tolerance of the mask.")
+]
+type _PixelBlocks = Annotated[
+    tuple[tuple[Array, Array], ...],
+    describe_field("Binary targets and confidence scores of each chart."),
 ]
 type _PredictionSource = Annotated[
     SourceRef, describe_field("Identity of the source chart.")
