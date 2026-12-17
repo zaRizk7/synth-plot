@@ -638,6 +638,20 @@ evaluation includes each sample exactly once.
   that wrote older manifests and releases, or generate them again with the
   current package.
 
+### Reduce metric scores
+
+The direct metrics score one chart. Pass `batch_axis=0` for stacked charts or
+for one entry per chart.
+
+| Option | Values |
+| --- | --- |
+| `batch_reduction` | `"mean"`, the default, averages the chart scores. `"combine_then_score"` merges the chart statistics first. `"batchmean"` and `"instance_mean"` divide the sum of the independent terms by the chart or term count. `"none"` returns the chart scores. |
+| `label_average` | `"macro"`, the default, gives each defined label equal weight. `"micro"` merges the labels before scoring. `"weighted"` uses the eligible truth counts. `None` returns the label scores. |
+
+A score without evidence is `None`. Each decorated metric has a `reducer` and
+a `contributions` method. `contributions` returns the statistics of one chart.
+Pass a list of them to `reducer.reduce` to reduce charts yourself.
+
 ### Local fonts
 
 Register a font in the configuration that selects it.

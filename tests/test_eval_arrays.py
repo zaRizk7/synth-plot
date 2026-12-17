@@ -199,3 +199,13 @@ def test_array_operations_reject_mixed_namespaces() -> None:
         )
     with pytest.raises(TypeError, match="namespace"):
         assign_greedy(np.array([[1.0]]), torch.tensor([[True]]))
+
+
+def test_loss_terms_reduce_over_the_chart_count() -> None:
+    from synth_plot.utils.statistics import reduce_loss_terms
+    from synth_plot.utils.types import array_of
+
+    xp, terms = array_of(np.array([1.0, 3.0]))
+    _, eligible = array_of(np.array([True, False]))
+    loss = reduce_loss_terms(xp, terms, eligible, chart_count=2, reduction="batchmean")
+    assert float(loss) == 0.5

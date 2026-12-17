@@ -12,11 +12,12 @@ Use the owning function for assignment, digest, serialization, image, path, and 
 | [`utils/files.py`](../../../../../src/synth_plot/utils/files.py) | Manage temporary files on the destination filesystem. |
 | [`utils/grids.py`](../../../../../src/synth_plot/utils/grids.py) | Select stride cells in float64 and gather values on their input device. |
 | [`utils/images.py`](../../../../../src/synth_plot/utils/images.py) | Encode PNG files and decode RGB pixel arrays. |
-| [`utils/masks.py`](../../../../../src/synth_plot/utils/masks.py) | Compute the mask overlap used by evaluation, the split audit, and `fields.masks`. |
+| [`utils/masks.py`](../../../../../src/synth_plot/utils/masks.py) | Compute the mask overlap used by evaluation, the split audit, and `fields.masks`. Count mask areas and check cell and instance support. |
 | [`utils/metadata.py`](../../../../../src/synth_plot/utils/metadata.py) | Build Python metadata for record fields. |
 | [`utils/resources.py`](../../../../../src/synth_plot/utils/resources.py) | Locate bundled files in source and installed distributions. |
 | [`utils/serialization.py`](../../../../../src/synth_plot/utils/serialization.py) | Encode project JSON and preserve the original identity and archive bytes. |
-| [`utils/types.py`](../../../../../src/synth_plot/utils/types.py) | Define the shared box layouts and the Array API protocols. Check arrays with `array_of` and `aligned_arrays`. |
+| [`utils/statistics.py`](../../../../../src/synth_plot/utils/statistics.py) | Own the `Contribution` and `MetricReducer` records. Apply label and chart reductions with `with_metric_reductions`. Reduce eligible loss terms with `reduce_loss_terms`. |
+| [`utils/types.py`](../../../../../src/synth_plot/utils/types.py) | Define the shared box layouts, the Array API protocols, and the reduction options. Check arrays with `array_of` and `aligned_arrays`. |
 | [`utils/workers.py`](../../../../../src/synth_plot/utils/workers.py) | Run jobs in index order with bounded process submissions. |
 
 Greedy assignment accepts NumPy arrays and torch tensors. It keeps eligible scores in descending score, row, and column order. Exact assignment uses SciPy on demand.

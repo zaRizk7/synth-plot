@@ -439,6 +439,7 @@ files = [
     "src/synth_plot/utils/metadata.py",
     "src/synth_plot/utils/resources.py",
     "src/synth_plot/utils/serialization.py",
+    "src/synth_plot/utils/statistics.py",
     "src/synth_plot/utils/types.py",
     "src/synth_plot/utils/workers.py",
     "tests/test_acceptance.py",
