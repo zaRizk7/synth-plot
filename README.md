@@ -75,6 +75,10 @@ fields have no stride.
 See the [usage guide](docs/usage.md) for archive formats, loader options,
 and instructions to run finite datasets from the checkout.
 
+Use the [evaluation guide](docs/usage.md#score-loader-predictions) for direct
+metrics, chart reports, and reference ceilings. See the
+[migration notes](docs/usage.md#migration) for renamed report keys.
+
 ## Run a notebook
 
 Start JupyterLab from the repository root.
