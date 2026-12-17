@@ -80,7 +80,7 @@ from synth_plot.loading.records import (
     keypoint_record,
     point_record,
 )
-from synth_plot.loading.types import BoxFormat, EmptyPolicy, FrameName
+from synth_plot.loading.types import EmptyPolicy, FrameName
 from synth_plot.sample.records import Sample
 from synth_plot.sample.types import Array
 from synth_plot.storage.shards.records import (
@@ -90,6 +90,7 @@ from synth_plot.storage.shards.records import (
     unpack_sample,
 )
 from synth_plot.storage.shards.writer import write_shards
+from synth_plot.utils.types import BoxFormat
 from synth_plot.views.transforms import Warp, valid_region, warp_sample
 
 

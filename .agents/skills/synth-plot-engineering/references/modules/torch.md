@@ -40,7 +40,7 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 
 ## Boxes
 
-`convert_boxes(boxes, source, target, *, reference=None)` in `boxes.py` converts on the last axis, keeps dtype and device, and stays differentiable.
+`torch.convert_boxes` and `torch.boxes.convert_boxes` are the shared `convert_boxes(boxes, source, target, *, reference=None)` in `utils/boxes.py`. Conversion keeps the device and stays differentiable. Integer layouts that need division follow PyTorch dtype promotion.
 
 - Equal formats return the input, and `xywh`, `cxcywh`, and both sides of a delta keep a stored width and height without a corner round trip, so a narrow box survives float16. An unknown format names `source` or `target` and lists the accepted layouts.
 - `dxdydwdh` takes a reference in the other side's format, converted to center and size. It rejects a missing or needless reference, deltas on both sides, and a reference width or height of 0 or less.
@@ -49,7 +49,7 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 | --- | --- |
 | [`torch/__init__.py`](../../../../../src/synth_plot/torch/__init__.py) | Optional PyTorch adapter with `Loader`, `build_loader`, `Collate`, `Batch`, `Chart`, `SeriesView`, `EpochSampler`, `SizedBatchSampler`, and `convert_boxes`. Import this module after installing the torch extra. |
 | [`torch/batch.py`](../../../../../src/synth_plot/torch/batch.py) | Hold a padded batch of one split, with its field tensors and records, and select charts and series from it. |
-| [`torch/boxes.py`](../../../../../src/synth_plot/torch/boxes.py) | Convert boxes between `xyxy`, `xywh`, and `cxcywh`, and to and from `dxdydwdh` deltas of a reference box. |
+| [`torch/boxes.py`](../../../../../src/synth_plot/torch/boxes.py) | Keep the `torch.boxes.convert_boxes` import path for the shared converter in `utils/boxes.py`. |
 | [`torch/collation.py`](../../../../../src/synth_plot/torch/collation.py) | Pad prepared charts of one split into a batch of dense fields, records, and series slots. |
 | [`torch/loader.py`](../../../../../src/synth_plot/torch/loader.py) | Build a data loader of one split in one call. |
 | [`torch/sampler.py`](../../../../../src/synth_plot/torch/sampler.py) | Order charts for an epoch across distributed replicas, and batch them with their output size indices. |
@@ -75,6 +75,7 @@ files = [
     "src/synth_plot/loading/geometry.py",
     "src/synth_plot/loading/prepare.py",
     "tests/loading_support.py",
+    "tests/test_eval_arrays.py",
     "tests/test_torch.py",
 ]
 ```

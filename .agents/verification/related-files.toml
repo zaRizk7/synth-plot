@@ -131,6 +131,7 @@ files = [
     "src/synth_plot/render/layers.py",
     "src/synth_plot/views/transforms.py",
     "tests/loading_support.py",
+    "tests/test_eval_arrays.py",
     "tests/test_loading.py",
     "tests/test_views.py",
 ]
@@ -396,6 +397,7 @@ files = [
     "src/synth_plot/torch/sampler.py",
     "src/synth_plot/torch/types.py",
     "tests/loading_support.py",
+    "tests/test_eval_arrays.py",
     "tests/test_torch.py",
 ]
 
@@ -405,14 +407,17 @@ files = [
     "src/synth_plot/utils/__init__.py",
     "src/synth_plot/utils/assignment/__init__.py",
     "src/synth_plot/utils/assignment/types.py",
+    "src/synth_plot/utils/boxes.py",
     "src/synth_plot/utils/digest.py",
     "src/synth_plot/utils/files.py",
     "src/synth_plot/utils/images.py",
     "src/synth_plot/utils/metadata.py",
     "src/synth_plot/utils/resources.py",
     "src/synth_plot/utils/serialization.py",
+    "src/synth_plot/utils/types.py",
     "src/synth_plot/utils/workers.py",
     "tests/test_acceptance.py",
+    "tests/test_eval_arrays.py",
     "tests/test_shards.py",
     "tests/test_views.py",
 ]

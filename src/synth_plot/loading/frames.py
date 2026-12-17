@@ -9,6 +9,7 @@ from msgspec import Struct
 
 from ..sample.coordinates import Coordinates, plot_origin_extent
 from ..sample.types import Array, Box, Points
+from ..utils import boxes as box_layouts
 from .definition import (
     BoxOptions,
     CoordinateOptions,
@@ -17,7 +18,6 @@ from .definition import (
 )
 from .geometry import Transform
 from .types import (
-    BoxFormat,
     FrameName,
     _Canvas,
     _FrameCoordinates,
@@ -101,8 +101,9 @@ def encode_boxes(
             counts pixel centers on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=True)
-    corners = _encode(_corners(boxes), options, context)
-    return _layout(_ordered(corners), options.format)
+    values = np.asarray(boxes, dtype=np.float64)
+    corners = _encode(_corners(values), options, context)
+    return box_layouts.convert_boxes(_ordered(corners), "xyxy", options.format)
 
 
 def decode_boxes(
@@ -124,7 +125,8 @@ def decode_boxes(
             counts pixel centers on an axis of one pixel.
     """
     check_coordinates(options, "options", boxes=True)
-    corners = _corners(_corner_layout(values, options.format))
+    boxes = np.asarray(values, dtype=np.float64)
+    corners = _corners(box_layouts.convert_boxes(boxes, options.format, "xyxy"))
     return _ordered(_decode(corners, options, context))
 
 
@@ -295,8 +297,7 @@ def _corners(boxes: Array) -> Points:
     Returns:
         The first and second corner of each box.
     """
-    values = np.asarray(boxes, dtype=np.float64)
-    return values.reshape(*values.shape[:-1], 2, 2)
+    return boxes.reshape(*boxes.shape[:-1], 2, 2)
 
 
 def _ordered(corners: Points) -> Array:
@@ -309,40 +310,3 @@ def _ordered(corners: Points) -> Array:
         `(..., 4)` boxes as x0, y0, x1, y1 with x0 <= x1 and y0 <= y1.
     """
     return np.concatenate((corners.min(axis=-2), corners.max(axis=-2)), axis=-1)
-
-
-def _layout(boxes: Array, kind: BoxFormat) -> Array:
-    """Lay out ordered corner boxes in a box format.
-
-    Args:
-        boxes: `(..., 4)` boxes as x0, y0, x1, y1 with the smaller value first
-            on each axis.
-        kind: `xyxy` for corners, `xywh` for the lower-valued corner and the
-            size, or `cxcywh` for the center and the size.
-
-    Returns:
-        The boxes as corners, corner and size, or center and size.
-    """
-    if kind == "xyxy":
-        return boxes
-    low, high = boxes[..., :2], boxes[..., 2:]
-    start = low if kind == "xywh" else (low + high) / 2
-    return np.concatenate((start, high - low), axis=-1)
-
-
-def _corner_layout(values: Array, kind: BoxFormat) -> Array:
-    """Return boxes in a box format as two corners.
-
-    Args:
-        values: `(..., 4)` boxes laid out as `kind`.
-        kind: Layout of `values`: `xyxy`, `xywh`, or `cxcywh`.
-
-    Returns:
-        The boxes as x0, y0, x1, y1.
-    """
-    values = np.asarray(values, dtype=np.float64)
-    if kind == "xyxy":
-        return values
-    start, extent = values[..., :2], values[..., 2:]
-    low = start if kind == "xywh" else start - extent / 2
-    return np.concatenate((low, low + extent), axis=-1)

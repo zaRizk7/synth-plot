@@ -3,8 +3,10 @@
 from typing import Any
 
 import numpy as np
+from array_api_compat import array_namespace
 from numpy.typing import NDArray
 
+from ..types import Array, ArrayNamespace
 from .types import Match as Match
 
 
@@ -17,7 +19,7 @@ def assign_pairs(
     """Choose one-to-one pairs with greedy or exact assignment.
 
     Args:
-        scores: Matrix of scores. Larger values are better.
+        scores: Matrix of real or Boolean scores. Larger values are better.
         eligible: Boolean mask of allowed pairs. None allows all pairs.
         optimal: Use exact assignment with SciPy when true. Use greedy
             assignment by default.
@@ -26,6 +28,8 @@ def assign_pairs(
         Zero-based row and column indices with their original scores.
 
     Raises:
+        TypeError: Greedy assignment received scores that are neither real
+            numbers nor Boolean.
         ValueError: The inputs are misaligned or eligible scores are non-finite.
         ImportError: Exact assignment was requested without SciPy.
     """
@@ -33,26 +37,47 @@ def assign_pairs(
     return assign(scores, eligible)
 
 
-def assign_greedy(
-    scores: NDArray[Any], eligible: NDArray[np.bool_] | None = None
-) -> list[Match]:
+def assign_greedy(scores: object, eligible: object | None = None) -> list[Match]:
     """Choose disjoint pairs in descending score, row, and column order.
 
     Args:
-        scores: Matrix of scores. Larger values are better.
-        eligible: Boolean mask of allowed pairs. None allows all pairs.
+        scores: Matrix of real or Boolean scores. Larger values are better.
+        eligible: Boolean mask of allowed pairs in the same array namespace.
+            None allows all pairs.
 
     Returns:
         Zero-based row and column indices with their original scores.
 
     Raises:
+        TypeError: The inputs use different namespaces or scores are neither
+            real numbers nor Boolean.
         ValueError: The inputs are misaligned or eligible scores are non-finite.
     """
-    allowed, weights = _assignment_inputs(scores, eligible)
+    if not isinstance(scores, Array) or (
+        eligible is not None and not isinstance(eligible, Array)
+    ):
+        raise TypeError("Expected arrays from one Array API namespace")
+    xp: ArrayNamespace = array_namespace(scores, eligible)
+    values, allowed = scores, eligible
+    if not xp.isdtype(values.dtype, ("real floating", "integral", "bool")):
+        raise TypeError("Expected real or Boolean assignment scores")
+    if len(values.shape) != 2 or (
+        allowed is not None
+        and (allowed.shape != values.shape or not xp.isdtype(allowed.dtype, "bool"))
+    ):
+        raise ValueError(
+            "Assignment requires a score matrix and an aligned Boolean eligibility matrix"
+        )
+    if allowed is None:
+        allowed = xp.ones_like(values, dtype=xp.bool)
+    weights = values[allowed]
+    if not bool(xp.all(xp.isfinite(weights))):
+        raise ValueError("Eligible assignment scores must be finite")
+    row_indices, col_indices = xp.nonzero(allowed)
     ranked = sorted(
         (
-            (float(weight), int(row), int(col))
-            for (row, col), weight in zip(np.argwhere(allowed), weights, strict=True)
+            (float(weights[i]), int(row_indices[i]), int(col_indices[i]))
+            for i in range(weights.shape[0])
         ),
         reverse=True,
     )
@@ -86,7 +111,7 @@ def assign_exact(
         ValueError: The inputs are misaligned or eligible scores are non-finite.
         ImportError: SciPy is unavailable.
     """
-    allowed, weights = _assignment_inputs(scores, eligible)
+    allowed, weights = _exact_inputs(scores, eligible)
     try:
         from scipy.optimize import linear_sum_assignment
     except ImportError as exc:
@@ -111,10 +136,10 @@ def assign_exact(
     ]
 
 
-def _assignment_inputs(
+def _exact_inputs(
     scores: NDArray[Any], eligible: NDArray[np.bool_] | None
 ) -> tuple[NDArray[np.bool_], NDArray[np.float64]]:
-    """Validate score and eligibility arrays for either assignment method.
+    """Validate NumPy score and eligibility arrays for exact assignment.
 
     Args:
         scores: Matrix of scores.

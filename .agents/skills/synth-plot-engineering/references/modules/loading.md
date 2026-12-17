@@ -24,7 +24,7 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 
 `frames.py` converts record coordinates between output pixels and the frames.
 
-- `encode_points` and `encode_boxes` take output pixels and return values in the selected frame. `decode_points` and `decode_boxes` take values in the selected frame and return output pixels. Boxes in output pixels are left, top, right, bottom, and encoded boxes follow the field's `format`, such as `xywh` or `cxcywh`. A `FrameContext` has a plot box and coordinates in output pixels.
+- `encode_points` and `encode_boxes` take output pixels and return values in the selected frame. `decode_points` and `decode_boxes` take values in the selected frame and return output pixels. Boxes in output pixels are left, top, right, bottom, and encoded boxes follow the field's `format`, such as `xywh` or `cxcywh`. A `FrameContext` has a plot box and coordinates in output pixels. Box layout conversions use `utils.boxes.convert_boxes` after the loader coerces the input to float64.
 - The `plot_area` and `centered` frames take their map from `sample.coordinates.plot_origin_extent`, which `Coordinates.to_plot_area` also uses with `y_direction="up"`. The loader asks for `"down"` and computes no extent itself. It gives `1 / width`, `-1 / height`, `-left / width`, and `bottom / height` with `height` as `bottom - top`, so a degenerate box gives the same signed infinities, NaNs, and warnings as the base loader.
 - The `image` and `canvas` frames with pixel centers divide by the axis size less one, so an axis of one pixel raises a `ValueError` naming the frame and the axis. `edges` takes any size.
 
@@ -94,6 +94,7 @@ files = [
     "src/synth_plot/render/layers.py",
     "src/synth_plot/views/transforms.py",
     "tests/loading_support.py",
+    "tests/test_eval_arrays.py",
     "tests/test_loading.py",
     "tests/test_views.py",
 ]

@@ -13,13 +13,14 @@ from importlib.util import find_spec
 if find_spec("torch") is None:
     raise ImportError("Install synth-plot[torch] to use the PyTorch adapter")
 
+from ..utils.boxes import convert_boxes as convert_boxes
+from ..utils.types import BoxCoding as BoxCoding
+from . import boxes as boxes
 from .batch import Batch as Batch
 from .batch import Chart as Chart
 from .batch import SeriesView as SeriesView
-from .boxes import convert_boxes as convert_boxes
 from .collation import Collate as Collate
 from .loader import Loader as Loader
 from .loader import build_loader as build_loader
 from .sampler import EpochSampler as EpochSampler
 from .sampler import SizedBatchSampler as SizedBatchSampler
-from .types import BoxCoding as BoxCoding

@@ -489,10 +489,12 @@ coordinates, and -1 in `labels`, `series`, and `kind`. Use `present` and
 
 ### Box formats and deltas
 
-`synth_plot.torch.convert_boxes(boxes, source, target, reference=None)`
+`synth_plot.torch.convert_boxes(boxes, source, target, *, reference=None)`
 converts boxes in model code and losses. `xyxy`, `xywh`, and `cxcywh` are the
-layouts of the `format` option. They convert on the last axis of any leading
-shape, keep the dtype and device, and stay differentiable.
+layouts of the `format` option. The shared Array API converter works on the
+last axis. It keeps the device and gradients. Floating-point inputs with the
+same dtype keep that dtype. Integer coordinates can promote to floating point
+when the conversion uses division.
 
 `dxdydwdh` encodes a box `g` against a reference box `p`, both as center and
 size: `dx = (gx - px) / pw`, `dy = (gy - py) / ph`, `dw = log(gw / pw)`, and

@@ -8,6 +8,7 @@ from msgspec import Meta
 from ..sample.coordinates import Coordinates
 from ..sample.types import Array, Box
 from ..utils.metadata import describe_field
+from ..utils.types import BoxFormat
 
 if TYPE_CHECKING:
     from .definition import (
@@ -22,7 +23,6 @@ if TYPE_CHECKING:
 type FrameName = Literal[
     "pixels", "source_pixels", "image", "canvas", "plot_area", "centered", "data"
 ]
-type BoxFormat = Literal["xyxy", "xywh", "cxcywh"]
 type ChartKey = tuple[int, int | None]
 type EmptyPolicy = Literal["negative", "ignore"]
 type Options = MapOptions | KeypointOptions | PointOptions | BoxOptions | PlotBoxOptions
