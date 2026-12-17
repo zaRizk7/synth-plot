@@ -21,10 +21,11 @@ scores accept the reduction options of
 | --- | --- |
 | [`eval/__init__.py`](../../../../../src/synth_plot/eval/__init__.py) | Public imports for eval operations and records. |
 | [`eval/axes.py`](../../../../../src/synth_plot/eval/axes.py) | Score aligned points from two axis projections. |
+| [`eval/boxes.py`](../../../../../src/synth_plot/eval/boxes.py) | Score aligned boxes, plot corners, box detections, and legend links. `box_rankings` compares the boxes of each label once and ranks them for each IoU threshold. |
 | [`eval/curves.py`](../../../../../src/synth_plot/eval/curves.py) | Score path distances, shared x support, series detections, and breaks. `series_evidence` measures each series pair once for all series scores. |
 | [`eval/dense.py`](../../../../../src/synth_plot/eval/dense.py) | Score dense overlap, tolerance, skeletons, instance masks, field errors, ranked pixels, and structural similarity. |
 | [`eval/inputs.py`](../../../../../src/synth_plot/eval/inputs.py) | Define prediction records, bind loader targets, and convert geometry to the source chart. |
-| [`eval/keypoints.py`](../../../../../src/synth_plot/eval/keypoints.py) | Measure the distance between landmarks. |
+| [`eval/keypoints.py`](../../../../../src/synth_plot/eval/keypoints.py) | Measure the distance between landmarks. Score keypoint detections. `match_keypoints` gives the one matching that all keypoint scores read. |
 | [`eval/matching.py`](../../../../../src/synth_plot/eval/matching.py) | Match instance masks, resolve paired series IDs, pool evidence counts, order confidence scores, and rank detections. |
 | [`eval/metrics.py`](../../../../../src/synth_plot/eval/metrics.py) | Export the standalone scores and evaluation functions. |
 | [`eval/reporting.py`](../../../../../src/synth_plot/eval/reporting.py) | Select the scores for the chart targets and assemble reports. |
@@ -32,7 +33,7 @@ scores accept the reduction options of
 | [`eval/settings.py`](../../../../../src/synth_plot/eval/settings.py) | Load packaged metric defaults. |
 | [`eval/types.py`](../../../../../src/synth_plot/eval/types.py) | Types for predictions, loaded targets, series matches, and robustness measurements. |
 
-Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection. Use [`tests/test_eval_curves.py`](../../../../../tests/test_eval_curves.py) to check curve, series, and break scores. Use [`tests/test_eval_dense.py`](../../../../../tests/test_eval_dense.py) to check dense scores and [`tests/test_eval_settings.py`](../../../../../tests/test_eval_settings.py) to check the defaults.
+Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection. Use [`tests/test_eval_curves.py`](../../../../../tests/test_eval_curves.py) to check curve, series, and break scores. Use [`tests/test_eval_localization.py`](../../../../../tests/test_eval_localization.py) to check box, keypoint, and legend scores. Use [`tests/test_eval_dense.py`](../../../../../tests/test_eval_dense.py) to check dense scores and [`tests/test_eval_settings.py`](../../../../../tests/test_eval_settings.py) to check the defaults.
 
 ```related-files
 [eval]
@@ -56,6 +57,7 @@ files = [
     "tests/test_eval_dense.py",
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_localization.py",
     "tests/test_eval_settings.py",
     "tests/test_views.py",
 ]

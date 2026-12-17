@@ -643,7 +643,7 @@ def _match_instances(
     return MaskMatches(pairs, len(left), len(right))
 
 
-def _aligned_entries(
+def aligned_entries(
     y_true: object,
     y_pred: object,
     *,
@@ -704,7 +704,7 @@ def _error(xp: ArrayNamespace, errors: Array) -> Contribution[ErrorCount]:
     return Contribution(ErrorCount(xp.sum(errors), size), size)
 
 
-def _error_contributions(
+def error_contributions(
     xp: ArrayNamespace,
     errors: Array,
     labels: Array | None,
@@ -761,7 +761,7 @@ def _binary_entries(
     Raises:
         ValueError: A target is not binary or a probability is out of range.
     """
-    xp, truth, scores, _ = _aligned_entries(
+    xp, truth, scores, _ = aligned_entries(
         y_true, y_pred, valid=valid, cast_floating=probabilities
     )
     if not bool(xp.all(xp.equal(truth, 0) | xp.equal(truth, 1))):
@@ -1216,11 +1216,11 @@ def mean_absolute_error(
     Returns:
         The reduced error or the requested chart or label scores.
     """
-    xp, truth, prediction, labels = _aligned_entries(
+    xp, truth, prediction, labels = aligned_entries(
         y_true, y_pred, valid=valid, truth_labels=truth_labels
     )
     errors = xp.abs(prediction - truth)
-    return _error_contributions(xp, errors, labels, selected_labels)
+    return error_contributions(xp, errors, labels, selected_labels)
 
 
 @with_metric_reductions(_MEAN_ERROR, batch_arguments=("valid", "truth_labels"))
@@ -1244,11 +1244,11 @@ def vector_endpoint_error(
     Raises:
         ValueError: The order p is less than one.
     """
-    xp, truth, prediction, labels = _aligned_entries(
+    xp, truth, prediction, labels = aligned_entries(
         y_true, y_pred, valid=valid, truth_labels=truth_labels, vector=True
     )
     errors = geometry.point_distances(xp, truth, prediction, p=p)
-    return _error_contributions(xp, errors, labels, selected_labels)
+    return error_contributions(xp, errors, labels, selected_labels)
 
 
 @with_metric_reductions(_MEAN_ERROR, batch_arguments=("valid", "truth_labels"))
@@ -1267,14 +1267,14 @@ def tangent_angle_error(
     Returns:
         The mean angle in radians, or degrees when degrees is true.
     """
-    xp, truth, prediction, labels = _aligned_entries(
+    xp, truth, prediction, labels = aligned_entries(
         y_true, y_pred, valid=valid, truth_labels=truth_labels, vector=True
     )
     angles, eligible = _tangent_angles(xp, truth, prediction)
     if degrees:
         angles = angles * 180 / pi
     labels = None if labels is None else labels[eligible]
-    return _error_contributions(xp, angles, labels, selected_labels)
+    return error_contributions(xp, angles, labels, selected_labels)
 
 
 @with_metric_reductions(_PIXEL_AP, batch_arguments=("valid",))

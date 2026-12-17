@@ -87,6 +87,7 @@ files = [
     "notebooks/04-evaluation-and-robustness.ipynb",
     "src/synth_plot/eval/__init__.py",
     "src/synth_plot/eval/axes.py",
+    "src/synth_plot/eval/boxes.py",
     "src/synth_plot/eval/curves.py",
     "src/synth_plot/eval/dense.py",
     "src/synth_plot/eval/inputs.py",
@@ -112,6 +113,7 @@ files = [
     "tests/test_eval_dense.py",
     "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
+    "tests/test_eval_localization.py",
     "tests/test_eval_settings.py",
     "tests/test_views.py",
 ]

@@ -117,9 +117,10 @@ def axis_error(
         Mean distance in pixels, or None for a nonfinite result.
     """
     combined = np.concatenate(observations)
-    return axes.axis_projection_error(
+    score = axes.axis_projection_error(
         truth.to_image(combined), prediction.to_image(combined)
     )
+    return None if score is None or isinstance(score, dict | list) else float(score)
 
 
 def evaluate_sample(

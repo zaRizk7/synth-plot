@@ -2,6 +2,14 @@
 
 from ..utils.masks import mask_iou
 from .axes import axis_projection_error
+from .boxes import (
+    box_average_precision_score,
+    box_average_recall_score,
+    box_center_error,
+    box_iou_score,
+    legend_association_accuracy_score,
+    plot_area_corner_error,
+)
 from .curves import (
     break_f1_score,
     break_precision_score,
@@ -40,7 +48,13 @@ from .dense import (
     tolerance_recall_score,
     vector_endpoint_error,
 )
-from .keypoints import landmark_distance
+from .keypoints import (
+    keypoint_mean_distance,
+    keypoint_precision_score,
+    keypoint_recall_score,
+    landmark_distance,
+    pck_score,
+)
 from .matching import mask_matches
 from .reporting import evaluate_masks, evaluate_sample
 from .robustness import darkest_score, similarity
@@ -49,6 +63,10 @@ __all__ = [
     "axis_projection_error",
     "binary_average_precision_score",
     "boundary_f1_score",
+    "box_average_precision_score",
+    "box_average_recall_score",
+    "box_center_error",
+    "box_iou_score",
     "break_f1_score",
     "break_precision_score",
     "break_recall_score",
@@ -64,7 +82,11 @@ __all__ = [
     "evaluate_masks",
     "evaluate_sample",
     "hausdorff_distance",
+    "keypoint_mean_distance",
+    "keypoint_precision_score",
+    "keypoint_recall_score",
     "landmark_distance",
+    "legend_association_accuracy_score",
     "mask_dice_score",
     "mask_iou",
     "mask_iou_score",
@@ -73,6 +95,8 @@ __all__ = [
     "match_series",
     "mean_absolute_error",
     "panoptic_quality_score",
+    "pck_score",
+    "plot_area_corner_error",
     "recognition_quality_score",
     "segmentation_quality_score",
     "series_average_precision_score",

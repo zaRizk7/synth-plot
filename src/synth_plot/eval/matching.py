@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Iterable, Sequence
 from functools import reduce
-from math import isfinite
+from math import inf, isfinite
 from operator import add
 from typing import Self
 
@@ -108,7 +108,8 @@ class Detection(Struct, frozen=True):
     """One ranked prediction and its match result."""
 
     score: types._DetectionScore
-    hit: types._DetectionHit
+    slot: types._DetectionSlot
+    match: types._DetectionMatch
 
 
 class Ranked(Evidence, frozen=True):
@@ -116,6 +117,27 @@ class Ranked(Evidence, frozen=True):
 
     truth: types._TruthCount
     detections: types._Detections[Detection]
+
+    @classmethod
+    def merge_labels(cls, values: Sequence[Self]) -> Self:
+        """Pool the labels of one chart.
+
+        Returns:
+            The pooled record with its detections in slot order, so that equal
+            scores of different labels keep their input order.
+        """
+        pooled = cls.merge(values)
+        ordered = sorted(pooled.detections, key=lambda item: item.slot)
+        return cls(pooled.truth, tuple(ordered))
+
+    def recall(self) -> float | None:
+        """Score the matched fraction of the truth.
+
+        Returns:
+            The fraction, or None without truth.
+        """
+        hits = sum(item.match is not None for item in self.detections)
+        return hits / self.truth if self.truth else None
 
     def average_precision(self) -> float | None:
         """Average the precision envelope at 101 recall points.
@@ -129,7 +151,7 @@ class Ranked(Evidence, frozen=True):
         hits = 0
         precision = [0.0] * (self.truth + 1)
         for rank, detection in enumerate(ranked, 1):
-            if detection.hit:
+            if detection.match is not None:
                 hits += 1
                 precision[hits] = hits / rank
         for index in reversed(range(self.truth)):
@@ -144,18 +166,22 @@ def rank_detections(
     slots: Collection[int],
     confidence: Array,
     candidates: Iterable[Match],
-) -> Ranked:
+    *,
+    minimums: Sequence[float] = (-inf,),
+) -> tuple[Ranked, ...]:
     """Match predictions in confidence order to their best unused truth.
 
     Args:
         truth: Number of eligible truth instances.
         slots: Original slots of the eligible predictions.
         confidence: One score per original slot. Other slots have no effect.
-        candidates: Truth slot, prediction slot, and quality of each eligible
+        candidates: Truth slot, prediction slot, and quality of each comparable
             pair. Larger quality is better. Ties prefer the larger truth slot.
+        minimums: Lowest quality of a match, one for each requested result.
 
     Returns:
-        The detections in rank order. Equal scores keep the slot order.
+        For each minimum, the detections in rank order. Equal scores keep the
+        slot order.
 
     Raises:
         ValueError: A confidence score is not finite.
@@ -163,22 +189,29 @@ def rank_detections(
     choices: dict[int, list[tuple[float, int]]] = {}
     for row, column, quality in candidates:
         choices.setdefault(column, []).append((quality, row))
-    order, ranked = confidence_order([confidence])
-    used: set[int] = set()
-    detections = []
-    for position in range(order.shape[0]):
-        slot = int(order[position])
-        if slot not in slots:
-            continue
-        score = float(ranked[position])
-        if not isfinite(score):
-            raise ValueError("Confidence scores must be finite")
-        best = sorted(choices.get(slot, []), reverse=True)
-        hit = next((row for _, row in best if row not in used), None)
-        if hit is not None:
-            used.add(hit)
-        detections.append(Detection(score, hit is not None))
-    return Ranked(truth, tuple(detections))
+    for options in choices.values():
+        options.sort(reverse=True)
+    order, values = confidence_order([confidence])
+    ranked = [
+        (slot, float(values[position]))
+        for position in range(order.shape[0])
+        if (slot := int(order[position])) in slots
+    ]
+    if not all(isfinite(score) for _, score in ranked):
+        raise ValueError("Confidence scores must be finite")
+    results = []
+    for minimum in minimums:
+        used: set[int] = set()
+        detections = []
+        for slot, score in ranked:
+            options = choices.get(slot, [])
+            free = (row for q, row in options if q >= minimum and row not in used)
+            match = next(free, None)
+            if match is not None:
+                used.add(match)
+            detections.append(Detection(score, slot, match))
+        results.append(Ranked(truth, tuple(detections)))
+    return tuple(results)
 
 
 def mask_matches(

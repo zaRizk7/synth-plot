@@ -327,7 +327,7 @@ def _metadata(
     return field
 
 
-def _intersect_valid[A](first: A | None, second: A | None) -> A | None:
+def intersect_valid[A](first: A | None, second: A | None) -> A | None:
     """Use both supplied eligibility masks without changing their device.
 
     Returns:
@@ -400,6 +400,27 @@ def _source_curves[A](
     return replace(curves, points=mapped, options=_SOURCE)
 
 
+def check_keypoints(record: KeypointPrediction[object]) -> Array:
+    """Check the point and companion arrays of a keypoint record.
+
+    Returns:
+        The (K, 2) points.
+
+    Raises:
+        TypeError: A companion array has another dtype or device.
+        ValueError: An array has the wrong shape.
+    """
+    _, points = array_of(record.keypoints)
+    if len(points.shape) != 2 or points.shape[-1] != 2:
+        raise ValueError("Keypoints need shape (K, 2)")
+    shape = points.shape[:-1]
+    _metadata(points, "keypoint kind", record.kind, shape, "integral")
+    _metadata(points, "keypoint series", record.series, shape, "integral")
+    _metadata(points, "keypoint valid", record.valid, shape, "bool")
+    _metadata(points, "keypoint visible", record.visible, shape, "bool")
+    return points
+
+
 def _source_keypoints[A](
     keypoints: KeypointPrediction[A], context: FrameContext
 ) -> KeypointPrediction[A]:
@@ -412,22 +433,37 @@ def _source_keypoints[A](
         TypeError: A companion array has another dtype or device.
         ValueError: An array has the wrong shape or a point is invalid.
     """
-    _, points = array_of(keypoints.keypoints)
-    if len(points.shape) != 2 or points.shape[-1] != 2:
-        raise ValueError("Keypoints need shape (K, 2)")
+    points = check_keypoints(keypoints)
     shape = points.shape[:-1]
-    _metadata(points, "keypoint kind", keypoints.kind, shape, "integral")
-    _metadata(points, "keypoint series", keypoints.series, shape, "integral")
-    _metadata(points, "keypoint valid", keypoints.valid, shape, "bool")
-    _metadata(points, "keypoint visible", keypoints.visible, shape, "bool")
     _metadata(points, "keypoint scores", keypoints.scores, shape, "real floating")
     valid = keypoints.valid
     if keypoints.options.frame == "data":
-        valid = _intersect_valid(valid, keypoints.visible)
+        valid = intersect_valid(valid, keypoints.visible)
     mapped = points_to_source(
         keypoints.keypoints, keypoints.options, context, valid=valid
     )
     return replace(keypoints, keypoints=mapped, options=_SOURCE)
+
+
+def check_boxes(record: BoxPrediction[object]) -> Array:
+    """Check the box and companion arrays of a box record.
+
+    Returns:
+        The (B, 4) or (4,) boxes.
+
+    Raises:
+        TypeError: A companion array has another dtype or device.
+        ValueError: An array has the wrong shape.
+    """
+    _, boxes = array_of(record.boxes)
+    if len(boxes.shape) not in (1, 2) or boxes.shape[-1] != 4:
+        raise ValueError("Boxes need shape (B, 4) or (4,)")
+    shape = boxes.shape[:-1]
+    _metadata(boxes, "box labels", record.labels, shape, "integral")
+    _metadata(boxes, "box series", record.series, shape, "integral")
+    _metadata(boxes, "box valid", record.valid, shape, "bool")
+    _metadata(boxes, "box in_frame", record.in_frame, shape, "bool")
+    return boxes
 
 
 def _source_boxes[A](
@@ -444,22 +480,15 @@ def _source_boxes[A](
     """
     if record is None:
         return None
-    _, boxes = array_of(record.boxes)
-    if len(boxes.shape) not in (1, 2) or boxes.shape[-1] != 4:
-        raise ValueError("Boxes need shape (B, 4) or (4,)")
-    shape = boxes.shape[:-1]
-    _metadata(boxes, "box labels", record.labels, shape, "integral")
-    _metadata(boxes, "box series", record.series, shape, "integral")
-    _metadata(boxes, "box scores", record.scores, shape, "real floating")
-    _metadata(boxes, "box valid", record.valid, shape, "bool")
-    _metadata(boxes, "box in_frame", record.in_frame, shape, "bool")
+    boxes = check_boxes(record)
+    _metadata(boxes, "box scores", record.scores, boxes.shape[:-1], "real floating")
     mapped = boxes_to_source(
         record.boxes,
         record.options,
         context,
         format=record.format,
         reference=record.reference,
-        valid=_intersect_valid(record.valid, record.in_frame),
+        valid=intersect_valid(record.valid, record.in_frame),
     )
     return replace(record, boxes=mapped, options=_SOURCE, format="xyxy", reference=None)
 

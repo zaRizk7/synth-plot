@@ -125,7 +125,10 @@ def test_metrics_accept_metric_inputs_without_samples() -> None:
     points = np.array([[0.0, 0.0], [1.0, 0.0]])
 
     assert metrics.mask_iou_score(mask, predicted_mask) == 0.5
-    assert metrics.axis_projection_error(points, points + [3.0, 4.0]) == 5.0
+    assert (
+        float(np.asarray(metrics.axis_projection_error(points, points + [3.0, 4.0])))
+        == 5
+    )
     assert metrics.curve_distance(points, points + [0.0, 1.0]) == 1.0
     assert metrics.landmark_distance((1.0, 1.0), (1.0, 3.0)) == 2.0
 

@@ -69,12 +69,28 @@ type _ErrorSize = Annotated[int, describe_field("Eligible error count.")]
 type _DetectionScore = Annotated[
     float, describe_field("Confidence score of the prediction.")
 ]
-type _DetectionHit = Annotated[
-    bool, describe_field("Whether the prediction matched an unused truth instance.")
+type _DetectionSlot = Annotated[
+    int, describe_field("Original slot of the prediction in its chart.")
+]
+type _DetectionMatch = Annotated[
+    int | None,
+    describe_field("Slot of the matched truth instance, or None for a miss."),
 ]
 type _Detections[D] = Annotated[
     tuple[D, ...],
     describe_field("Predictions of the pooled charts. Ties keep this order."),
+]
+type _KeypointSlots = Annotated[
+    dict[int, tuple[int, int]],
+    describe_field("Kind and series of each visible keypoint by original slot."),
+]
+type _KeypointPairs = Annotated[
+    list[Match],
+    describe_field("Truth slot, prediction slot, and distance of each match."),
+]
+type _KeypointOffsets = Annotated[
+    Array,
+    describe_field("(M, 2) predicted minus truth coordinates in match order."),
 ]
 type _PathPoints = Annotated[
     Array, describe_field("Finite (N, 2) points in x-y order on the input device.")
@@ -251,6 +267,7 @@ type _BoxReference[A] = Annotated[
 ]
 
 type _SeriesPairs = Sequence[tuple[int, int]]
+type _EligibleBoxes = tuple[Array, dict[int, int]]
 type _Conditions[T] = dict[str, tuple[T, ...]]
 type _ScenarioGroups = dict[str, dict[tuple[int, ...], str]]
 type _Pairs = Annotated[

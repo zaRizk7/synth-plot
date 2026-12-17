@@ -640,7 +640,7 @@ class SeriesEvidence(Struct, frozen=True):
                 for j, column in enumerate(self.prediction)
                 if eligible[i, j]
             ]
-        ranked = rank_detections(total, self.prediction, values, candidates)
+        (ranked,) = rank_detections(total, self.prediction, values, candidates)
         return {1: Contribution(ranked, total)}
 
 
