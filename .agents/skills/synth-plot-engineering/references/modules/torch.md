@@ -24,8 +24,13 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 
 - It rejects an item prepared for another split, naming the chart and both splits. It rejects an item prepared by another definition: `Item.definition_fingerprint` holds `Loading.fingerprint()`, computed once per `Prepared` and once per direct `Loading.prepare` call, and `Collate` compares it with its own fingerprint, naming the chart and both fingerprints.
 - The strides of each dense field come from the collator's definition. The canvas is the largest chart, rounded up to the least common multiple of the split geometry's `pad_multiple` and the largest requested stride, whether `strides` is an integer or an array. Each chart sits at the top left, and the bottom and right padding takes the geometry's `fill` and is never supervised, which the `canvas` frame and the later `unpadded()` rely on.
-- A dense field pads each stride to `ceil(canvas / s)`. A field whose `strides` is an integer is one `FieldTensor` of `target`, `supervised`, and `stride`. A field whose `strides` is an array is a `dict[int, FieldTensor]` keyed by stride in the array's order, and a key always equals its value's `stride`. `FieldTensor.stride` lets `unpadded()` crop a single level without the definition.
+- A dense field pads each stride to `ceil(canvas / s)`. A field whose `strides` is an integer is one `FieldTensor` of `target`, `valid`, and `stride`. A field whose `strides` is an array is a `dict[int, FieldTensor]` keyed by stride in the array's order, and a key always equals its value's `stride`. `FieldTensor.stride` lets `unpadded()` crop a single level without the definition.
 - Fields in `SERIES_MAPS` are `(N, S, ..., h, w)` and pad the series axis to the most `series_present` slots in the batch. The others are `(N, h, w, ...)`. The target is zero wherever it is not supervised, so the distance's `+inf` never reaches a batch. Bool stays bool, labels widen to int64, and floats become float32.
+- `mask_instance_valid[field][stride]` holds Boolean eligibility for per-series
+  masks and coverage. It combines `series_present` with one image-support
+  check per chart. Requested fields and strides share the flags. Padding
+  and charts without image support give false. A valid empty mask keeps
+  its true flag.
 - Records come from `Loading.encode` with the batch canvas as `(width, height)`, stay float64, and pad with `present` or `valid` false, zero coordinates, and -1 in `labels`, `series`, and `kind`. The masks, not the -1, mark padding. An encoding error names the chart's `sample_id`, and a record of the wrong type names its field and both types.
 - A per-series field whose slot count differs from its item's `series_present` raises. Every tensor is a fresh copy, because an identity item may share arrays with its chart.
 
@@ -37,6 +42,8 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 - The fields are a `BatchFields` dict, whose missing key raises a `KeyError` naming the split and the fields it holds, and which survives `to`, `pin_memory`, pickling, and selection.
 - `batch[i]` is a `Chart` and `batch[a:b]` a `Batch`, both views of the batch tensors with no copy, and `chart.fields` is a `BatchFields` of the same split, so it raises the same error. A chart keeps the padded canvas until `unpadded()` crops the images and each dense level to `ceil(h / s) × ceil(w / s)` of `transform.warp.size`. Records and `series_present` are not cropped, so records in the `canvas` frame stay relative to the batch canvas.
 - `chart.series` yields a `SeriesView` for each present slot in order, with the `[slot]` slice of every loaded per-series map, the slot's `points` row, and the present keypoints of that slot, or `None` when the split loads no keypoints. A chart without present series gives `()`. In `instance`, slot `s` has value `s + 1`.
+- Slices and views preserve the mask flags. A chart drops the batch axis.
+  Unpadding leaves the flags as they are.
 
 ## Boxes
 

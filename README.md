@@ -63,11 +63,11 @@ for batch in loading.loader(Dataset.offline("data/train"), batch_size=2):
     mask = batch.fields["binary"]
     logits = model(batch.image.float() / 255)[:, 0]
     loss = F.binary_cross_entropy_with_logits(
-        logits[mask.supervised], mask.target[mask.supervised].float()
+        logits[mask.valid], mask.target[mask.valid].float()
     )
 ```
 
-`mask.target` holds the pixels and `mask.supervised` marks the entries that
+`mask.target` holds the pixels and `mask.valid` marks the entries that
 count in the loss. Each dense field is single scale by default. Set
 `strides = [1, 8]` in a dense field's options to add a second scale. Record
 fields have no stride.

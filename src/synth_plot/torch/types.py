@@ -134,7 +134,14 @@ type _FieldTarget = Annotated[
         "wherever it is not supervised."
     ),
 ]
-type _FieldSupervised = Annotated[
+type _MaskInstanceValid = Annotated[
+    dict[str, dict[int, torch.Tensor]],
+    describe_field(
+        "Boolean mask eligibility by field and stride. Shape (N, S) in a batch "
+        "and (S,) in a chart."
+    ),
+]
+type _FieldValid = Annotated[
     torch.Tensor,
     describe_field(
         "Where the loss counts, as a bool tensor of the target's shape, with "

@@ -76,6 +76,7 @@ SERIES_MAPS: frozenset[str] = frozenset(
         "landmark_heatmap",
     }
 )
+MASK_INSTANCE_FIELDS = SERIES_MAPS - {"landmark_heatmap"}
 BOX_CLASSES: tuple[str, ...] = (
     "axes",
     "title",

@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from typing import NamedTuple, Never, overload
 
 import torch
-from msgspec import Struct
+from msgspec import Struct, field
 from msgspec.structs import replace
 
 from ..loading.definition import SERIES_MAPS
@@ -26,7 +26,7 @@ class FieldTensor(NamedTuple):
     """One dense field at one stride, with the cells the loss may use."""
 
     target: batch_types._FieldTarget
-    supervised: batch_types._FieldSupervised
+    valid: batch_types._FieldValid
     stride: batch_types._FieldStride
 
 
@@ -117,6 +117,7 @@ class Batch(Struct):
     transform: batch_types._Transforms[Transform]
     source: batch_types._Sources[SourceRef]
     fields: batch_types._Fields[BatchFields[BatchField]]
+    mask_instance_valid: batch_types._MaskInstanceValid = field(default_factory=dict)
 
     def __len__(self) -> int:
         """Return the number of charts.
@@ -158,6 +159,9 @@ class Batch(Struct):
                 valid=self.valid[key],
                 transform=self.transform[key],
                 source=self.source[key],
+                mask_instance_valid=_map_mask_flags(
+                    self.mask_instance_valid, lambda tensor: tensor[key]
+                ),
                 fields=BatchFields(
                     self.split,
                     {
@@ -181,6 +185,7 @@ class Batch(Struct):
                     for name, value in self.fields.items()
                 },
             ),
+            _map_mask_flags(self.mask_instance_valid, lambda tensor: tensor[row]),
         )
 
     def to(
@@ -256,6 +261,7 @@ class Batch(Struct):
             self,
             image=apply(self.image),
             valid=apply(self.valid),
+            mask_instance_valid=_map_mask_flags(self.mask_instance_valid, apply),
             fields=BatchFields(
                 self.split,
                 {
@@ -291,6 +297,7 @@ class Chart(Struct):
     transform: batch_types._ChartTransform[Transform]
     source: batch_types._ChartSource[SourceRef]
     fields: batch_types._ChartFields[BatchFields[ChartField]]
+    mask_instance_valid: batch_types._MaskInstanceValid = field(default_factory=dict)
 
     @property
     def series(self) -> tuple[SeriesView, ...]:
@@ -360,6 +367,27 @@ class Chart(Struct):
                 },
             ),
         )
+
+
+def _map_mask_flags(
+    flags: batch_types._MaskInstanceValid,
+    apply: Callable[[torch.Tensor], torch.Tensor],
+) -> batch_types._MaskInstanceValid:
+    """Apply a tensor operation once to each set of shared mask flags.
+
+    Returns:
+        A field and stride table with the same sharing as the input.
+    """
+    mapped: dict[int, torch.Tensor] = {}
+    result: batch_types._MaskInstanceValid = {}
+    for name, levels in flags.items():
+        result[name] = {}
+        for stride, tensor in levels.items():
+            key = id(tensor)
+            if key not in mapped:
+                mapped[key] = apply(tensor)
+            result[name][stride] = mapped[key]
+    return result
 
 
 def _same(coordinates: list[Coordinates]) -> list[Coordinates]:
@@ -475,7 +503,7 @@ def _applied(
     Returns:
         The field with its tensors replaced and its stride kept.
     """
-    return FieldTensor(apply(field.target), apply(field.supervised), field.stride)
+    return FieldTensor(apply(field.target), apply(field.valid), field.stride)
 
 
 def _slot(field: FieldTensor, slot: int) -> FieldTensor:
@@ -488,7 +516,7 @@ def _slot(field: FieldTensor, slot: int) -> FieldTensor:
     Returns:
         The `[slot]` view of the target and the supervision.
     """
-    return FieldTensor(field.target[slot], field.supervised[slot], field.stride)
+    return FieldTensor(field.target[slot], field.valid[slot], field.stride)
 
 
 def _cropped(name: str, value: ChartField, size: tuple[int, int]) -> ChartField:
@@ -528,9 +556,9 @@ def _crop(name: str, field: FieldTensor, size: tuple[int, int]) -> FieldTensor:
     if name in SERIES_MAPS:
         return FieldTensor(
             field.target[..., :rows, :cols],
-            field.supervised[..., :rows, :cols],
+            field.valid[..., :rows, :cols],
             field.stride,
         )
     return FieldTensor(
-        field.target[:rows, :cols], field.supervised[:rows, :cols], field.stride
+        field.target[:rows, :cols], field.valid[:rows, :cols], field.stride
     )

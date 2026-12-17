@@ -223,7 +223,7 @@ def train() -> None:
         loader.set_epoch(epoch)
         for batch in loader:
             images = batch.image.float() / 255  # N × 3 × H × W
-            line = batch.fields["centerline"][8]  # stride 8: .target, .supervised
+            line = batch.fields["centerline"][8]  # stride 8: .target, .valid
             boxes = batch.fields["boxes"]  # .boxes, .labels, .present
 
 
@@ -461,7 +461,7 @@ is a gathered copy, because a boolean selection cannot be a view.
 | `coordinates` | One `Coordinates` per chart, in output pixels |
 
 A dense field is a `FieldTensor` with three members: `target`, a bool
-`supervised` of the same shape, and `stride`. The `strides` option decides how
+`valid` of the same shape, and `stride`. The `strides` option decides how
 the field appears in `batch.fields`, by its type and not its length:
 
 - An integer, the packaged default of 1, gives one level.
@@ -473,13 +473,17 @@ the field appears in `batch.fields`, by its type and not its length:
   `stride`.
 
 Select the supervised entries with boolean indexing before reducing a loss, as
-in `loss(logits[line.supervised], line.target[line.supervised].float())`.
+in `loss(logits[line.valid], line.target[line.valid].float())`.
 Boolean maps stay bool, labels become int64, and continuous maps become
 float32. Unsupervised and padded entries contain zero in a batch. A prepared
 `Item` keeps `+inf` in `distance` beyond its radius, and the batch holds zero
-there instead, so a loss that ignores `supervised` reads zero, not infinity.
+there instead, so a loss that ignores `valid` reads zero, not infinity.
 Slot `s` holds series ID `s + 1` in every per-series field. The series axis
 pads to the most series in the batch, and the extra slots are unsupervised.
+
+Use `batch.mask_instance_valid[field][stride]` for per-series mask eligibility.
+Each flag is true when the series is present and the chart has image support.
+A valid empty mask has a true flag.
 
 Record coordinates are in each field's frame and format, and `batch.to`
 converts their dtype for the model. Padded records have `present` or `valid` set to false, zero

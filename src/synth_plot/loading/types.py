@@ -287,7 +287,7 @@ type _FieldTarget = Annotated[
         "the field's dtype."
     ),
 ]
-type _FieldSupervised = Annotated[
+type _FieldValid = Annotated[
     Array,
     describe_field(
         "Where the loss counts, as a bool array of the target's shape. False "
