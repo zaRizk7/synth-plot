@@ -14,12 +14,12 @@ from PIL import Image
 
 from ..sample.records import Profile, Sample
 from ..sample.types import JSON
-from ..sampling.keys import SampleKey
 from ..utils.workers import ordered_spawn
 from ..views.corruptions import Catalog, ReportSettings, Step, catalog, view_pair
 from ..views.transforms import Warp, warp_sample
 from ..views.types import Kind
 from . import dense
+from .reporting import chart_interval
 from .types import (
     _Conditions,
     _Consistency,
@@ -67,52 +67,6 @@ def similarity(base: Sample, candidate: Sample) -> float:
     return dense.structural_similarity_score(base.image, candidate.image)
 
 
-def below_evidence_floor(
-    candidate: Sample,
-    *,
-    base_visible: int,
-    ssim: float,
-    image_floor: float,
-    visibility_floor: float,
-) -> bool:
-    """Check whether a view keeps too little image and path evidence.
-
-    Args:
-        candidate: View with the corrupted image and paths.
-        base_visible: Visible path point count in the clean chart.
-        ssim: Structural similarity between the clean and corrupted images.
-        image_floor: Minimum structural similarity.
-        visibility_floor: Minimum ratio of visible points to the clean count.
-
-    Returns:
-        True if the view falls below either applicable threshold.
-    """
-    return ssim < image_floor or (
-        base_visible > 0
-        and _visible_points(candidate) / base_visible < visibility_floor
-    )
-
-
-def score_change(base: float, candidate: float) -> tuple[float, float | None, int]:
-    """Compare two scores and check whether the decision at 0.5 changes.
-
-    Args:
-        base: Score for the clean chart.
-        candidate: Score for the corrupted chart.
-
-    Returns:
-        The score delta, the relative score, and a decision flip count of zero
-        or one. The relative score is candidate divided by a positive base. It
-        is one for two zero scores and None for other cases.
-    """
-    relative = None
-    if base > 0:
-        relative = candidate / base
-    elif candidate == 0:
-        relative = 1.0
-    return candidate - base, relative, int((base >= 0.5) != (candidate >= 0.5))
-
-
 def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JSON]:
     """Estimate a 95 percent interval for a paired mean by resampling.
 
@@ -125,11 +79,14 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
     Returns:
         The lower and upper interval bounds, or an empty list for no values.
     """
-    if not values:
-        return []
-    rng = SampleKey(seed, "evaluation", 0).rng("bootstrap", name)
-    means = [float(rng.choice(values, size=len(values)).mean()) for _ in range(draws)]
-    return [float(value) for value in np.quantile(means, [0.025, 0.975])]
+    interval = chart_interval(
+        values,
+        lambda rows: float(np.mean(rows)),
+        seed=seed,
+        name=name,
+        draws=draws,
+    )
+    return [] if interval is None else [*interval]
 
 
 class _ConditionStats(Struct):
@@ -264,12 +221,8 @@ def _measure_sample(
         _, derived = view_pair(base, steps, profile=source.profile)
         ssim = measure_similarity(base, derived)
         final = score(derived)
-        weak = below_evidence_floor(
-            derived,
-            base_visible=visible,
-            ssim=ssim,
-            image_floor=settings.image_floor,
-            visibility_floor=settings.visibility_floor,
+        weak = ssim < settings.image_floor or (
+            visible and _visible_points(derived) / visible < settings.visibility_floor
         )
         stats = results[name]
         stats.pairs.append(
@@ -286,11 +239,12 @@ def _measure_sample(
         if weak:
             stats.destroyed += 1
             continue
-        delta, relative, flip = score_change(initial, final)
-        stats.deltas.append(delta)
-        if relative is not None:
-            stats.relative[identifier] = relative
-        stats.flips += flip
+        stats.deltas.append(final - initial)
+        if initial > 0:
+            stats.relative[identifier] = final / initial
+        elif final == 0:
+            stats.relative[identifier] = 1.0
+        stats.flips += int((initial >= 0.5) != (final >= 0.5))
         if (
             len(steps) == 1
             and (consistency := _warp_consistency(base, derived, source.profile))
@@ -330,14 +284,14 @@ def _summarize_conditions(
         ]
         summaries[name] = {
             "ordered_settings": ordered,
-            "relative_score": relative,
+            "mean_score_ratio": relative,
             "relative_degradation": None if relative is None else 1 - relative,
             "worst_10_percent": float(
                 np.mean(sorted(values)[: max(1, len(values) // 10)])
             )
             if values
             else None,
-            "paired_confidence_interval": _paired(
+            "mean_delta_interval_95": _paired(
                 stats.deltas,
                 seed=seed,
                 name=name,
@@ -515,6 +469,9 @@ def robustness_report(
 
     Returns:
         Per-condition paired measurements and aggregate stress metrics.
+        `mean_score_ratio` averages eligible view-to-base score ratios.
+        `mean_delta_interval_95` gives the 95 percent interval of the
+        mean paired score difference.
 
     Raises:
         ValueError: The sample count or worker count is invalid.

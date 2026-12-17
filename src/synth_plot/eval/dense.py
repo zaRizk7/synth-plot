@@ -601,7 +601,7 @@ def _assign_instances(
     return matches
 
 
-def _match_instances(
+def match_instances(
     y_true: object,
     y_pred: object,
     *,
@@ -1089,7 +1089,7 @@ def match_mask_instances(
     Returns:
         Matched truth and prediction slots with their mask IoU.
     """
-    return _match_instances(
+    return match_instances(
         y_true,
         y_pred,
         valid=valid,
@@ -1122,7 +1122,7 @@ def panoptic_quality_score(
     Returns:
         One score or the requested chart scores. None marks unavailable evidence.
     """
-    return _match_instances(
+    return match_instances(
         y_true,
         y_pred,
         valid=valid,
@@ -1155,7 +1155,7 @@ def recognition_quality_score(
     Returns:
         One score or the requested chart scores. None marks unavailable evidence.
     """
-    return _match_instances(
+    return match_instances(
         y_true,
         y_pred,
         valid=valid,
@@ -1188,7 +1188,7 @@ def segmentation_quality_score(
     Returns:
         One score or the requested chart scores. None marks unavailable evidence.
     """
-    return _match_instances(
+    return match_instances(
         y_true,
         y_pred,
         valid=valid,

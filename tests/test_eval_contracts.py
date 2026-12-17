@@ -164,25 +164,25 @@ def test_eval_uses_canonical_metric_definitions(
         assert audit.shortcuts(sample)["color_iou"] == 0.125
         assert audit.shortcuts(sample)["darkest_iou"] == 0.125
 
-    monkeypatch.setattr(dense, "centerline_iou", lambda *_: 0.25)
+    monkeypatch.setattr(dense, "tolerance_f1_score", lambda *_: 0.25)
     monkeypatch.setattr(curves, "curve_distance", lambda *_: 2.0)
     monkeypatch.setattr(keypoints, "landmark_distance", lambda *_: 3.0)
     monkeypatch.setattr(axes, "axis_projection_error", lambda *_: 4.0)
 
     assert evaluate_sample(sample, sample) == {
-        "instance_precision": 1.0,
-        "instance_recall": 1.0,
-        "mask_iou": 1.0,
-        "centerline_iou": 0.25,
-        "curve_error_px": 2.0,
-        "landmark_error_px": 3.0,
-        "axis_error_px": 4.0,
+        "instances/precision": 1.0,
+        "instances/recall": 1.0,
+        "instances/matched_iou": 1.0,
+        "centerline/tolerance_f1": 0.25,
+        "points/mean_distance_px": 2.0,
+        "landmarks/mean_distance_px": 3.0,
+        "axes/projection_error_px": 4.0,
         "subset": "contract",
     }
 
     binary_only = replace(sample, maps={"binary": sample.maps["binary"]})
     monkeypatch.setattr(dense, "mask_iou_score", lambda *_: 0.5)
-    assert evaluate_sample(binary_only, binary_only)["foreground_iou"] == 0.5
+    assert evaluate_sample(binary_only, binary_only)["binary/iou"] == 0.5
     assert metrics.darkest_score(binary_only) == 0.5
 
     monkeypatch.setattr(dense, "structural_similarity_score", lambda *_: 0.75)

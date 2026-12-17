@@ -198,7 +198,7 @@ def dense_to_source[A](
     height, width = source_shape
     if (width, height) != context.transform.source:
         raise ValueError("The source shape must match the placement source size")
-    row_axis = _check_dense(prediction.stride, prediction, context)
+    row_axis = check_dense(prediction.stride, prediction, context)
     warp = context.transform.warp
     cols, x_valid = pixel_center_cells(
         width, warp.size[0], warp.scale[0], warp.offset[0], prediction.stride
@@ -228,13 +228,13 @@ def _check_chart_arrays[A](
     for field in prediction.dense.values():
         levels = field.items() if isinstance(field, dict) else ((field.stride, field),)
         for stride, level in levels:
-            _check_dense(stride, level, context)
+            check_dense(stride, level, context)
             arrays.append(level.values)
     for array in arrays[1:]:
         aligned_arrays(arrays[0], array)
 
 
-def _check_dense[A](
+def check_dense[A](
     stride: int, level: DensePrediction[A], context: FrameContext
 ) -> int:
     """Check a dense level's grid declaration and optional presence mask.
@@ -519,7 +519,10 @@ def map_predictions[A](
 
     Raises:
         KeyError: A prediction is not a target that the batch loads.
+        ValueError: Another loader definition prepared the batch.
     """
+    if batch.definition_fingerprint != definition.fingerprint():
+        raise ValueError("Batch belongs to a different loader definition")
     names = definition.split_fields(batch.split)
     for name in predictions:
         if name not in names or name not in batch.fields or name == "coordinates":

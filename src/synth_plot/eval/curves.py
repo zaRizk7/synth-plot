@@ -567,6 +567,7 @@ class SeriesEvidence(Struct, frozen=True):
     truth: types._SeriesPaths[Curve]
     prediction: types._SeriesPaths[Curve]
     slot_count: types._SeriesSlotCount
+    measured: types._SeriesNearest[Nearest]
     distances: types._SeriesDistances
 
     def _eligible(self, max_distance: float | None) -> tuple[Array, Array] | None:
@@ -653,18 +654,18 @@ def series_evidence(y_true: object, y_pred: object) -> SeriesEvidence:
     truth = present_curves(curve_slots(y_true))
     slots = curve_slots(y_pred)
     prediction = present_curves(slots)
-    scores = [
-        result.score()
-        for actual in truth.values()
-        for predicted in prediction.values()
+    measured = {
+        (row, column): result
+        for row, actual in truth.items()
+        for column, predicted in prediction.items()
         if (result := nearest(actual, predicted)) is not None
-    ]
+    }
     distances = None
-    if scores:
+    if measured:
         xp, _ = array_of(next(iter(truth.values())).points)
-        shape = (len(truth), len(prediction))
-        distances = xp.reshape(xp.stack(scores, axis=0), shape)
-    return SeriesEvidence(truth, prediction, len(slots), distances)
+        scores = xp.stack([item.score() for item in measured.values()], axis=0)
+        distances = xp.reshape(scores, (len(truth), len(prediction)))
+    return SeriesEvidence(truth, prediction, len(slots), measured, distances)
 
 
 def match_series(

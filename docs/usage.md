@@ -633,8 +633,8 @@ evaluation includes each sample exactly once.
   for localization comparisons without amodal masks. Use one-based series IDs.
   Without `series_matches`, and without amodal masks in both samples, series
   pair by shared ID only when both samples carry the same
-  `metadata["sample_id"]`. Otherwise `curve_error_px` and
-  `landmark_error_px` are `None`.
+  `metadata["sample_id"]`. Otherwise `points/mean_distance_px` and
+  `landmarks/mean_distance_px` are `None`.
 - Use `manifest plan` to check subset capacity. Use `manifest build` to
   freeze the selection and `manifest verify --regenerate` to compare it
   with regenerated samples. Pass the original configuration. Use the package
@@ -654,6 +654,139 @@ for one entry per chart.
 A score without evidence is `None`. Each decorated metric has a `reducer` and
 a `contributions` method. `contributions` returns the statistics of one chart.
 Pass a list of them to `reducer.reduce` to reduce charts yourself.
+
+### Score loader predictions
+
+Use direct metrics for one chart. The mask intersection over union (IoU)
+is 0.5, and the point-set Chamfer distance is 1 pixel.
+
+```python
+import numpy as np
+from synth_plot.eval.metrics import mask_iou_score, chamfer_distance
+
+assert mask_iou_score(np.array([[1, 1]]), np.array([[1, 0]])) == 0.5
+assert chamfer_distance(np.array([[0.0, 0.0]]), np.array([[0.0, 1.0]])) == 1
+```
+
+Use `Evaluator` for loader predictions. This example uses the target as a
+prediction to demonstrate the interface. A model supplies predictions in
+normal use. A reference ceiling measures the result of recovering curves
+from the target grid. Inspect the failure reasons when a ceiling is unavailable.
+
+```python
+from synth_plot.config import load_config
+from synth_plot.loading import Loading
+from synth_plot.eval import ChartPrediction, DensePrediction, Evaluator
+
+config = load_config(
+    settings=(
+        'seed="task-n"',
+        "space.sizes=[[128,96]]",
+        "space.quality=[]",
+        "space.instances=[1,1]",
+    )
+)
+source = config.generator()[0]
+definition = Loading.load(
+    table={
+        "fields": ["coverage"],
+        "options": {"coverage": {"strides": [1, 8]}},
+    }
+)
+item = definition.prepare(source, split="train", index=0)
+levels = item.maps["coverage"]
+predictions = {
+    stride: DensePrediction(
+        field.target,
+        item.transform.warp.size,
+        item.series_present,
+        stride,
+        layout="spatial_last",
+    )
+    for stride, field in levels.items()
+}
+evaluator = Evaluator(definition, source=[source], seed="task-n", keep_instances=True)
+evaluator.update(item, ChartPrediction(item.source, {"coverage": predictions}))
+report = evaluator.report()
+chart = report.charts[0]
+print(chart.scores["coverage@1/iou"])
+for reference in chart.references:
+    print(reference.stride, reference.ceiling, reference.ceiling_failures)
+summary = report.summaries[0].metrics["coverage@1/iou"]
+print(summary.value, summary.interval, summary.count)
+print(
+    [
+        (row.chart, row.truth_id, row.prediction_id, row.status)
+        for row in report.instances
+    ]
+)
+```
+
+The interval is a seeded 95% bootstrap over charts. One chart gives a
+single-point interval. Use more independent charts for an assessment.
+Set `combined_metrics` at construction to pool selected contributions.
+Use `InstanceLossBatch` from `synth_plot.eval` for supplied training matches.
+Registered evaluation losses use the raw predictions. The report distinguishes
+training and evaluation loss names.
+
+### Loss recipes
+
+Use `torch.nn.functional.binary_cross_entropy_with_logits` with binary
+targets and `cross_entropy` with integer class IDs. Request
+`reduction="none"` and select terms with `field.valid` before averaging.
+Use `smooth_l1_loss` on predicted and target coordinates in a common frame.
+For focal loss, compute the unweighted cross-entropy per entry. Compute
+`p_t = exp(-cross_entropy)`, then multiply each valid term by
+`(1 - p_t) ** gamma` before reduction. Choose `gamma` in model code.
+
+Use `synth_plot.losses.soft_dice_loss` for probabilities and
+`generalized_box_iou_loss` for aligned boxes. Set objective weights in
+model code.
+
+For point sets, wrap a pairwise Smooth L1 cost with Chamfer. The function
+keeps the hard minimum and gradients on the input device.
+
+```python
+import torch
+import torch.nn.functional as F
+from synth_plot.utils.geometry import chamfer
+
+
+def pairwise_smooth_l1(a, b, *, beta=1.0):
+    delta = a[:, None, :] - b[None, :, :]
+    return F.smooth_l1_loss(
+        delta, torch.zeros_like(delta), reduction="none", beta=beta
+    ).sum(-1)
+
+
+truth_points = torch.tensor([[0.0, 0.0], [1.0, 1.0]])
+predicted_points = (truth_points + 0.5).requires_grad_()
+point_loss = chamfer(pairwise_smooth_l1)(truth_points, predicted_points, beta=1.0)
+point_loss.backward()
+```
+
+### Migration
+
+Rename `field.supervised` to `field.valid`. `batch.valid` still marks image
+support. Dense evaluator keys use `target@stride/metric`. Geometry keys use
+`target/metric`. The `synth-plot evaluate` command keeps its name.
+
+| Earlier report key | Current report key |
+| --- | --- |
+| `instance_precision` | `instances/precision` |
+| `instance_recall` | `instances/recall` |
+| `mask_iou` | `instances/matched_iou` |
+| `foreground_iou` | `binary/iou` |
+| `centerline_iou` | `centerline/tolerance_f1` |
+| `curve_error_px` | `points/mean_distance_px` |
+| `landmark_error_px` | `landmarks/mean_distance_px` |
+| `axis_error_px` | `axes/projection_error_px` |
+| `conditions[name]["relative_score"]` | `conditions[name]["mean_score_ratio"]` |
+| `conditions[name]["paired_confidence_interval"]` | `conditions[name]["mean_delta_interval_95"]` |
+
+Centerline tolerance F1 uses a 2 source-pixel default. The robustness ratio
+is the mean of eligible view-to-base ratios. Its interval estimates the mean
+paired score difference.
 
 ### Local fonts
 

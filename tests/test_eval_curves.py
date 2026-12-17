@@ -4,10 +4,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from loading_support import chart, loading
 
-from synth_plot.eval import curves
+from synth_plot.eval import Evaluator, curves
 from synth_plot.eval.dense import vector_endpoint_error
-from synth_plot.eval.inputs import CurvePrediction
+from synth_plot.eval.inputs import ChartPrediction, CurvePrediction
 from synth_plot.utils import geometry, types
 
 
@@ -328,3 +329,31 @@ def test_series_distances_are_computed_once_per_pair(
         calls.clear()
         metric(truth, prediction)
         assert len(calls) == 6
+
+    # The evaluator reads every series and path score from one evidence.
+    source = chart("space.instances=[2,2]")
+    definition = loading(fields=["points"])
+    item = definition.prepare(source, split="train", index=0)
+    assert item.points is not None
+    record = CurvePrediction(
+        backend(item.points.points.astype(np.float32)),
+        valid=backend(item.points.valid),
+        links=backend(item.points.links),
+        scores=backend(np.ones(2, dtype=np.float32)),
+    )
+    measure = curves.series_evidence
+    evidence = []
+
+    def recorded(*args: Any) -> Any:
+        evidence.append(measure(*args))
+        return evidence[-1]
+
+    monkeypatch.setattr(curves, "series_evidence", recorded)
+    calls.clear()
+    evaluator = Evaluator(definition, source=[source])
+    evaluator.update(item, ChartPrediction(item.source, curves=record))
+    matched = len(evidence[0].matches())
+    assert len(evidence) == 1
+    assert matched == 2
+    # Four source pairs, then one plot-area distance for each matched pair.
+    assert len(calls) == 4 + matched

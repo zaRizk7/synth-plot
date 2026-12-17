@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from loading_support import chart
+from loading_support import chart, loading
 from msgspec.structs import replace
 
 
@@ -209,9 +209,9 @@ def test_legend_sample_truth_can_be_unavailable() -> None:
 def test_box_ranking_runs_once_per_chart_and_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from synth_plot.eval import matching
+    from synth_plot.eval import Evaluator, matching
     from synth_plot.eval.boxes import box_average_precision_score, box_rankings
-    from synth_plot.eval.inputs import BoxPrediction
+    from synth_plot.eval.inputs import BoxPrediction, ChartPrediction, CurvePrediction
 
     truth = BoxPrediction(
         np.array([[0.0, 0.0, 2.0, 2.0], [4.0, 0.0, 6.0, 2.0]]), labels=np.array([1, 2])
@@ -231,11 +231,34 @@ def test_box_ranking_runs_once_per_chart_and_label(
     calls.clear()
     assert len(box_rankings(truth, prediction, iou_thresholds=(0.5, 0.75))) == 2
     assert len(calls) == 2
+    # Every box score of an evaluator chart reads that one ranking.
+    source = chart("space.instances=[2,2]", "space.drawing.legend_rate=1")
+    definition = loading(
+        fields=["boxes", "points"],
+        options={"boxes": {"classes": ["legend_entry", "axes"]}},
+    )
+    item = definition.prepare(source, split="train", index=0)
+    assert item.boxes is not None and item.points is not None
+    detected = BoxPrediction(
+        item.boxes.boxes[item.boxes.present],
+        labels=item.boxes.labels[item.boxes.present],
+        series=item.boxes.series[item.boxes.present],
+        scores=np.ones(int(item.boxes.present.sum())),
+    )
+    paths = CurvePrediction(
+        item.points.points, valid=item.points.valid, links=item.points.links
+    )
+    calls.clear()
+    evaluator = Evaluator(definition, source=[source])
+    evaluator.update(item, ChartPrediction(item.source, curves=paths, boxes=detected))
+    assert len(calls) == 2
+    scores = evaluator.report().charts[0].scores
+    assert scores["boxes/legend_association_accuracy"] == 1
 
 
 def test_keypoints_are_matched_once_per_chart(monkeypatch: pytest.MonkeyPatch) -> None:
-    from synth_plot.eval import keypoints
-    from synth_plot.eval.inputs import KeypointPrediction
+    from synth_plot.eval import Evaluator, keypoints
+    from synth_plot.eval.inputs import ChartPrediction, KeypointPrediction
 
     truth = KeypointPrediction(np.array([[0.0, 0.0], [5.0, 0.0]]))
     calls = []
@@ -255,3 +278,20 @@ def test_keypoints_are_matched_once_per_chart(monkeypatch: pytest.MonkeyPatch) -
         calls.clear()
         metric(truth, truth, **options)
         assert len(calls) == 1
+
+    # The evaluator gives one matching to all four keypoint scores.
+    source = chart("space.instances=[2,2]")
+    definition = loading(fields=["keypoints"])
+    item = definition.prepare(source, split="train", index=0)
+    assert item.keypoints is not None
+    record = KeypointPrediction(
+        item.keypoints.keypoints,
+        kind=item.keypoints.kind,
+        series=item.keypoints.series,
+        visible=item.keypoints.visible,
+    )
+    calls.clear()
+    evaluator = Evaluator(definition, source=[source])
+    evaluator.update(item, ChartPrediction(item.source, keypoints=record))
+    assert len(calls) == 1
+    assert evaluator.report().charts[0].scores["keypoints/pck"] == 1

@@ -1,6 +1,7 @@
 """Public imports for eval operations and records."""
 
 from . import metrics as metrics
+from .evaluator import Evaluator as Evaluator
 from .inputs import BoxPrediction as BoxPrediction
 from .inputs import ChartPrediction as ChartPrediction
 from .inputs import CurvePrediction as CurvePrediction
@@ -15,6 +16,13 @@ from .reference import REFERENCE_VERSION as REFERENCE_VERSION
 from .reference import ReferenceCurves as ReferenceCurves
 from .reference import ReferenceFailure as ReferenceFailure
 from .reference import reference_curves as reference_curves
+from .reporting import ChartRow as ChartRow
+from .reporting import EvaluationReport as EvaluationReport
+from .reporting import GroupSummary as GroupSummary
+from .reporting import InstanceLossBatch as InstanceLossBatch
+from .reporting import InstanceRow as InstanceRow
+from .reporting import MetricSummary as MetricSummary
+from .reporting import ReferenceRow as ReferenceRow
 from .reporting import evaluate_masks as evaluate_masks
 from .reporting import evaluate_sample as evaluate_sample
 from .robustness import darkest_score as darkest_score

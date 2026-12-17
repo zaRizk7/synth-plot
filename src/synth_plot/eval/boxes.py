@@ -1,6 +1,6 @@
 """Score aligned boxes, box detections, plot corners, and legend links."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from math import isfinite
 from typing import Unpack
 
@@ -446,11 +446,31 @@ def legend_association_accuracy_score(
         iou_thresholds=(iou_threshold,),
         selected_labels=selected_labels,
     )
-    _, truth_series = array_of(y_true.series)
-    _, prediction_series = array_of(y_pred.series)
+    return legend_counts(rows.values(), y_true.series, y_pred.series, series_pairs)
+
+
+def legend_counts(
+    rankings: Iterable[Contribution[Ranked] | None],
+    truth_series: object,
+    prediction_series: object,
+    series_pairs: Sequence[tuple[int, int]],
+) -> dict[int, Contribution[Counts] | None]:
+    """Count the correct series links of ranked legend box matches.
+
+    Args:
+        rankings: Ranked matches of each legend label.
+        truth_series: Series slot of each truth box.
+        prediction_series: Series slot of each predicted box.
+        series_pairs: Matched truth and prediction series slots.
+
+    Returns:
+        The counts for label 1, or None without counted boxes.
+    """
+    _, truth = array_of(truth_series)
+    _, predicted = array_of(prediction_series)
     links = [
-        (int(truth_series[item.match]), int(prediction_series[item.slot]))
-        for row in rows.values()
+        (int(truth[item.match]), int(predicted[item.slot]))
+        for row in rankings
         if row is not None
         for item in row.value.detections
         if item.match is not None
