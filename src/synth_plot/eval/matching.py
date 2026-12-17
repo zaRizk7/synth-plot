@@ -1,7 +1,8 @@
 """Match true and predicted chart series and pool their match statistics."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from functools import reduce
+from math import isfinite
 from operator import add
 from typing import Self
 
@@ -101,6 +102,83 @@ def confidence_order(scores: Sequence[Array]) -> tuple[Array, Array]:
     values = xp.concat([xp.astype(block, dtype) for block in scores], axis=0)
     order = xp.argsort(values, descending=True)
     return order, values[order]
+
+
+class Detection(Struct, frozen=True):
+    """One ranked prediction and its match result."""
+
+    score: types._DetectionScore
+    hit: types._DetectionHit
+
+
+class Ranked(Evidence, frozen=True):
+    """Truth count and chart-local matches of the ranked predictions."""
+
+    truth: types._TruthCount
+    detections: types._Detections[Detection]
+
+    def average_precision(self) -> float | None:
+        """Average the precision envelope at 101 recall points.
+
+        Returns:
+            Average precision, or None without truth.
+        """
+        if not self.truth:
+            return None
+        ranked = sorted(self.detections, key=lambda item: item.score, reverse=True)
+        hits = 0
+        precision = [0.0] * (self.truth + 1)
+        for rank, detection in enumerate(ranked, 1):
+            if detection.hit:
+                hits += 1
+                precision[hits] = hits / rank
+        for index in reversed(range(self.truth)):
+            precision[index] = max(precision[index], precision[index + 1])
+        # Point `step` needs ceil(step * truth / 100) hits.
+        points = (precision[(step * self.truth + 99) // 100] for step in range(101))
+        return sum(points) / 101
+
+
+def rank_detections(
+    truth: int,
+    slots: Collection[int],
+    confidence: Array,
+    candidates: Iterable[Match],
+) -> Ranked:
+    """Match predictions in confidence order to their best unused truth.
+
+    Args:
+        truth: Number of eligible truth instances.
+        slots: Original slots of the eligible predictions.
+        confidence: One score per original slot. Other slots have no effect.
+        candidates: Truth slot, prediction slot, and quality of each eligible
+            pair. Larger quality is better. Ties prefer the larger truth slot.
+
+    Returns:
+        The detections in rank order. Equal scores keep the slot order.
+
+    Raises:
+        ValueError: A confidence score is not finite.
+    """
+    choices: dict[int, list[tuple[float, int]]] = {}
+    for row, column, quality in candidates:
+        choices.setdefault(column, []).append((quality, row))
+    order, ranked = confidence_order([confidence])
+    used: set[int] = set()
+    detections = []
+    for position in range(order.shape[0]):
+        slot = int(order[position])
+        if slot not in slots:
+            continue
+        score = float(ranked[position])
+        if not isfinite(score):
+            raise ValueError("Confidence scores must be finite")
+        best = sorted(choices.get(slot, []), reverse=True)
+        hit = next((row for _, row in best if row not in used), None)
+        if hit is not None:
+            used.add(hit)
+        detections.append(Detection(score, hit is not None))
+    return Ranked(truth, tuple(detections))
 
 
 def mask_matches(

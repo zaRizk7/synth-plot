@@ -307,19 +307,24 @@ def _dense_row_axis(
 
 def _metadata(
     values: object, name: str, array: object | None, shape: tuple[int, ...], dtype: str
-) -> None:
+) -> Array | None:
     """Check the shape, dtype, namespace, and device of optional metadata.
+
+    Returns:
+        The checked array, or None for absent metadata.
 
     Raises:
         TypeError: The metadata has another dtype, namespace, or device.
         ValueError: The metadata has another shape.
     """
-    if array is not None:
-        xp, _, field = aligned_arrays(values, array)
-        if field.shape != shape:
-            raise ValueError(f"{name} needs shape {shape}, got {field.shape}")
-        if not xp.isdtype(field.dtype, dtype):
-            raise TypeError(f"{name} must use a {dtype} dtype")
+    if array is None:
+        return None
+    xp, _, field = aligned_arrays(values, array)
+    if field.shape != shape:
+        raise ValueError(f"{name} needs shape {shape}, got {field.shape}")
+    if not xp.isdtype(field.dtype, dtype):
+        raise TypeError(f"{name} must use a {dtype} dtype")
+    return field
 
 
 def _intersect_valid[A](first: A | None, second: A | None) -> A | None:
@@ -340,6 +345,36 @@ def _intersect_valid[A](first: A | None, second: A | None) -> A | None:
     return first & second
 
 
+def check_curves(
+    curves: CurvePrediction[object],
+) -> tuple[Array, Array | None, Array | None, Array | None]:
+    """Check the point, flag, and link arrays of a curve record.
+
+    Returns:
+        The (S, P, 2) points and the valid, present, and link flags.
+
+    Raises:
+        TypeError: A companion array has another dtype or device.
+        ValueError: An array has the wrong shape.
+    """
+    xp, points = array_of(curves.points)
+    if len(points.shape) != 3 or points.shape[-1] != 2:
+        raise ValueError("Curve points need shape (S, P, 2)")
+    slots, count = points.shape[:2]
+    valid = _metadata(points, "curve valid", curves.valid, (slots, count), "bool")
+    present = _metadata(points, "curve present", curves.present, (slots,), "bool")
+    links = None
+    if curves.links is not None:
+        _, _, links = aligned_arrays(points, curves.links)
+        if links.shape not in ((slots, max(count - 1, 0)), (slots, 0)):
+            raise ValueError(
+                "Curve links need one flag per adjacent pair or an empty link axis"
+            )
+        if not xp.isdtype(links.dtype, "bool"):
+            raise TypeError("Curve links must be Boolean")
+    return points, valid, present, links
+
+
 def _source_curves[A](
     curves: CurvePrediction[A], context: FrameContext
 ) -> CurvePrediction[A]:
@@ -352,28 +387,13 @@ def _source_curves[A](
         TypeError: A companion array has another dtype or device.
         ValueError: An array has the wrong shape or a point is invalid.
     """
-    xp, points = array_of(curves.points)
-    if len(points.shape) != 3 or points.shape[-1] != 2:
-        raise ValueError("Curve points need shape (S, P, 2)")
-    slots, count = points.shape[:2]
-    _metadata(points, "curve valid", curves.valid, (slots, count), "bool")
-    _metadata(points, "curve present", curves.present, (slots,), "bool")
+    points, valid, present, _ = check_curves(curves)
+    slots = points.shape[0]
     _metadata(points, "curve scores", curves.scores, (slots,), "real floating")
-    if curves.links is not None:
-        _, _, links = aligned_arrays(points, curves.links)
-        if links.shape not in ((slots, max(count - 1, 0)), (slots, 0)):
-            raise ValueError(
-                "Curve links need one flag per adjacent pair or an empty link axis"
-            )
-        if not xp.isdtype(links.dtype, "bool"):
-            raise TypeError("Curve links must be Boolean")
-    valid: object = curves.valid
-    if curves.present is not None:
-        _, present = array_of(curves.present)
+    if present is not None:
+        xp, _ = array_of(points)
         covered = (
-            xp.ones_like(points[..., 0], dtype=xp.bool)
-            if curves.valid is None
-            else array_of(curves.valid)[1]
+            xp.ones_like(points[..., 0], dtype=xp.bool) if valid is None else valid
         )
         valid = covered & present[:, None]
     mapped = points_to_source(curves.points, curves.options, context, valid=valid)

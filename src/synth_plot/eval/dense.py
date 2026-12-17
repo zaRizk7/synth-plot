@@ -11,7 +11,7 @@ from msgspec import Struct
 from PIL import Image
 
 from ..sample.types import Array as ImageArray
-from ..utils import masks
+from ..utils import geometry, masks
 from ..utils.assignment import assign_greedy
 from ..utils.assignment.types import Match
 from ..utils.statistics import Contribution, MetricReducer, with_metric_reductions
@@ -1244,12 +1244,10 @@ def vector_endpoint_error(
     Raises:
         ValueError: The order p is less than one.
     """
-    if not p >= 1:
-        raise ValueError("p must be at least one, or positive infinity")
     xp, truth, prediction, labels = _aligned_entries(
         y_true, y_pred, valid=valid, truth_labels=truth_labels, vector=True
     )
-    errors = xp.linalg.vector_norm(prediction - truth, axis=-1, ord=p)
+    errors = geometry.point_distances(xp, truth, prediction, p=p)
     return _error_contributions(xp, errors, labels, selected_labels)
 
 

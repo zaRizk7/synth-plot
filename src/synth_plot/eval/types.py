@@ -66,6 +66,53 @@ type _ErrorTotal = Annotated[
     Array, describe_field("Sum of the eligible errors on the input device.")
 ]
 type _ErrorSize = Annotated[int, describe_field("Eligible error count.")]
+type _DetectionScore = Annotated[
+    float, describe_field("Confidence score of the prediction.")
+]
+type _DetectionHit = Annotated[
+    bool, describe_field("Whether the prediction matched an unused truth instance.")
+]
+type _Detections[D] = Annotated[
+    tuple[D, ...],
+    describe_field("Predictions of the pooled charts. Ties keep this order."),
+]
+type _PathPoints = Annotated[
+    Array, describe_field("Finite (N, 2) points in x-y order on the input device.")
+]
+type _PathLinks = Annotated[
+    Array | None,
+    describe_field("Boolean links from each point to the next, if supplied."),
+]
+type _PathBreaks = Annotated[
+    Array | None,
+    describe_field("Boolean flags of known gaps between adjacent points, if supplied."),
+]
+type _SeriesPaths[C] = Annotated[
+    dict[int, C], describe_field("Nonempty paths by original series slot.")
+]
+type _SeriesSlotCount = Annotated[
+    int, describe_field("Prediction slots, including absent and empty series.")
+]
+type _SeriesDistances = Annotated[
+    Array | None,
+    describe_field(
+        "Chamfer distance of each truth path (row) to each predicted path (column). "
+        "None when either side has no path."
+    ),
+]
+type _NearestDistances = Annotated[
+    Array, describe_field("Distance from each point to the other path.")
+]
+type _Percentile = Annotated[
+    float | None,
+    describe_field("Directed percentile to score. None scores the Chamfer mean."),
+]
+type _DomainError = Annotated[
+    Array, describe_field("Integral of the absolute y error over the shared x length.")
+]
+type _DomainLength = Annotated[Array, describe_field("Linked x length.")]
+type _ScoreTotal = Annotated[float, describe_field("Sum of the chart scores.")]
+type _ChartCount = Annotated[int, describe_field("Number of scored charts.")]
 type _MaskArea = Annotated[
     int, describe_field("Foreground pixel count on eligible cells.")
 ]
