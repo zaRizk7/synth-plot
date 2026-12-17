@@ -1,7 +1,7 @@
 """Types for predictions, series matches, and robustness measurements."""
 
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Protocol, runtime_checkable
+from typing import Annotated, Literal, Protocol, runtime_checkable
 
 from msgspec import Meta
 
@@ -14,6 +14,7 @@ from ..utils.metadata import describe_field
 from ..utils.types import BoxCoding
 
 type BatchedPredictions[A] = Mapping[str, A | Mapping[int, A]]
+type DenseLayout = Literal["spatial_first", "spatial_last"]
 type _ReferenceThreshold = Annotated[
     float,
     Meta(ge=0, le=1),
@@ -46,6 +47,14 @@ type _DenseStride = Annotated[
 ]
 type _DenseThreshold = Annotated[
     float, describe_field("Inclusive foreground threshold for continuous mask values.")
+]
+type _DenseLayout = Annotated[
+    DenseLayout | None,
+    describe_field(
+        "Rows and columns on the first or last two axes. None selects the layout "
+        "that fits the grid. If both fit, use spatial_last with series flags and "
+        "spatial_first without series flags."
+    ),
 ]
 type _PredictionDense[D] = Annotated[
     dict[str, D | dict[int, D]],

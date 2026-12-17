@@ -6,6 +6,10 @@ Use `ChartPrediction` for one chart. Use `map_predictions` to bind arrays to
 loaded targets in batch order. Use `to_source` to check the chart ID and map
 geometry to top-left source pixel edges. Dense values keep their native grid
 and stride. The mapper keeps the padded canvas and loader slot metadata.
+Use `dense_to_source` to sample the native dense grid at the centers of
+source pixels. Declare `spatial_first` or `spatial_last` when the shape
+allows both layouts. Keep native values for losses. For a hard mask, apply
+the threshold to the native values before projection.
 
 | Module | Responsibility |
 | --- | --- |
@@ -22,7 +26,7 @@ and stride. The mapper keeps the padded canvas and loader slot metadata.
 | [`eval/settings.py`](../../../../../src/synth_plot/eval/settings.py) | Load packaged metric defaults. |
 | [`eval/types.py`](../../../../../src/synth_plot/eval/types.py) | Types for predictions, loaded targets, series matches, and robustness measurements. |
 
-Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry.
+Use [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py) to check the metric owners. Use [`tests/test_views.py`](../../../../../tests/test_views.py) to check report behavior. Use [`tests/test_eval_inputs.py`](../../../../../tests/test_eval_inputs.py) to check prediction records and source geometry. Use [`tests/test_eval_grids.py`](../../../../../tests/test_eval_grids.py) to check grid projection.
 
 ```related-files
 [eval]
@@ -36,9 +40,11 @@ files = [
     "src/synth_plot/sample/localization.py",
     "src/synth_plot/split/audit.py",
     "src/synth_plot/utils/boxes.py",
+    "src/synth_plot/utils/grids.py",
     "src/synth_plot/utils/masks.py",
     "tests/test_eval_arrays.py",
     "tests/test_eval_contracts.py",
+    "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
     "tests/test_views.py",
 ]

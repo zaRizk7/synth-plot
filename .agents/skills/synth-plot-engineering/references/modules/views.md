@@ -7,6 +7,7 @@ Start with `warp_sample` for geometry or `view_pair` for paired corruptions. Che
 `transforms.py` owns the warp and its record.
 
 - `Warp.coordinates` places a chart coordinate frame and its plot bounds. `warp_sample` and the prediction mapping in `eval.inputs` use it.
+- Nearest sampling uses `utils.grids.gather_nearest`. Supply indices on the source grid and a Boolean support mask.
 - `warp_sample` takes `maps=`, `antialias=` and `fill=`. It records the first chart's size in `metadata["warp"]["source"]` and composes onto a recorded warp. It also records each step's affine and output size in `metadata["warp"]["steps"]`, and `view_pair` records its steps the same way. The composed affine stays the coordinate transform.
 - `Warp` stays a pure affine, and `chain_document` takes each step with its flag. `_recorded_steps` decodes the affines as `list[Warp]` and the flags as `_StepFlag` records from `views/types.py`, both with msgspec, so a steps container that is not an array, a malformed step, or an invalid affine raises `msgspec.ValidationError` with the step's path, as `test_a_malformed_recorded_chain_raises_a_validation_error` and `test_a_recorded_step_with_an_invalid_affine_names_its_path` check, and a record without steps is one bilinear step, as `test_a_record_without_steps_replays_as_one_bilinear_step` checks. `_step_document` owns one step's document for the record and the hash.
 - An antialiased step records `"antialias": true` beside its affine, and a step without the key is bilinear. So a chain without antialiasing keeps its earlier document and `sample_id`.
@@ -40,6 +41,8 @@ prefixes = ["src/synth_plot/views/"]
 files = [
     "configs/default/corruptions.toml",
     "notebooks/04-evaluation-and-robustness.ipynb",
+    "src/synth_plot/utils/grids.py",
+    "tests/test_eval_grids.py",
     "tests/test_eval_inputs.py",
     "tests/test_views.py",
     "tools/calibrate_corruptions.py",

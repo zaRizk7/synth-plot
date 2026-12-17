@@ -24,6 +24,7 @@ from ..loading.definition import (
 from ..loading.frames import FrameContext, boxes_to_source, points_to_source
 from ..loading.geometry import Transform
 from ..sample.records import Sample
+from ..utils.grids import gather_nearest, pixel_center_cells
 from ..utils.types import Array, aligned_arrays, array_of
 from ..views.transforms import Warp
 from . import types
@@ -47,6 +48,7 @@ class DensePrediction[A](Struct, frozen=True):
     threshold: types._DenseThreshold = struct_field(
         default_factory=lambda: metrics_settings().reference_threshold
     )
+    layout: types._DenseLayout = None
 
 
 class CurvePrediction[A](Struct, frozen=True):
@@ -130,7 +132,8 @@ def to_source[A](
     Returns:
         Predictions in source pixel edges with boxes in `xyxy` order.
         Invalid slots keep their original values. Dense fields keep their
-        values, canvas, and stride.
+        native values, canvas, and stride for losses. Use `dense_to_source`
+        with a dense level and the returned context to score it on the source grid.
 
     Raises:
         ValueError: The chart ID, placement, canvas, or a record is invalid.
@@ -154,7 +157,7 @@ def to_source[A](
     if prediction.canvas is not None and prediction.canvas != context.canvas:
         raise ValueError("Prediction canvas does not match the frame context")
 
-    _check_chart_arrays(prediction)
+    _check_chart_arrays(prediction, context)
     curves = prediction.curves
     if curves is not None:
         curves = _source_curves(curves, context)
@@ -172,7 +175,45 @@ def to_source[A](
     )
 
 
-def _check_chart_arrays[A](prediction: ChartPrediction[A]) -> None:
+def dense_to_source[A](
+    prediction: DensePrediction[A], context: FrameContext, source_shape: tuple[int, int]
+) -> A:
+    """Sample a dense prediction at the centers of the source pixels.
+
+    Args:
+        prediction: One native dense level on the placed or padded canvas.
+        context: The original source-to-output placement and optional padded canvas.
+        source_shape: Height and width of the original source raster, in pixels.
+
+    Returns:
+        Values on the source pixel grid with their original axis order, dtype,
+        device, and value units. Source pixels outside the placed image receive
+        zero. For a hard mask, apply the threshold to the native values first
+        and project the resulting Boolean mask. Read the native presence flags
+        to select fields or series slots for scoring.
+
+    Raises:
+        ValueError: The source shape or the dense grid declaration is invalid.
+    """
+    height, width = source_shape
+    if (width, height) != context.transform.source:
+        raise ValueError("The source shape must match the placement source size")
+    row_axis = _check_dense(prediction.stride, prediction, context)
+    warp = context.transform.warp
+    cols, x_valid = pixel_center_cells(
+        width, warp.size[0], warp.scale[0], warp.offset[0], prediction.stride
+    )
+    rows, y_valid = pixel_center_cells(
+        height, warp.size[1], warp.scale[1], warp.offset[1], prediction.stride
+    )
+    return gather_nearest(
+        prediction.values, rows, cols, y_valid[:, None] & x_valid, row_axis=row_axis
+    )
+
+
+def _check_chart_arrays[A](
+    prediction: ChartPrediction[A], context: FrameContext
+) -> None:
     """Check the common namespace and device and the dense grid metadata."""
     arrays: list[A] = []
     if prediction.legend_oracle is not None:
@@ -187,14 +228,19 @@ def _check_chart_arrays[A](prediction: ChartPrediction[A]) -> None:
     for field in prediction.dense.values():
         levels = field.items() if isinstance(field, dict) else ((field.stride, field),)
         for stride, level in levels:
-            _check_dense(stride, level)
+            _check_dense(stride, level, context)
             arrays.append(level.values)
     for array in arrays[1:]:
         aligned_arrays(arrays[0], array)
 
 
-def _check_dense[A](stride: int, level: DensePrediction[A]) -> None:
+def _check_dense[A](
+    stride: int, level: DensePrediction[A], context: FrameContext
+) -> int:
     """Check a dense level's grid declaration and optional presence mask.
+
+    Returns:
+        The position of the row axis of the values.
 
     Raises:
         TypeError: The values or presence flags have an unsupported dtype.
@@ -206,19 +252,57 @@ def _check_dense[A](stride: int, level: DensePrediction[A]) -> None:
         type(size) is not int or size < 1 for size in level.canvas
     ):
         raise ValueError("Dense canvas dimensions must be positive integers")
+    placed = context.transform.warp.size
+    if any(size < needed for size, needed in zip(level.canvas, placed, strict=True)):
+        raise ValueError("The dense canvas must cover the placed image")
+    if context.canvas is not None and level.canvas not in (placed, context.canvas):
+        raise ValueError(
+            "The dense canvas must match the placed image or padded canvas"
+        )
     if not math.isfinite(level.threshold):
         raise ValueError("Dense threshold must be finite")
     xp, array = array_of(level.values)
-    if len(array.shape) < 2:
-        raise ValueError("Dense values need at least two spatial axes")
     if not xp.isdtype(array.dtype, ("bool", "integral", "real floating")):
         raise TypeError("Dense values must be Boolean or real-valued")
+    slots = False
     if not isinstance(level.present, bool):
         _, _, flag = aligned_arrays(level.values, level.present)
         if not xp.isdtype(flag.dtype, "bool"):
             raise TypeError("Dense presence must be Boolean")
-        if flag.shape not in ((), array.shape[:1]):
+        slots = flag.shape != ()
+        if slots and (len(array.shape) < 3 or flag.shape != array.shape[:1]):
             raise ValueError("Dense presence must be scalar or match the leading slots")
+    width, height = level.canvas
+    grid = ((height + stride - 1) // stride, (width + stride - 1) // stride)
+    return _dense_row_axis(array.shape, grid, level.layout, slots=slots)
+
+
+def _dense_row_axis(
+    shape: tuple[int, ...],
+    grid: tuple[int, int],
+    layout: types.DenseLayout | None,
+    *,
+    slots: bool,
+) -> int:
+    """Resolve spatial axes for the declared grid and optional series flags.
+
+    Returns:
+        Zero for spatial-first arrays, or the position of the next-to-last axis.
+
+    Raises:
+        ValueError: The layout is unknown or does not place the grid.
+    """
+    if layout not in (None, "spatial_first", "spatial_last"):
+        raise ValueError("Dense layout must be spatial_first or spatial_last")
+    if slots and layout == "spatial_first":
+        raise ValueError("Dense series flags need a spatial_last layout")
+    if layout != "spatial_last" and not slots and shape[:2] == grid:
+        return 0
+    if layout != "spatial_first" and shape[-2:] == grid:
+        return len(shape) - 2
+    raise ValueError(
+        f"Dense shape {shape} does not place grid {grid} on its spatial axes"
+    )
 
 
 def _metadata(
@@ -525,16 +609,22 @@ def _bind_dense[A](
         return records
     if threshold is None:
         threshold = metrics_settings().reference_threshold
+    per_series = name in SERIES_MAPS
     bound: list[ChartPrediction[A]] = []
     for index, record in enumerate(records):
         dense = {}
         for stride, array in arrays.items():
             grid = _row(array, index)
             present: bool | A = True
-            if name in SERIES_MAPS:
+            if per_series:
                 present = _loaded(batch.fields["series_present"], index, grid)
             dense[stride] = DensePrediction(
-                grid, canvas, present, stride=stride, threshold=threshold
+                grid,
+                canvas,
+                present,
+                stride=stride,
+                threshold=threshold,
+                layout="spatial_last" if per_series else "spatial_first",
             )
         field = dense if isinstance(target, dict) else dense[options.levels[0]]
         bound.append(replace(record, dense={**record.dense, name: field}))

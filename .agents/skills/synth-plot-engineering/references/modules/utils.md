@@ -10,6 +10,7 @@ Use the owning function for assignment, digest, serialization, image, path, and 
 | [`utils/boxes.py`](../../../../../src/synth_plot/utils/boxes.py) | Convert box layouts and reference deltas in the input array namespace. Check eligible boxes with `check_xyxy`. |
 | [`utils/digest.py`](../../../../../src/synth_plot/utils/digest.py) | Content and identity digests shared across the package. |
 | [`utils/files.py`](../../../../../src/synth_plot/utils/files.py) | Manage temporary files on the destination filesystem. |
+| [`utils/grids.py`](../../../../../src/synth_plot/utils/grids.py) | Select stride cells in float64 and gather values on their input device. |
 | [`utils/images.py`](../../../../../src/synth_plot/utils/images.py) | Encode PNG files and decode RGB pixel arrays. |
 | [`utils/masks.py`](../../../../../src/synth_plot/utils/masks.py) | Compute the mask overlap used by evaluation, the split audit, and `fields.masks`. |
 | [`utils/metadata.py`](../../../../../src/synth_plot/utils/metadata.py) | Build Python metadata for record fields. |
@@ -28,6 +29,7 @@ prefixes = ["src/synth_plot/utils/"]
 files = [
     "tests/test_acceptance.py",
     "tests/test_eval_arrays.py",
+    "tests/test_eval_grids.py",
     "tests/test_shards.py",
     "tests/test_views.py",
 ]

@@ -20,6 +20,7 @@ from ..sample.localization import Anatomy, Landmark
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Box, Points
 from ..utils.digest import byte_sha256
+from ..utils.grids import gather_nearest
 from ..utils.serialization import deterministic_msgpack
 from .types import _Offset, _Scale, _Size, _StepFlag
 
@@ -314,28 +315,6 @@ def _rebuild_dense_fields(
     )
 
 
-def _resample_spatial(
-    values: Array,
-    rows: Array,
-    cols: Array,
-    valid: Array,
-) -> Array:
-    """Resample a spatial array on the output pixel-center grid.
-
-    Args:
-        values: Source field.
-        rows: Source row indices for the output grid.
-        cols: Source column indices for the output grid.
-        valid: Mask of output pixels inside the source canvas.
-
-    Returns:
-        Field values on the output grid.
-    """
-    target = values[..., rows[:, None], cols]
-    target[..., ~valid] = 0
-    return target
-
-
 def _centres(warp: Warp, source: tuple[int, int]) -> tuple[Array, Array, Array]:
     """Map output pixel centers to source pixels.
 
@@ -440,7 +419,9 @@ def _nearest_resampler(
     """
     rows = np.clip(y, 0, source[1] - 1)
     cols = np.clip(x, 0, source[0] - 1)
-    return lambda values: _resample_spatial(values, rows, cols, valid)
+    return lambda values: gather_nearest(
+        values, rows, cols, valid, row_axis=values.ndim - 2
+    )
 
 
 def _resampler(
