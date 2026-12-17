@@ -45,6 +45,14 @@ Start with `Loading.loader`, which imports `build_loader` from `loader.py` only 
 - Slices and views preserve the mask flags. A chart drops the batch axis.
   Unpadding leaves the flags as they are.
 
+## Losses
+
+Pass probabilities to [`soft_dice_loss`](../../../../../src/synth_plot/losses.py).
+Pass `field.valid` for cell support. Use the compact mask flags for
+instance eligibility. Use `batchmean` to divide the total by the chart
+count. Use `instance_mean` to divide by the eligible mask count. Check it
+with [`tests/test_losses.py`](../../../../../tests/test_losses.py).
+
 ## Boxes
 
 `torch.convert_boxes` and `torch.boxes.convert_boxes` are the shared `convert_boxes(boxes, source, target, *, reference=None)` in `utils/boxes.py`. Conversion keeps the device and stays differentiable. Integer layouts that need division follow PyTorch dtype promotion.
@@ -81,8 +89,10 @@ files = [
     "src/synth_plot/loading/definition.py",
     "src/synth_plot/loading/geometry.py",
     "src/synth_plot/loading/prepare.py",
+    "src/synth_plot/losses.py",
     "tests/loading_support.py",
     "tests/test_eval_arrays.py",
+    "tests/test_losses.py",
     "tests/test_torch.py",
 ]
 ```

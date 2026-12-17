@@ -483,7 +483,10 @@ pads to the most series in the batch, and the extra slots are unsupervised.
 
 Use `batch.mask_instance_valid[field][stride]` for per-series mask eligibility.
 Each flag is true when the series is present and the chart has image support.
-A valid empty mask has a true flag.
+A valid empty mask has a true flag. For Dice loss, pass the flags as
+`instance_valid` and the field's `valid` mask as `valid` to
+`synth_plot.losses.soft_dice_loss`. Pass probabilities with shape
+`(N, S, h, w)`. Use a singleton series axis for a batch with one mask per chart.
 
 Record coordinates are in each field's frame and format, and `batch.to`
 converts their dtype for the model. Padded records have `present` or `valid` set to false, zero

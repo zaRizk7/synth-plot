@@ -31,6 +31,7 @@ files = [
     "tests/test_acceptance.py",
     "tests/test_eval_arrays.py",
     "tests/test_eval_grids.py",
+    "tests/test_losses.py",
     "tests/test_shards.py",
     "tests/test_views.py",
 ]
