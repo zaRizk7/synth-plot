@@ -1,10 +1,10 @@
-"""Field types for padded PyTorch batches, box codings, batch keys, and loader options."""
+"""Field types for padded PyTorch batches, batch keys, and loader options."""
 
-from typing import TYPE_CHECKING, Annotated, Literal, Required, TypedDict
+from typing import TYPE_CHECKING, Annotated, Required, TypedDict
 
 import torch
 
-from ..loading.types import BoxFormat, ChartKey
+from ..loading.types import ChartKey
 from ..sample.coordinates import Coordinates
 from ..utils.metadata import describe_field
 
@@ -30,7 +30,6 @@ type ChartField = (
     | Coordinates
 )
 type SeriesField = FieldTensor | dict[int, FieldTensor] | PointBatch
-type BoxCoding = BoxFormat | Literal["dxdydwdh"]
 type BatchKeys = list[ChartKey]
 
 
@@ -69,6 +68,13 @@ type _Transforms[T] = Annotated[
 type _Sources[T] = Annotated[
     list[T],
     describe_field("Split, index, and identity of each chart, in batch order."),
+]
+type _DefinitionFingerprint = Annotated[
+    str | None,
+    describe_field(
+        "Fingerprint of the loader definition that prepared the charts. None "
+        "for a record that did not come from `Collate`."
+    ),
 ]
 type _Fields[T] = Annotated[
     T,
@@ -135,7 +141,14 @@ type _FieldTarget = Annotated[
         "wherever it is not supervised."
     ),
 ]
-type _FieldSupervised = Annotated[
+type _MaskInstanceValid = Annotated[
+    dict[str, dict[int, torch.Tensor]],
+    describe_field(
+        "Boolean mask eligibility by field and stride. Shape (N, S) in a batch "
+        "and (S,) in a chart."
+    ),
+]
+type _FieldValid = Annotated[
     torch.Tensor,
     describe_field(
         "Where the loss counts, as a bool tensor of the target's shape, with "

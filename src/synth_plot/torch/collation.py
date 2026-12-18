@@ -15,6 +15,7 @@ import torch
 
 from ..loading.definition import (
     INK_FIELDS,
+    MASK_INSTANCE_FIELDS,
     PATH_FIELDS,
     SERIES_MAPS,
     Loading,
@@ -26,7 +27,7 @@ from ..loading.types import EncodedField
 from ..sample.coordinates import Coordinates
 from ..sample.types import Array
 from .batch import Batch, BatchFields, BoxBatch, FieldTensor, KeypointBatch, PointBatch
-from .types import BatchField
+from .types import BatchField, _MaskInstanceValid
 
 _DENSE_FIELDS = frozenset((*INK_FIELDS, *PATH_FIELDS))
 _DTYPES: dict[str, type[np.generic]] = {
@@ -100,15 +101,16 @@ class Collate:
         geometry = self.loading.split_geometry(self.split)
         canvas = _canvas(items, geometry.pad_multiple, self._largest_stride(names))
         width, height = canvas
+        fields = self._fields(items, names, canvas) if names else {}
         return Batch(
             self.split,
             _images(items, (height, width), geometry.fill),
             _padded([item.valid for item in items], (height, width), np.bool_),
             [item.transform for item in items],
             [item.source for item in items],
-            BatchFields(
-                self.split, self._fields(items, names, canvas) if names else {}
-            ),
+            BatchFields(self.split, fields),
+            _mask_flags(items, fields),
+            self.definition_fingerprint,
         )
 
     def _largest_stride(self, names: Sequence[str]) -> int:
@@ -203,6 +205,30 @@ class Collate:
                 fields[name] = _record(name, [row[name] for row in encoded], present)
         fields["series_present"] = _ragged(present, np.bool_)
         return fields
+
+
+def _mask_flags(
+    items: Sequence[Item], fields: dict[str, BatchField]
+) -> _MaskInstanceValid:
+    """Build compact flags for per-series fields that share image support.
+
+    A stride cell is valid if its block has any image support. Thus the
+    existence of valid cells is the same on every stride.
+
+    Returns:
+        Flags shared by fields and strides, with false in padded series slots.
+    """
+    levels = {
+        name: tuple(value) if isinstance(value, dict) else (value.stride,)
+        for name, value in fields.items()
+        if name in MASK_INSTANCE_FIELDS and isinstance(value, (FieldTensor, dict))
+    }
+    if not levels:
+        return {}
+    flags = _ragged(
+        [item.series_present & item.valid.any() for item in items], np.bool_
+    )
+    return {name: dict.fromkeys(strides, flags) for name, strides in levels.items()}
 
 
 def _field(item: Item, name: str, stride: int) -> FieldMap:
@@ -314,9 +340,9 @@ def _dense(
         shape = (max(map(len, present)), *first.shape[1:-2], *grid)
     else:
         shape = (*grid, *first.shape[2:])
-    supervised = _padded([field.supervised for field in fields], shape, np.bool_)
+    valid = _padded([field.valid for field in fields], shape, np.bool_)
     target = _padded(targets, shape, dtype)
-    return FieldTensor(target.masked_fill_(~supervised, 0), supervised, stride)
+    return FieldTensor(target.masked_fill_(~valid, 0), valid, stride)
 
 
 def _record(

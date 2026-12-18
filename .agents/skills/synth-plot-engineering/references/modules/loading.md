@@ -24,8 +24,10 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 
 `frames.py` converts record coordinates between output pixels and the frames.
 
-- `encode_points` and `encode_boxes` take output pixels and return values in the selected frame. `decode_points` and `decode_boxes` take values in the selected frame and return output pixels. Boxes in output pixels are left, top, right, bottom, and encoded boxes follow the field's `format`, such as `xywh` or `cxcywh`. A `FrameContext` has a plot box and coordinates in output pixels.
+- `encode_points` and `encode_boxes` take output pixels and return values in the selected frame. `decode_points` and `decode_boxes` take values in the selected frame and return output pixels. Boxes in output pixels are left, top, right, bottom, and encoded boxes follow the field's `format`, such as `xywh` or `cxcywh`. A `FrameContext` has a plot box and coordinates in output pixels. Box layout conversions use `utils.boxes.convert_boxes` after the loader coerces the input to float64.
 - The `plot_area` and `centered` frames take their map from `sample.coordinates.plot_origin_extent`, which `Coordinates.to_plot_area` also uses with `y_direction="up"`. The loader asks for `"down"` and computes no extent itself. It gives `1 / width`, `-1 / height`, `-left / width`, and `bottom / height` with `height` as `bottom - top`, so a degenerate box gives the same signed infinities, NaNs, and warnings as the base loader.
+- `points_to_source` and `boxes_to_source` take record arrays in any of the loader frames and return source pixel edges in the input namespace and device. Invalid slots keep their values.
+- `points_from_source` maps source pixel edges back to any of the loader frames in the input namespace and device. It reads the same frame maps as `encode_points`. Points in the `source_pixels` frame with edges stay unchanged.
 - The `image` and `canvas` frames with pixel centers divide by the axis size less one, so an axis of one pixel raises a `ValueError` naming the frame and the axis. `edges` takes any size.
 
 ## Records
@@ -52,11 +54,12 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 
 `prepare.py` turns one chart into an `Item`.
 
-- `Loading.prepare` calls `prepare`. It runs `requirements` first, which names the field, the missing stored data, and the profile setting that stores it. A chart without series stores no instances, so `requirements` reads the stored target names in `metadata["field_tiers"]`, which `fields.derive_targets` writes, to tell whether the profile kept the paths.
+- `Loading.prepare` calls `prepare`. It runs `requirements` first, which names the field, the missing stored data, and the profile setting that stores it. A chart without series stores no instances, so `requirements` reads the stored target names in `metadata["field_tiers"]`, which `fields.derive_targets` writes, to tell whether the profile kept the paths. `has_paths` owns this check.
 - `prepare` picks the size with `size_for` unless a size index is given, places the chart, and warps only `coverage` and `visible_coverage`, and only when an ink field is requested. Every field comes from the stored paths, those two coverage maps, and the anatomy, never from another stored map. A size index outside the split's `geometry.size` raises.
-- `Item.maps` holds each requested ink and path field by name. A field whose `strides` is an integer, the packaged default of 1, is one `FieldMap` of `target` and `supervised`. A field whose `strides` is an array, even of one entry, is a table of `FieldMap` keyed by stride in the array's order. The option's type decides the shape. Path fields with one radius share one projection, and offset and tangent are supervised where the distance at their own radius is finite.
+- `Item.maps` holds each requested ink and path field by name. A field whose `strides` is an integer, the packaged default of 1, is one `FieldMap` of `target` and `valid`. A field whose `strides` is an array, even of one entry, is a table of `FieldMap` keyed by stride in the array's order. The option's type decides the shape. Path fields with one radius share one projection, and offset and tangent are supervised where the distance at their own radius is finite.
 - `series_present` marks the slots whose instance exists. It counts the coverage slots when the chart stores coverage, the largest series id of the paths otherwise, and the entries of `metadata["curve_provenance"]`, which every generated and archived chart stores, when it has neither. Coverage and provenance that disagree raise a `ValueError` naming both counts, and an empty provenance list is a chart with zero series. `prepare` counts the slots and runs this check on the source chart before placement, because a placement keeps only the maps its fields need. A split with fields needs one of the three.
 - Sparse series ids keep their slots. `prepare` passes the slot count to `point_record` and `path_maps`, so points, centerline, and landmark heatmaps give a missing series a zero row with no supervision. The per-series ink fields (`coverage`, `visible_coverage`, `occluded_coverage`, `amodal`, `multilabel`, and `visible_multilabel`) are zeroed in those slots on a copy, because an identity placement shares the stored coverage.
+- `source_dense_fields` builds the named ink and path fields of a source chart at stride 1, with every pixel valid, and returns them with the series flags. It builds them with the grid operation that `prepare` uses. It leaves out a field whose stored data the chart lacks, and keeps the fields of a chart without series.
 - At an identity placement an item may share arrays with the source chart. `distance` is `+inf` beyond its radius in an item, and `Collate` zeroes every unsupervised entry. The records, `coordinates`, and `plot_box` stay in output pixels. The `predict` split, or a split without fields, fills only the image, `valid`, the transform, and the `SourceRef`.
 - `Loading.encode` converts the records that a split loads from output pixels to their frames and formats, starts each record's error with its field name, keeps point padding at zero, gives points an empty link axis when `links = false`, and needs the batch `canvas` for the `canvas` frame.
 - Each item keeps the definition's fingerprint in `definition_fingerprint`. `Prepared` is the picklable map-style dataset of items, and it computes the fingerprint once. Its key is a chart index, or a chart index and a size index from a batch sampler, where a size of None draws the size as a plain index does.
@@ -65,7 +68,7 @@ Start with `Loading.load` in `definition.py`. It reads the packaged defaults in 
 | --- | --- |
 | [`loading/__init__.py`](../../../../../src/synth_plot/loading/__init__.py) | Public imports for the loader definition and prepared charts. |
 | [`loading/definition.py`](../../../../../src/synth_plot/loading/definition.py) | Load and validate the loader definition, with its split rules and fingerprint. |
-| [`loading/frames.py`](../../../../../src/synth_plot/loading/frames.py) | Convert record points and boxes between output pixels and the coordinate frames. |
+| [`loading/frames.py`](../../../../../src/synth_plot/loading/frames.py) | Convert record points and boxes between output pixels and the coordinate frames. Use `points_to_source`, `points_from_source`, and `boxes_to_source` for evaluation arrays. |
 | [`loading/geometry.py`](../../../../../src/synth_plot/loading/geometry.py) | Place a source chart in an output size, warp it with a valid mask, and choose its size. |
 | [`loading/maps.py`](../../../../../src/synth_plot/loading/maps.py) | Derive the ink and path fields at an output stride and their supervision masks. |
 | [`loading/prepare.py`](../../../../../src/synth_plot/loading/prepare.py) | Prepare one chart as an item of the fields its split loads, encode its records, and serve items as a dataset. |
@@ -88,12 +91,17 @@ files = [
     "configs/default/loading.toml",
     "docs/usage.md",
     "src/synth_plot/config/loader.py",
+    "src/synth_plot/eval/inputs.py",
     "src/synth_plot/fields/landmarks.py",
     "src/synth_plot/fields/masks.py",
     "src/synth_plot/fields/paths.py",
     "src/synth_plot/render/layers.py",
     "src/synth_plot/views/transforms.py",
     "tests/loading_support.py",
+    "tests/test_eval_arrays.py",
+    "tests/test_eval_grids.py",
+    "tests/test_eval_inputs.py",
+    "tests/test_eval_reference.py",
     "tests/test_loading.py",
     "tests/test_views.py",
 ]

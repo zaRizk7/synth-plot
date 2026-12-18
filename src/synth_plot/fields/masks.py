@@ -10,6 +10,9 @@ from contextlib import suppress
 import numpy as np
 
 from ..sample.types import JSON, Array
+from ..utils.masks import mask_iou
+
+__all__ = ["VISIBLE_FIELDS", "mask_iou", "paint_order", "segmentation"]
 
 VISIBLE_FIELDS = frozenset(
     (
@@ -128,22 +131,3 @@ def segmentation(
     if requested.intersection(("binary", "semantic", "instance", "panoptic")):
         maps.update(_label_maps(visible, requested, order))
     return maps
-
-
-def mask_iou(left: Array, right: Array) -> float:
-    """Return intersection over union for two Boolean masks.
-
-    Args:
-        left: First input to the comparison.
-        right: Second input to the comparison.
-
-    Returns:
-        Intersection over union for two Boolean masks.
-
-    Raises:
-        ValueError: The masks have different shapes.
-    """
-    if left.shape != right.shape:
-        raise ValueError("Masks must have the same shape")
-    union = np.count_nonzero(left | right)
-    return float(np.count_nonzero(left & right) / union) if union else 1.0

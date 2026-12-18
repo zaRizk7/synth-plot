@@ -70,6 +70,7 @@ from synth_plot.loading.maps import (
     path_supervision,
     scale_instances,
 )
+from synth_plot.loading.prepare import source_dense_fields
 from synth_plot.loading.records import (
     KEYPOINT_KINDS,
     BoxRecord,
@@ -80,7 +81,7 @@ from synth_plot.loading.records import (
     keypoint_record,
     point_record,
 )
-from synth_plot.loading.types import BoxFormat, EmptyPolicy, FrameName
+from synth_plot.loading.types import EmptyPolicy, FrameName
 from synth_plot.sample.records import Sample
 from synth_plot.sample.types import Array
 from synth_plot.storage.shards.records import (
@@ -90,6 +91,7 @@ from synth_plot.storage.shards.records import (
     unpack_sample,
 )
 from synth_plot.storage.shards.writer import write_shards
+from synth_plot.utils.types import BoxFormat
 from synth_plot.views.transforms import Warp, valid_region, warp_sample
 
 
@@ -1516,10 +1518,26 @@ def test_online_and_archive_items_are_identical(tmp_path: Path) -> None:
         amodal = _levels(a, "amodal")[8]
         blocks = downsample(a.valid, 8, reduce="any")
         assert amodal.target.shape[-2:] == (64, 64) and (~blocks).any()
-        assert not amodal.supervised[:, ~blocks].any()
+        assert not amodal.valid[:, ~blocks].any()
         for root in ("zip", "tar"):
             b = defn.prepare(Dataset.offline(tmp_path / root)[i], split="train")
             assert_items_equal(a, b)
+
+
+def test_source_dense_fields_distinguish_empty_from_missing() -> None:
+    definition = loading(fields=["coverage"], options={"coverage": {"strides": [8]}})
+    empty = empty_chart()
+    fields, present = source_dense_fields(definition, empty, ("coverage",))
+    assert present.shape == (0,)
+    assert fields["coverage"].target.shape == (0, *empty.image.shape[:2])
+    assert fields["coverage"].valid.shape == fields["coverage"].target.shape
+    assert (
+        source_dense_fields(definition, replace(empty, maps={}), ("coverage",))[0] == {}
+    )
+    prepared = definition.prepare(empty, split="train", index=0)
+    native = prepared.maps["coverage"]
+    assert isinstance(native, dict) and tuple(native) == (8,)
+    assert prepared.definition_fingerprint == definition.fingerprint()
 
 
 def test_missing_stored_data_names_the_setting() -> None:
@@ -1601,7 +1619,7 @@ def test_zero_and_hidden_series_prepare() -> None:
     item = defn.prepare(empty_chart(), split="train")
     assert item.series_present.shape == (0,)
     assert _level(item, "amodal").target.shape == (0, 256, 384)
-    assert _level(item, "centerline").supervised.shape == (0, 256, 384)
+    assert _level(item, "centerline").valid.shape == (0, 256, 384)
     assert not _level(item, "binary").target.any()
     assert item.keypoints is not None and item.points is not None
     assert item.keypoints.keypoints.shape == (0, 2) and item.points.points.shape[0] == 0
@@ -1752,9 +1770,9 @@ def test_offset_is_supervised_within_its_own_radius() -> None:
         options={"distance": {"radius": 2.0}, "offset": {"radius": 6.0}},
     ).prepare(sample, split="train")
     wide = loading(fields=["distance"]).prepare(sample, split="train")
-    offset = _level(item, "offset").supervised
-    np.testing.assert_array_equal(offset[..., 0], _level(wide, "distance").supervised)
-    assert offset[..., 0].sum() > _level(item, "distance").supervised.sum()
+    offset = _level(item, "offset").valid
+    np.testing.assert_array_equal(offset[..., 0], _level(wide, "distance").valid)
+    assert offset[..., 0].sum() > _level(item, "distance").valid.sum()
 
 
 def test_prepared_dataset_pickles_and_takes_a_size() -> None:
@@ -1951,9 +1969,9 @@ def test_sparse_series_ids_keep_their_slots() -> None:
     for name in ("centerline", "landmark_heatmap"):
         field, whole = _level(sparse, name), _level(full, name)
         assert field.target.shape == whole.target.shape and len(field.target) == 3
-        assert not field.target[0].any() and not field.supervised[0].any()
+        assert not field.target[0].any() and not field.valid[0].any()
         np.testing.assert_array_equal(field.target[1:], whole.target[1:])
-        np.testing.assert_array_equal(field.supervised[1:], whole.supervised[1:])
+        np.testing.assert_array_equal(field.valid[1:], whole.valid[1:])
     assert sparse.keypoints is not None and full.keypoints is not None
     kept = full.keypoints.series > 0
     assert sparse.keypoints.series.tolist() == full.keypoints.series[kept].tolist()
@@ -1970,7 +1988,7 @@ def test_placement_with_an_inexact_factor_keeps_whole_pixel_content() -> None:
         item = defn.prepare(chart(size=(1000, 600)), split="train")
         left, top, right, bottom = item.transform.content()
         assert item.valid.sum() == (right - left) * (bottom - top), mode
-        assert _level(item, "binary").supervised.any(), mode
+        assert _level(item, "binary").valid.any(), mode
 
 
 def test_absent_series_slots_have_zero_ink_rows() -> None:
@@ -1986,7 +2004,7 @@ def test_absent_series_slots_have_zero_ink_rows() -> None:
     for name in ink:
         field, whole = _level(sparse, name), _level(full, name)
         assert not field.target[0].any(), name
-        assert not field.supervised[0].any(), name
+        assert not field.valid[0].any(), name
         np.testing.assert_array_equal(field.target[1:], whole.target[1:])
     assert whole.target[0].any() and sample.maps["coverage"][0].any()
     again = defn.prepare(sample, split="train")
@@ -2001,7 +2019,7 @@ def test_crop_then_pad_marks_only_kept_pixels_valid() -> None:
     assert item.valid.shape == (256, 384)
     assert item.valid.sum() == 192 * 256 == 49_152
     assert item.valid[:, :192].all() and not item.valid[:, 192:].any()
-    supervised = _level(item, "binary").supervised
+    supervised = _level(item, "binary").valid
     assert not supervised[:, 192:].any()
 
 
@@ -2164,7 +2182,7 @@ def test_prepare_supervises_no_pixel_of_a_chart_cropped_away() -> None:
     assert (wide.image == fill).all()
     item = loading(fields=["binary"]).prepare(wide, split="train")
     assert not item.valid.any()
-    assert not _level(item, "binary").supervised.any()
+    assert not _level(item, "binary").valid.any()
 
 
 def test_prepare_supervises_no_pixel_of_a_chart_resized_to_fill() -> None:
@@ -2179,7 +2197,7 @@ def test_prepare_supervises_no_pixel_of_a_chart_resized_to_fill() -> None:
     item = loading(fields=["binary"], geometry=geometry).prepare(padded, split="train")
     assert (item.image == fill).all()
     assert not item.valid.any()
-    assert not _level(item, "binary").supervised.any()
+    assert not _level(item, "binary").valid.any()
 
 
 def test_prepare_drops_a_column_whose_weight_is_just_below_the_cutoff() -> None:
@@ -2292,7 +2310,7 @@ def test_scalar_stride_gives_one_level() -> None:
     for name in names:
         assert isinstance(_level(item, name).target, np.ndarray)
     assert _level(item, "binary").target.shape == (256, 384)
-    assert _level(item, "binary").supervised.shape == (256, 384)
+    assert _level(item, "binary").valid.shape == (256, 384)
     assert _level(item, "amodal").target.shape[-2:] == (256, 384)
     assert _level(item, "distance").target.shape == (256, 384)
     assert _level(item, "landmark_heatmap").target.shape[-2:] == (256, 384)
@@ -2317,7 +2335,7 @@ def test_array_strides_give_a_stride_table() -> None:
             for stride, field in table.items():
                 grid = (-(-256 // stride), -(-384 // stride))
                 assert field.target.shape == grid
-                assert field.supervised.shape == grid
+                assert field.valid.shape == grid
 
 
 @pytest.mark.parametrize("name", ("binary", "distance", "landmark_heatmap"))

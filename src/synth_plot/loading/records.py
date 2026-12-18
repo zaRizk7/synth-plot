@@ -53,7 +53,7 @@ class FieldMap(Struct):
     """One dense field at one stride, with the cells the loss may use."""
 
     target: field_types._FieldTarget
-    supervised: field_types._FieldSupervised
+    valid: field_types._FieldValid
 
 
 class SourceRef(Struct, frozen=True):

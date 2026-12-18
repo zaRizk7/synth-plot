@@ -87,7 +87,7 @@ def _level_one(item: Item, name: str) -> FieldMap:
     """Return an item's dense field at stride 1, whether it holds one level or a table.
 
     Returns:
-        The field's `target` and `supervised` at stride 1.
+        The field's `target` and `valid` at stride 1.
     """
     from synth_plot.loading.records import FieldMap
 
@@ -145,21 +145,27 @@ def _tensors(batch: Batch) -> list[torch.Tensor]:
     """List every tensor of a batch in a fixed order.
 
     Returns:
-        The image, `valid`, and each field's tensors.
+        The image, `valid`, distinct mask flags, and each field's tensors.
     """
     import torch
 
     from synth_plot.torch.batch import FieldTensor
 
     found = [batch.image, batch.valid]
+    flags = {
+        id(flag): flag
+        for levels in batch.mask_instance_valid.values()
+        for flag in levels.values()
+    }
+    found.extend(flags.values())
     for value in batch.fields.values():
         if isinstance(value, torch.Tensor):
             found.append(value)
         elif isinstance(value, FieldTensor):
-            found.extend((value.target, value.supervised))
+            found.extend((value.target, value.valid))
         elif isinstance(value, dict):
             for field in value.values():
-                found.extend((field.target, field.supervised))
+                found.extend((field.target, field.valid))
         elif isinstance(value, tuple):
             found.extend(value)
     return found
@@ -224,7 +230,7 @@ def test_collate_pads_and_keeps_only_requested_fields() -> None:
     line = _dense(batch, "centerline", 8)
     assert line.target.shape[-2:] == (h // 8, w // 8)
     blocks = torch.nn.functional.max_pool2d(batch.valid[:, None].float(), 8)[:, 0]
-    assert not line.supervised.any(1)[~blocks.bool()].any()
+    assert not line.valid.any(1)[~blocks.bool()].any()
     assert batch.split == "train"
     assert batch.transform == [item.transform for item in items]
     assert batch.source == [item.source for item in items]
@@ -277,9 +283,7 @@ def test_batched_scalar_stride_gives_one_level() -> None:
     for name in names:
         field = _one(batch, name)
         assert field.stride == 4
-        assert (
-            field.target.shape[-2:] == field.supervised.shape[-2:] == (h // 4, w // 4)
-        )
+        assert field.target.shape[-2:] == field.valid.shape[-2:] == (h // 4, w // 4)
     series = batch[0].series[0]
     assert isinstance(series.fields["amodal"], FieldTensor)
     crop = batch[0].unpadded()
@@ -385,9 +389,9 @@ def test_series_axis_pads_to_the_batch_maximum() -> None:
     heatmap = _one(batch, "landmark_heatmap")
     assert amodal.target.shape[:2] == (2, 3)
     assert heatmap.target.shape[:3] == (2, 3, 4)
-    assert not amodal.supervised[0, 1:].any() and not heatmap.supervised[0, 1:].any()
-    assert amodal.supervised[0, 0].any()
-    assert amodal.supervised[1].any(dim=(1, 2)).all()
+    assert not amodal.valid[0, 1:].any() and not heatmap.valid[0, 1:].any()
+    assert amodal.valid[0, 0].any()
+    assert amodal.valid[1].any(dim=(1, 2)).all()
     points = _record(batch, "points", PointBatch)
     assert points.points.shape[:2] == (2, 3) and not points.valid[0, 1:].any()
     assert points.links.shape == (*points.valid.shape[:2], points.valid.shape[2] - 1)
@@ -407,7 +411,7 @@ def test_collate_mixes_empty_and_full_charts() -> None:
     present = _record(batch, "series_present", torch.Tensor)
     assert present.shape == (2, len(full.series_present))
     assert not present[0].any()
-    assert not _one(batch, "amodal").supervised[0].any()
+    assert not _one(batch, "amodal").valid[0].any()
     assert not _record(batch, "keypoints", KeypointBatch).present[0].any()
 
 
@@ -435,18 +439,18 @@ def test_dense_fields_keep_their_layout_dtype_and_zeros() -> None:
     }
     for name, (shape, dtype) in expected.items():
         field = _dense(batch, name, 1) if name == "distance" else _one(batch, name)
-        assert field.target.shape == field.supervised.shape == shape, name
+        assert field.target.shape == field.valid.shape == shape, name
         assert field.stride == 1, name
         assert field.target.dtype == dtype, name
-        assert field.supervised.dtype == torch.bool, name
-        assert not field.target[~field.supervised].any(), name
+        assert field.valid.dtype == torch.bool, name
+        assert not field.target[~field.valid].any(), name
         for row, item in enumerate(items):
             source = _level_one(item, name)
             region = tuple(slice(size) for size in source.target.shape)
-            supervised = torch.from_numpy(source.supervised)
-            assert torch.equal(field.supervised[row][region], supervised), name
-            assert int(field.supervised[row].sum()) == int(supervised.sum()), name
-            kept = np.where(source.supervised, source.target, 0)
+            supervised = torch.from_numpy(source.valid)
+            assert torch.equal(field.valid[row][region], supervised), name
+            assert int(field.valid[row].sum()) == int(supervised.sum()), name
+            kept = np.where(source.valid, source.target, 0)
             np.testing.assert_array_equal(field.target[row][region].numpy(), kept, name)
     assert np.isinf(_level_one(items[0], "distance").target).any()
     distance = _dense(batch, "distance", 4)
@@ -474,7 +478,7 @@ def test_dense_supervision_stays_in_valid_blocks() -> None:
     blocks = pooled[:, 0].bool()
     assert not blocks.all()
     for name in dense:
-        supervised = _dense(batch, name, 4).supervised
+        supervised = _dense(batch, name, 4).valid
         if name in SERIES_MAPS:
             cells = supervised.flatten(1, -3).any(1)
         else:
@@ -718,7 +722,7 @@ def test_batch_index_and_slice_are_views() -> None:
     amodal = chart1.fields["amodal"]
     assert isinstance(amodal, dict)
     assert amodal[4].target.data_ptr() == full.target[1].data_ptr()
-    assert amodal[4].supervised.data_ptr() == full.supervised[1].data_ptr()
+    assert amodal[4].valid.data_ptr() == full.valid[1].data_ptr()
     assert amodal[4].target.shape == full.target.shape[1:]
     assert chart1.transform == items[1].transform and chart1.source == items[1].source
     keypoints = chart1.fields["keypoints"]
@@ -831,7 +835,7 @@ def _assert_dense_crop(
             tail = field[stride].target.shape
             axes = (-2, -1) if name in SERIES_MAPS else (0, 1)
             assert tuple(tail[axis] for axis in axes) == cells, name
-            assert field[stride].supervised.shape == tail, name
+            assert field[stride].valid.shape == tail, name
             if name in SERIES_MAPS:
                 expected = whole.target[row][..., : cells[0], : cells[1]]
             else:
@@ -1008,7 +1012,7 @@ def test_loader_trains_a_tiny_model() -> None:
     batch = next(iter(defn.loader(data, batch_size=3)))
     line = batch.fields["centerline"][4]
     logits = torch.nn.Conv2d(3, 1, 4, stride=4)(batch.image.float() / 255)
-    supervised = line.supervised.any(1)
+    supervised = line.valid.any(1)
     loss = torch.nn.functional.binary_cross_entropy_with_logits(
         logits[:, 0][supervised], line.target.any(1)[supervised].float()
     )
@@ -1466,7 +1470,7 @@ def test_sparse_series_ids_collate_in_their_slots() -> None:
     assert torch.equal(points.points[0, 1:], points.points[1, 1:])
     for name in ("centerline", "landmark_heatmap"):
         field = _one(batch, name)
-        assert not field.supervised[0, 0].any()
+        assert not field.valid[0, 0].any()
         assert torch.equal(field.target[0, 1:], field.target[1, 1:])
     keypoints = batch.fields["keypoints"]
     assert isinstance(keypoints, KeypointBatch)
@@ -1718,3 +1722,65 @@ def _assert_source(
     np.testing.assert_allclose(
         transform.to_source(decoded), expected, atol=1e-6, rtol=0
     )
+
+
+def test_collation_preserves_compact_mask_instance_validity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    torch = pytest.importorskip("torch")
+    from torch import Tensor
+
+    from synth_plot.loading.records import FieldMap
+    from synth_plot.torch import Collate
+    from synth_plot.torch.batch import FieldTensor
+
+    assert FieldTensor._fields == ("target", "valid", "stride")
+    assert FieldMap.__struct_fields__ == ("target", "valid")
+    definition = loading(
+        fields=["amodal", "centerline", "landmark_heatmap"],
+        options={"amodal": {"strides": [1, 8]}, "centerline": {"strides": 8}},
+    )
+    one, two = (
+        definition.prepare(chart(f"space.instances=[{n},{n}]"), split="train")
+        for n in (1, 2)
+    )
+    dense = one.maps["amodal"]
+    assert isinstance(dense, dict)
+    for field in dense.values():
+        field.target[:] = False
+    unsupported = replace(two, valid=np.zeros_like(two.valid))
+    batch = Collate(definition, "train")([one, unsupported])
+    assert set(batch.mask_instance_valid) == {"amodal", "centerline"}
+    assert not batch.valid[1].any()
+    for level in (1, 8):
+        flags = batch.mask_instance_valid["amodal"][level]
+        assert flags.dtype == torch.bool
+        assert flags.tolist() == [[True, False], [False, False]]
+        assert not _dense(batch, "amodal", level).target[0].any()
+        assert (
+            batch[:1].mask_instance_valid["amodal"][level].data_ptr()
+            == flags.data_ptr()
+        )
+        selected = batch[0]
+        assert selected.unpadded().mask_instance_valid["amodal"][level].tolist() == [
+            True,
+            False,
+        ]
+        assert batch[:0].mask_instance_valid["amodal"][level].shape == (0, 2)
+    assert (
+        batch.mask_instance_valid["centerline"][8]
+        is batch.mask_instance_valid["amodal"][8]
+    )
+    assert batch.to("meta").mask_instance_valid["amodal"][8].device.type == "meta"
+
+    def pin(tensor: Tensor) -> Tensor:
+        return tensor.clone()
+
+    monkeypatch.setattr(torch.Tensor, "pin_memory", pin)
+    pinned = batch.pin_memory().mask_instance_valid["amodal"][8]
+    assert torch.equal(pinned, batch.mask_instance_valid["amodal"][8])
+    assert pinned.data_ptr() != batch.mask_instance_valid["amodal"][8].data_ptr()
+    empty = definition.prepare(empty_chart(), split="train")
+    assert Collate(definition, "train")([empty]).mask_instance_valid["amodal"][
+        8
+    ].shape == (1, 0)

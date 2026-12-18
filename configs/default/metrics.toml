@@ -1,0 +1,24 @@
+# Percentile of each directed distance distribution used by Hausdorff distance.
+hausdorff_percentile = 95.0
+
+# Tolerances and match distances in the source frame, in pixels.
+thin_tolerance = 2.0
+panoptic_tolerance = 2.0
+series_max_distance = 2.0
+break_tolerance = 3.0
+tick_tolerance = 2.0
+
+# Minimum tolerance F1 for a panoptic match.
+panoptic_min_f = 0.75
+
+# Match keypoints within this fraction of the plot-box diagonal.
+keypoint_diagonal_fraction = 0.02
+
+# Threshold the native mask before projection or reference recovery.
+reference_threshold = 0.5
+
+# The first value is the direct box scorer's default.
+box_iou_thresholds = [0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
+
+# Resample charts this often for the confidence intervals of evaluation reports.
+bootstrap_draws = 256

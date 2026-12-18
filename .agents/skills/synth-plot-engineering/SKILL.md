@@ -85,6 +85,52 @@ counts everything.
   when extraction would make the workflow harder to follow. Verify the
   extracted operation directly and check its existing caller.
 
+## Keep the code plain
+
+The gate name follows each rule. `poe verify` runs every gate. "Strict
+paths" are the paths in `[tool.synth_plot.gates] strict_paths` in
+`pyproject.toml`.
+
+- Do not add private modules. Only `__init__.py` and `__main__.py` start
+  with an underscore (C1 in `tools/verify.py`).
+- Keep a private name in its module. Do not import a name with a leading
+  underscore from another module. Make a shared helper public. Names from
+  a `types.py` module are allowed (C2, strict paths).
+- Import each name from the module that defines it. Only a package
+  `__init__.py` passes a name on, through `__all__` or `name as name`
+  (C3; ruff PLC0414 in strict paths).
+- Export a package API with a literal `__all__` (review).
+- Use `msgspec.Struct` for records. Use `NamedTuple` only where a tuple
+  contract exists, such as the Torch batch tuples (ruff TID251 in strict
+  paths). Do not subclass builtin containers (C4).
+- Import project modules at module level. Optional third-party imports
+  can stay inside a function (C5, strict paths).
+- Do not import `synth_plot.torch` at runtime outside the torch package.
+  `TYPE_CHECKING` imports are allowed (C6).
+- Narrow a type instead of `typing.cast`. Do not declare an explicit
+  `Any` (ruff TID251; mypy `disallow_any_explicit`; strict paths).
+- Give each function the `Returns:`, `Yields:`, and `Raises:` sections it
+  needs. When a docstring has `Args:`, list every argument (ruff DOC201,
+  DOC402, DOC501, D417 in strict paths).
+- Make parameters keyword-only after the fifth positional parameter, and
+  make each `bool` flag keyword-only (ruff PLR0917, FBT001 in strict
+  paths).
+- Do not access a private member of another object (ruff SLF001 in `src`
+  and `tools`).
+- Do not add `noqa`, `type: ignore`, commented-out code, or a gate
+  exception. Report the conflict instead (ruff PGH003, PGH004, RUF100,
+  ERA001).
+- Do not compress logic into one-liners to reduce a line count. Never
+  trade readability for size (review).
+- Give each commit one scope. A commit that changes more than one package
+  under `src/synth_plot/` uses scope `synth_plot` (C7 in
+  `tools/commit_rules.py`).
+- In review, block only a failed plan contract, a parity difference, or a
+  broken rule in touched code. Record other findings for later (review).
+- If a tool can detect a bad pattern, add a gate: a ruff or mypy setting
+  first, otherwise a short syntactic check in `tools/verify.py` with a
+  failing and a passing fixture. Do not leave the pattern to review.
+
 ## Protect architectural boundaries
 
 Before changing a public API or moving a package boundary, compare two

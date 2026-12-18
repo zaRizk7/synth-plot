@@ -11,7 +11,7 @@ In an empty working directory, create and activate a Python 3.12 environment.
 ```sh
 uv venv --python 3.12
 source .venv/bin/activate
-uv pip install "git+https://github.com/zaRizk7/synth-plot.git@1ba0307ceb0e79af7f4a15503926a6d7d32c2167"
+uv pip install "git+https://github.com/zaRizk7/synth-plot.git@1aeede4cbcdc0067716f2203e5986436ab63f953"
 ```
 
 ### 2. Create a config
@@ -48,7 +48,7 @@ Install the `torch` extra into the same environment. Name the targets in a
 loader definition and build a PyTorch loader in one call.
 
 ```sh
-uv pip install "synth-plot[torch] @ git+https://github.com/zaRizk7/synth-plot.git@1ba0307ceb0e79af7f4a15503926a6d7d32c2167"
+uv pip install "synth-plot[torch] @ git+https://github.com/zaRizk7/synth-plot.git@1aeede4cbcdc0067716f2203e5986436ab63f953"
 ```
 
 ```python
@@ -63,17 +63,21 @@ for batch in loading.loader(Dataset.offline("data/train"), batch_size=2):
     mask = batch.fields["binary"]
     logits = model(batch.image.float() / 255)[:, 0]
     loss = F.binary_cross_entropy_with_logits(
-        logits[mask.supervised], mask.target[mask.supervised].float()
+        logits[mask.valid], mask.target[mask.valid].float()
     )
 ```
 
-`mask.target` holds the pixels and `mask.supervised` marks the entries that
+`mask.target` holds the pixels and `mask.valid` marks the entries that
 count in the loss. Each dense field is single scale by default. Set
 `strides = [1, 8]` in a dense field's options to add a second scale. Record
 fields have no stride.
 
 See the [usage guide](docs/usage.md) for archive formats, loader options,
 and instructions to run finite datasets from the checkout.
+
+Use the [evaluation guide](docs/usage.md#score-loader-predictions) for direct
+metrics, chart reports, and reference ceilings. See the
+[migration notes](docs/usage.md#migration) for renamed report keys.
 
 ## Run a notebook
 

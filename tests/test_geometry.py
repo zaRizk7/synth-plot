@@ -38,6 +38,30 @@ def test_scales_are_monotonic_and_invertible(
     np.testing.assert_allclose(scale.inverse(display), data, atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    ("scale", "expected"),
+    [
+        (AxisScale("log"), (0.01, 1.0, 100.0)),
+        (
+            AxisScale("symlog", linthresh=1.0),
+            (-(10 ** (2 - 10 / 9)), 0.0, 10 ** (2 - 10 / 9)),
+        ),
+    ],
+)
+def test_axis_inverse_accepts_integer_coordinates(
+    scale: AxisScale, expected: tuple[float, ...]
+) -> None:
+    np.testing.assert_allclose(scale.inverse(np.array([-2, 0, 2])), expected)
+
+
+def test_logit_numpy_inverse_keeps_float64_open_bounds() -> None:
+    inverse = AxisScale("logit").inverse(np.array([-1000, 1000], dtype=np.float32))
+    assert inverse.dtype == np.float64
+    np.testing.assert_array_equal(
+        inverse, [np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)]
+    )
+
+
 @pytest.mark.parametrize("scale", SCALES)
 def test_data_and_native_paths_agree(scale: AxisScale) -> None:
     space = SplitSpace(x_scales=(scale,), y_scales=(scale,), sizes=((192, 128),))

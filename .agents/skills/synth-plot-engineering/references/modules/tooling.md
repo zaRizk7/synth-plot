@@ -16,6 +16,19 @@ Use `verify.py` for local and hosted gates. Follow staged checks through `commit
 | [`tools/verify_installed_replay.py`](../../../../../tools/verify_installed_replay.py) | Compare CLI output with API replay in an installed environment. |
 | [`tools/verify.py`](../../../../../tools/verify.py) | Run the same verification checks on local and hosted environments. |
 
+The evaluation gate in `tools/verify.py` checks `src/synth_plot/eval/`:
+
+- `metrics.py` holds only a docstring, imports, name aliases, and `__all__`.
+- The report dispatchers in `EVAL_DISPATCHERS` use no arithmetic operator, reduction, or
+  division call. Update that list when you rename or add a dispatcher.
+- SciPy and scikit-image are not imported at module scope. TorchVision,
+  Transformers, and `zipfile` are not imported.
+- No import or attribute names a ZIP owner. Indexed shard access stays permitted.
+- No call moves an array with `.cpu`, `.cuda`, `.to`, or `.numpy`.
+
+The layer checks reject the Torch imports. The gate reads syntax only. It does
+not follow an import alias to the function that the alias names.
+
 Run `uv run --locked --no-sync ruff check .` to check lint.
 Ruff permits up to 50 statements, 12 branches, and 15 local variables per
 function. The maximum cyclomatic complexity is 10. Extract operations with a distinct
@@ -25,7 +38,7 @@ responsibility. Keep each operation with the subsystem that owns it.
 variables that Git exports to hooks. The `pre-push` hook can then run the
 suite without the git fixtures writing to the pushed repository.
 
-Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py).
+Focused checks: [`tests/golden_reference.py`](../../../../../tests/golden_reference.py), [`tests/test_related_review.py`](../../../../../tests/test_related_review.py), [`tests/test_commit_rules.py`](../../../../../tests/test_commit_rules.py), [`tests/test_eval_contracts.py`](../../../../../tests/test_eval_contracts.py).
 
 ```related-files
 [tooling]
@@ -52,6 +65,7 @@ files = [
     "tests/conftest.py",
     "tests/golden_reference.py",
     "tests/test_commit_rules.py",
+    "tests/test_eval_contracts.py",
     "tests/test_related_review.py",
 ]
 ```

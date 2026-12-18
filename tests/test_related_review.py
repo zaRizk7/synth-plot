@@ -147,7 +147,7 @@ def test_added_file_updates_index_and_reports_static_import(repo: Path) -> None:
     assert (repo / INDEX).read_bytes() == before
     result = run(repo, sys.executable, str(TOOLS / "related_review.py"), "staged")
     assert "synth_plot.release.reader" in result.stdout
-    accept(repo, records(repo))
+    accept(repo, records(repo), scope="release")
 
 
 def test_unmapped_source_and_stale_symbol_fail_generation(repo: Path) -> None:
@@ -207,7 +207,7 @@ def test_rename_requires_old_and_new_groups(repo: Path) -> None:
     )
     staged(repo, "src", MODULES)
     index(repo)
-    accept(repo, records(repo))
+    accept(repo, records(repo), scope="config")
     run(repo, "git", "commit", "-qF", "message")
     run(
         repo,
@@ -220,8 +220,8 @@ def test_rename_requires_old_and_new_groups(repo: Path) -> None:
     note = records(repo)
     assert "Related-Review: release " in note
     assert "Related-Review: config " in note
-    assert "release" in accept(repo, note.splitlines()[0], ok=False)
-    accept(repo, note)
+    assert "release" in accept(repo, note.splitlines()[0], ok=False, scope="synth_plot")
+    accept(repo, note, scope="synth_plot")
 
 
 def test_retirement_requires_review_and_rejects_disabling_index(repo: Path) -> None:

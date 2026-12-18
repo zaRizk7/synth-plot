@@ -2,6 +2,12 @@
 
 Start with `Sample` and `Profile` in `records.py` and `Coordinates` in `coordinates.py`. Check both directions of coordinate conversion. Keep public targets distinct from retained geometry and check the digest of each format. Read `Sample.anatomy` and `Sample.landmarks` for typed geometry. Use left, top, right, bottom order for image boxes and plot bounds. Use a bottom-left origin for normalized plot coordinates. Convert the bounds at the archive and annotation digest boundaries.
 
+`Coordinates.to_image_array` maps data points to image pixel edges in the
+input array namespace. Custom axes use the adjacent knots to interpolate or
+the nearest end segment to extrapolate. `Coordinates.to_data_array` maps image
+pixel edges back to data units, and `AxisScale.inverse_array` inverts one axis
+in the input namespace.
+
 | Module | Responsibility |
 | --- | --- |
 | [`sample/__init__.py`](../../../../../src/synth_plot/sample/__init__.py) | Sample records and coordinate types. |
@@ -19,6 +25,8 @@ prefixes = ["src/synth_plot/sample/"]
 files = [
     "docs/usage.md",
     "notebooks/02-configuration-and-targets.ipynb",
+    "tests/test_eval_inputs.py",
+    "tests/test_eval_reference.py",
     "tests/test_geometry.py",
     "tests/test_release.py",
     "tests/test_shards.py",

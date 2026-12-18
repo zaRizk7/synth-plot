@@ -90,9 +90,9 @@ def test_matching_is_order_invariant_and_reports_unmatched() -> None:
     truth = np.stack((first, second))
     predicted = np.stack((second, first, np.zeros_like(first)))
     metrics = evaluate_masks(truth, predicted)
-    assert metrics["instance_precision"] == pytest.approx(2 / 3)
-    assert metrics["instance_recall"] == 1
-    assert metrics["mask_iou"] == 1
+    assert metrics["instances/precision"] == pytest.approx(2 / 3)
+    assert metrics["instances/recall"] == 1
+    assert metrics["instances/matched_iou"] == 1
     assert metrics == evaluate_masks(truth, predicted[::-1])
 
 
@@ -127,8 +127,8 @@ def test_report_curves_keep_prefix_and_order() -> None:
     assert isinstance(conditions, dict)
     first = conditions["jpeg/1"]
     assert isinstance(first, dict)
-    assert first["relative_score"] == 1
-    assert first["paired_confidence_interval"] == [0.0, 0.0]
+    assert first["mean_score_ratio"] == 1
+    assert first["mean_delta_interval_95"] == [0.0, 0.0]
     assert "jpeg+occlusion" in conditions and "occlusion+jpeg" in conditions
     assert report["scenarios"]
     expanded = robustness_report(
@@ -141,8 +141,8 @@ def test_report_curves_keep_prefix_and_order() -> None:
     assert first["pairs"] == second["pairs"][:1]
     sample = source[0]
     metrics = evaluate_sample(sample, sample)
-    assert metrics["curve_error_px"] == 0
-    assert metrics["axis_error_px"] == 0
+    assert metrics["points/mean_distance_px"] == 0
+    assert metrics["axes/projection_error_px"] == 0
 
 
 def test_science_matching_and_similarity() -> None:
@@ -156,7 +156,10 @@ def test_science_matching_and_similarity() -> None:
     assert similarity(clean, clean) == pytest.approx(1)
     assert similarity(clean, degraded) < 0.99
     targets = clean.maps["amodal"]
-    assert evaluate_masks(targets, targets[::-1], optimal=True)["mask_iou"] == 1
+    assert (
+        evaluate_masks(targets, targets[::-1], optimal=True)["instances/matched_iou"]
+        == 1
+    )
 
 
 def test_parallel_robustness_matches_serial_report() -> None:
@@ -175,9 +178,9 @@ def test_evaluate_sample_with_only_foreground_masks() -> None:
 
     sample = Generator("review-sparse", profile=Profile(targets=("binary",)))[0]
     metrics = evaluate_sample(sample, sample)
-    assert metrics["foreground_iou"] == 1
-    assert metrics["instance_precision"] is None
-    assert metrics["curve_error_px"] is None
+    assert metrics["binary/iou"] == 1
+    assert metrics["instances/precision"] is None
+    assert metrics["points/mean_distance_px"] is None
 
 
 def test_assignment_prefers_more_eligible_pairs() -> None:
@@ -307,7 +310,7 @@ def test_sparse_robustness_allows_a_custom_scorer_without_masks() -> None:
     assert isinstance(conditions, dict)
     thumbnail = conditions["thumbnail/1"]
     assert isinstance(thumbnail, dict)
-    assert thumbnail["relative_score"] == 1
+    assert thumbnail["mean_score_ratio"] == 1
     assert thumbnail["inverse_warp_consistency"] is None
 
 
@@ -546,12 +549,14 @@ def test_landmark_metrics_accept_explicit_series_ids_without_masks() -> None:
     )[0]
     assert base.anatomy is None
     assert base.landmarks is not None and any(point.visible for point in base.landmarks)
-    assert evaluate_sample(base, base)["landmark_error_px"] == 0
+    assert evaluate_sample(base, base)["landmarks/mean_distance_px"] == 0
     other = replace(base, metadata={**base.metadata, "sample_id": "another"})
-    assert evaluate_sample(base, other)["landmark_error_px"] is None
+    assert evaluate_sample(base, other)["landmarks/mean_distance_px"] is None
     metrics = evaluate_sample(base, other, series_matches=((1, 1),))
-    assert metrics["landmark_error_px"] == metrics["curve_error_px"] == 0
-    assert metrics["mask_iou"] is None
+    assert (
+        metrics["landmarks/mean_distance_px"] == metrics["points/mean_distance_px"] == 0
+    )
+    assert metrics["instances/matched_iou"] is None
     with pytest.raises(ValueError, match="one-to-one"):
         evaluate_sample(base, other, series_matches=((1, 1), (1, 1)))
 

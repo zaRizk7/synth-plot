@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from msgspec import Struct, convert, field
+from PIL import Image
 
-from ..fields.masks import mask_iou
 from ..sample.records import Profile, Sample
 from ..sample.types import JSON
-from ..sampling.keys import SampleKey
 from ..utils.workers import ordered_spawn
 from ..views.corruptions import Catalog, ReportSettings, Step, catalog, view_pair
 from ..views.transforms import Warp, warp_sample
 from ..views.types import Kind
-from .metrics import darkest_score, similarity
+from . import dense
+from .reporting import chart_interval
 from .types import (
     _Conditions,
     _Consistency,
@@ -35,6 +35,38 @@ if TYPE_CHECKING:
     from ..dataset import Generator
 
 
+def darkest_score(sample: Sample) -> float:
+    """Score a simple image-only foreground prediction.
+
+    Returns:
+        Intersection over union between thresholded dark pixels and foreground.
+
+    Raises:
+        ValueError: The sample has no binary foreground target.
+    """
+    if "binary" not in sample.maps:
+        raise ValueError("Foreground scoring requires the binary target")
+    gray = np.asarray(Image.fromarray(sample.image).convert("L"))
+    return dense.foreground_iou(sample.maps["binary"], gray < np.quantile(gray, 0.05))
+
+
+def similarity(base: Sample, candidate: Sample) -> float:
+    """Measure structural similarity using the metrics extra.
+
+    Args:
+        base: Sample whose image defines the comparison grid.
+        candidate: Sample to resize to the base dimensions for comparison.
+
+    Returns:
+        The structural similarity score. A score of one means identical images.
+
+    Raises:
+        ImportError: The optional scikit-image package is unavailable.
+        ValueError: The base image is less than three pixels wide or high.
+    """
+    return dense.structural_similarity_score(base.image, candidate.image)
+
+
 def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JSON]:
     """Estimate a 95 percent interval for a paired mean by resampling.
 
@@ -47,11 +79,14 @@ def _paired(values: list[float], *, seed: str, name: str, draws: int) -> list[JS
     Returns:
         The lower and upper interval bounds, or an empty list for no values.
     """
-    if not values:
-        return []
-    rng = SampleKey(seed, "evaluation", 0).rng("bootstrap", name)
-    means = [float(rng.choice(values, size=len(values)).mean()) for _ in range(draws)]
-    return [float(value) for value in np.quantile(means, [0.025, 0.975])]
+    interval = chart_interval(
+        values,
+        lambda rows: float(np.mean(rows)),
+        seed=seed,
+        name=name,
+        draws=draws,
+    )
+    return [] if interval is None else [*interval]
 
 
 class _ConditionStats(Struct):
@@ -146,7 +181,7 @@ def _warp_consistency(base: Sample, derived: Sample, profile: Profile) -> float 
         warp = convert(value, type=Warp)
         old_size = (base.image.shape[1], base.image.shape[0])
         restored = warp_sample(derived, warp.inverse(old_size), profile=profile)
-        return mask_iou(base.maps["binary"], restored.maps["binary"])
+        return dense.foreground_iou(base.maps["binary"], restored.maps["binary"])
     return None
 
 
@@ -171,6 +206,9 @@ def _measure_sample(
 
     Returns:
         Measurements keyed by condition.
+
+    Raises:
+        ValueError: The base sample has no string sample ID.
     """
     base = source.sample(index, retain_paths=True)
     results = {name: _ConditionStats() for name in conditions}
@@ -246,14 +284,14 @@ def _summarize_conditions(
         ]
         summaries[name] = {
             "ordered_settings": ordered,
-            "relative_score": relative,
+            "mean_score_ratio": relative,
             "relative_degradation": None if relative is None else 1 - relative,
             "worst_10_percent": float(
                 np.mean(sorted(values)[: max(1, len(values) // 10)])
             )
             if values
             else None,
-            "paired_confidence_interval": _paired(
+            "mean_delta_interval_95": _paired(
                 stats.deltas,
                 seed=seed,
                 name=name,
@@ -431,6 +469,9 @@ def robustness_report(
 
     Returns:
         Per-condition paired measurements and aggregate stress metrics.
+        `mean_score_ratio` averages eligible view-to-base score ratios.
+        `mean_delta_interval_95` gives the 95 percent interval of the
+        mean paired score difference.
 
     Raises:
         ValueError: The sample count or worker count is invalid.

@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..fields.masks import mask_iou
 from ..sample.records import Sample
 from ..sample.types import JSON
+from ..utils import masks
 
 if TYPE_CHECKING:
     from .manifest import Manifest
@@ -68,7 +68,7 @@ def shortcuts(sample: Sample) -> dict[str, float]:
             ("color_iou", gap > 40),
             ("darkest_iou", brightness < np.quantile(brightness, 0.04)),
         ):
-            result[name] = mask_iou(truth, prediction)
+            result[name] = masks.mask_iou(truth, prediction)
     chart = sample.metadata.get("anatomy")
     legend = chart.get("legend") if isinstance(chart, dict) else None
     if isinstance(legend, dict) and isinstance(entries := legend.get("entries"), list):

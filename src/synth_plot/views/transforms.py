@@ -20,6 +20,7 @@ from ..sample.localization import Anatomy, Landmark
 from ..sample.records import Instance, Profile, Sample
 from ..sample.types import JSON, Array, Box, Points
 from ..utils.digest import byte_sha256
+from ..utils.grids import gather_nearest
 from ..utils.serialization import deterministic_msgpack
 from .types import _Offset, _Scale, _Size, _StepFlag
 
@@ -61,6 +62,26 @@ class Warp(Struct, frozen=True):
             The transformed positions in top-left output image coordinates.
         """
         return coords * self.scale + self.offset
+
+    def coordinates(self, frame: Coordinates) -> Coordinates:
+        """Place a chart's data-to-image frame and its plot bounds.
+
+        Args:
+            frame: Coordinates of the chart in source pixels.
+
+        Returns:
+            Coordinates in output pixels.
+        """
+        bounds = frame.plot_bounds
+        return replace(
+            frame,
+            scale=(frame.scale[0] * self.scale[0], frame.scale[1] * self.scale[1]),
+            offset=(
+                frame.offset[0] * self.scale[0] + self.offset[0],
+                frame.offset[1] * self.scale[1] + self.offset[1],
+            ),
+            plot_bounds=None if bounds is None else self.box(bounds),
+        )
 
     def box(self, bounds: Box) -> Box:
         """Map and order the edges of a box in the output image.
@@ -294,28 +315,6 @@ def _rebuild_dense_fields(
     )
 
 
-def _resample_spatial(
-    values: Array,
-    rows: Array,
-    cols: Array,
-    valid: Array,
-) -> Array:
-    """Resample a spatial array on the output pixel-center grid.
-
-    Args:
-        values: Source field.
-        rows: Source row indices for the output grid.
-        cols: Source column indices for the output grid.
-        valid: Mask of output pixels inside the source canvas.
-
-    Returns:
-        Field values on the output grid.
-    """
-    target = values[..., rows[:, None], cols]
-    target[..., ~valid] = 0
-    return target
-
-
 def _centres(warp: Warp, source: tuple[int, int]) -> tuple[Array, Array, Array]:
     """Map output pixel centers to source pixels.
 
@@ -420,7 +419,9 @@ def _nearest_resampler(
     """
     rows = np.clip(y, 0, source[1] - 1)
     cols = np.clip(x, 0, source[0] - 1)
-    return lambda values: _resample_spatial(values, rows, cols, valid)
+    return lambda values: gather_nearest(
+        values, rows, cols, valid, row_axis=values.ndim - 2
+    )
 
 
 def _resampler(
@@ -585,21 +586,7 @@ def _warp_geometry(sample: Sample, warp: Warp) -> tuple[list[Instance], Coordina
         )
         for item in sample.paths_for_targets
     ]
-    base_frame = sample.coordinates
-    bounds = base_frame.plot_bounds
-    frame = replace(
-        base_frame,
-        scale=(
-            base_frame.scale[0] * warp.scale[0],
-            base_frame.scale[1] * warp.scale[1],
-        ),
-        offset=(
-            base_frame.offset[0] * warp.scale[0] + warp.offset[0],
-            base_frame.offset[1] * warp.scale[1] + warp.offset[1],
-        ),
-        plot_bounds=None if bounds is None else warp.box(bounds),
-    )
-    return instances, frame
+    return instances, warp.coordinates(sample.coordinates)
 
 
 def _recorded_warp(sample: Sample) -> dict[str, JSON] | None:

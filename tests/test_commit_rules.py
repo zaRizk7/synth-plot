@@ -39,6 +39,30 @@ def test_commit_check_rejects_missing_dependency_reason(tmp_path: Path) -> None:
     assert "body" in failed.stderr
 
 
+def test_commit_scope_must_own_every_changed_package(tmp_path: Path) -> None:
+    tool = Path(__file__).resolve().parents[1] / "tools" / "commit_rules.py"
+    config = tool.parents[1] / "pyproject.toml"
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for name in ("__init__.py", "eval/matching.py", "loading/prepare.py"):
+        path = tmp_path / "src" / "synth_plot" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src"], cwd=tmp_path, check=True)
+    message = tmp_path / "message"
+    byline = "Co-authored-by: GPT-6.2 Sol (Orchestrator, Tester) <noreply@openai.com>"
+    args = [sys.executable, str(tool), "--config", str(config), "message", str(message)]
+    message.write_text(f"feat(eval): add matching\n\n{byline}\n", encoding="utf-8")
+    failed = subprocess.run(
+        args, cwd=tmp_path, check=False, capture_output=True, text=True
+    )
+    assert failed.returncode != 0
+    assert "does not own src/synth_plot/__init__.py" in failed.stderr
+    message.write_text(
+        f"feat(synth_plot): add matching\n\n{byline}\n", encoding="utf-8"
+    )
+    subprocess.run(args, cwd=tmp_path, check=True)
+
+
 def test_history_audit_detects_bypass_and_accepts_repair(tmp_path: Path) -> None:
     tool = Path(__file__).resolve().parents[1] / "tools" / "commit_rules.py"
     config = tool.parents[1] / "pyproject.toml"

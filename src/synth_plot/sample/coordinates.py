@@ -8,6 +8,7 @@ import numpy as np
 from msgspec import Struct, to_builtins
 from msgspec.structs import replace
 
+from ..utils.types import Array, ArrayNamespace
 from .types import (
     _X,
     _Y,
@@ -98,29 +99,72 @@ class AxisScale(Struct, frozen=True):
         Returns:
             Axis coordinates for the supplied data values.
         """
+        if self.kind == "custom":
+            return self._custom(values, False)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            scaled: Points = self.forward_array(np, values)
+        return scaled
+
+    def forward_array(self, xp: Any, values: Any) -> Any:
+        """Apply the axis scale in the namespace of the values.
+
+        Args:
+            xp: Namespace of the values, such as NumPy or the Torch namespace.
+            values: Data values in that namespace.
+
+        Returns:
+            Scaled values with the original shape, dtype, and device.
+        """
         if self.kind == "power":
-            return np.sign(values) * np.abs(values) ** self.power
+            return xp.sign(values) * xp.abs(values) ** self.power
         if self.kind == "logit":
-            with np.errstate(divide="ignore", invalid="ignore"):
-                return np.log(values / (1 - values))
+            return xp.log(values / (1 - values))
         if self.kind == "log":
-            with np.errstate(divide="ignore", invalid="ignore"):
-                return np.log10(values)
+            return xp.log10(values)
         if self.kind == "exponential":
-            return np.exp(values)
+            return xp.exp(values)
         if self.kind == "symlog":
-            ratio = np.abs(values) / self.linthresh
+            ratio = xp.abs(values) / self.linthresh
             linear = 10 / 9
             return (
-                np.sign(values)
+                xp.sign(values)
                 * self.linthresh
-                * np.where(
-                    ratio <= 1, ratio * linear, linear + np.log10(np.maximum(ratio, 1))
+                * xp.where(
+                    ratio <= 1,
+                    ratio * linear,
+                    linear + xp.log10(xp.clip(ratio, 1, None)),
                 )
             )
         if self.kind == "custom":
-            return self._custom(values, False)
+            return self._custom_array(xp, values)
         return values
+
+    def _custom_array(
+        self, xp: ArrayNamespace, values: Array, *, inverse: bool = False
+    ) -> Array:
+        """Interpolate at custom knots and extrapolate with the end segments.
+
+        Args:
+            xp: Namespace of the values.
+            values: Floating-point data values, or axis coordinates when
+                `inverse` is true.
+            inverse: Map axis coordinates back to data values.
+
+        Returns:
+            Scaled values with the original shape, dtype, and device.
+        """
+        input_knots, output_knots = zip(*self.knots, strict=True)
+        if inverse:
+            input_knots, output_knots = output_knots, input_knots
+        x = xp.asarray(input_knots, dtype=values.dtype, device=values.device)
+        y = xp.asarray(output_knots, dtype=values.dtype, device=values.device)
+        flat = xp.reshape(values, (-1,), copy=True)
+        right = xp.clip(xp.searchsorted(x, flat, side="right"), 1, len(self.knots) - 1)
+        left = right - 1
+        x0, x1 = xp.take(x, left, axis=0), xp.take(x, right, axis=0)
+        y0, y1 = xp.take(y, left, axis=0), xp.take(y, right, axis=0)
+        scaled = y0 + (flat - x0) * (y1 - y0) / (x1 - x0)
+        return xp.reshape(scaled, values.shape)
 
     def inverse(self, values: Points) -> Points:
         """Return data values for the supplied axis coordinates.
@@ -131,31 +175,52 @@ class AxisScale(Struct, frozen=True):
         Returns:
             Data values for the supplied axis coordinates.
         """
+        if self.kind == "custom":
+            return self._custom(values, True)
+        data: Points = self.inverse_array(np, values, bounds_dtype=np.float64)
+        return data
+
+    def inverse_array(
+        self, xp: Any, values: Any, *, bounds_dtype: object = None
+    ) -> Any:
+        """Invert the axis scale in the namespace of the values.
+
+        Args:
+            xp: Namespace of the values, such as NumPy or the Torch namespace.
+            values: Axis coordinates in that namespace.
+            bounds_dtype: Dtype of the open logit bounds. None uses the dtype
+                of the logit result.
+
+        Returns:
+            Data values with the original shape and device.
+        """
         if self.kind == "power":
-            return np.sign(values) * np.abs(values) ** (1 / self.power)
+            return xp.sign(values) * xp.abs(values) ** (1 / self.power)
         if self.kind == "logit":
-            stable = np.exp(-np.logaddexp(0, -values))
-            interior = np.clip(stable, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0))
-            return np.where(np.isfinite(values), interior, stable)
+            stable = xp.exp(-xp.logaddexp(xp.zeros_like(values), -values))
+            zero = xp.zeros_like(stable, dtype=bounds_dtype)
+            one = xp.ones_like(stable, dtype=bounds_dtype)
+            interior = xp.clip(stable, xp.nextafter(zero, one), xp.nextafter(one, zero))
+            return xp.where(xp.isfinite(values), interior, stable)
         if self.kind == "log":
             return 10.0**values
         if self.kind == "exponential":
             with np.errstate(divide="ignore", invalid="ignore"):
-                return np.log(values)
+                return xp.log(values)
         if self.kind == "symlog":
-            ratio = np.abs(values) / self.linthresh
+            ratio = xp.abs(values) / self.linthresh
             linear = 10 / 9
             return (
-                np.sign(values)
+                xp.sign(values)
                 * self.linthresh
-                * np.where(
+                * xp.where(
                     ratio <= linear,
                     ratio / linear,
-                    10.0 ** np.maximum(ratio - linear, 0),
+                    10.0 ** xp.clip(ratio - linear, 0, None),
                 )
             )
         if self.kind == "custom":
-            return self._custom(values, True)
+            return self._custom_array(xp, values, inverse=True)
         return values
 
 
@@ -236,6 +301,42 @@ class Coordinates(Struct, frozen=True):
         )
         return scaled * self.scale + self.offset
 
+    def to_image_array(self, xp: ArrayNamespace, data: Array) -> Array:
+        """Map `(..., 2)` array points from data units to image pixel edges.
+
+        Args:
+            xp: Namespace of the points.
+            data: Data-coordinate (x, y) pairs.
+
+        Returns:
+            Top-left image coordinates with the original dtype and device.
+        """
+        scaled = xp.stack(
+            (
+                self.x.forward_array(xp, data[..., 0]),
+                self.y.forward_array(xp, data[..., 1]),
+            ),
+            axis=-1,
+        )
+        return affine_points(xp, scaled, self.scale, self.offset)
+
+    def to_data_array(self, xp: ArrayNamespace, image: Array) -> Array:
+        """Map `(..., 2)` array points from image pixel edges to data units.
+
+        Returns:
+            Data coordinates with the original dtype and device.
+        """
+        scale = xp.asarray(self.scale, dtype=image.dtype, device=image.device)
+        offset = xp.asarray(self.offset, dtype=image.dtype, device=image.device)
+        scaled = (image - offset) / scale
+        return xp.stack(
+            (
+                self.x.inverse_array(xp, scaled[..., 0]),
+                self.y.inverse_array(xp, scaled[..., 1]),
+            ),
+            axis=-1,
+        )
+
     def to_data(self, image: Points) -> Points:
         """Return data coordinates for top-left image points.
 
@@ -252,6 +353,25 @@ class Coordinates(Struct, frozen=True):
                 self.y.inverse(scaled[:, 1]),
             )
         )
+
+
+def affine_points(
+    xp: ArrayNamespace, points: Array, scale: ImagePoint, offset: ImagePoint
+) -> Array:
+    """Scale and translate `(..., 2)` point arrays along each axis.
+
+    Args:
+        xp: Namespace of the points.
+        points: Floating-point x and y.
+        scale: Scale for x and y.
+        offset: Offset for x and y.
+
+    Returns:
+        The mapped points with the original shape, dtype, and device.
+    """
+    gain = xp.asarray(scale, dtype=points.dtype, device=points.device)
+    shift = xp.asarray(offset, dtype=points.dtype, device=points.device)
+    return points * gain + shift
 
 
 def plot_origin_extent(
