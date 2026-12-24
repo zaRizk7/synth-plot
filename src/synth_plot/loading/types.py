@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from msgspec import Meta
 
-from ..sample.types import Box
+from ..sample.coordinates import Coordinates
+from ..sample.types import Array, Box
 from ..utils.metadata import describe_field
 
 if TYPE_CHECKING:
@@ -16,13 +17,16 @@ if TYPE_CHECKING:
         PlotBoxOptions,
         PointOptions,
     )
+    from .records import BoxRecord, KeypointRecord, PointRecord
 
 type FrameName = Literal[
     "pixels", "source_pixels", "image", "canvas", "plot_area", "centered", "data"
 ]
 type BoxFormat = Literal["xyxy", "xywh", "cxcywh"]
+type ChartKey = tuple[int, int | None]
 type EmptyPolicy = Literal["negative", "ignore"]
 type Options = MapOptions | KeypointOptions | PointOptions | BoxOptions | PlotBoxOptions
+type EncodedField = KeypointRecord | PointRecord | BoxRecord | Array | Coordinates
 
 type _Width = Annotated[int, Meta(ge=1), describe_field("Width in pixels.")]
 type _Height = Annotated[int, Meta(ge=1), describe_field("Height in pixels.")]
@@ -207,4 +211,145 @@ type _FrameCoordinates[T] = Annotated[
 type _Canvas = Annotated[
     tuple[int, int] | None,
     describe_field("Padded batch width and height in pixels. None outside a batch."),
+]
+type _Keypoints = Annotated[
+    Array,
+    describe_field("Keypoints as x, y in output pixels, with shape (K, 2) in float64."),
+]
+type _KeypointPresent = Annotated[
+    Array, describe_field("Whether each keypoint exists, as a (K,) bool array.")
+]
+type _KeypointVisible = Annotated[
+    Array,
+    describe_field(
+        "Whether each keypoint is drawn and inside the canvas, as a (K,) bool array."
+    ),
+]
+type _KeypointSeries = Annotated[
+    Array,
+    describe_field("Series slot of each keypoint, as a (K,) int64 array."),
+]
+type _KeypointKind = Annotated[
+    Array,
+    describe_field(
+        "Index of each keypoint's kind in KEYPOINT_KINDS, as a (K,) int64 array."
+    ),
+]
+type _CurvePoints = Annotated[
+    Array,
+    describe_field(
+        "Observed curve points as x, y in output pixels, with shape (S, P, 2) in "
+        "float64. Padding is zero."
+    ),
+]
+type _CurveValid = Annotated[
+    Array,
+    describe_field("Whether each point slot holds a point, as an (S, P) bool array."),
+]
+type _CurveLinks = Annotated[
+    Array,
+    describe_field(
+        "Whether the line was drawn between a point and the next one, as an "
+        "(S, P - 1) bool array."
+    ),
+]
+type _Boxes = Annotated[
+    Array,
+    describe_field(
+        "Boxes as left, top, right, bottom in output pixels, with shape (B, 4) "
+        "in float64."
+    ),
+]
+type _BoxLabels = Annotated[
+    Array,
+    describe_field("Index of each box's class in the classes, as a (B,) int64 array."),
+]
+type _BoxPresent = Annotated[
+    Array, describe_field("Whether each box exists, as a (B,) bool array.")
+]
+type _BoxInFrame = Annotated[
+    Array,
+    describe_field(
+        "Whether each box has area inside the content after clipping, as a (B,) "
+        "bool array."
+    ),
+]
+type _BoxSeries = Annotated[
+    Array,
+    describe_field(
+        "Series slot of each legend entry, or -1 for other boxes, as a (B,) int64 array."
+    ),
+]
+type _FieldTarget = Annotated[
+    Array,
+    describe_field(
+        "Values to predict on the stride's grid, ceil(H / s) by ceil(W / s), in "
+        "the field's dtype."
+    ),
+]
+type _FieldSupervised = Annotated[
+    Array,
+    describe_field(
+        "Where the loss counts, as a bool array of the target's shape. False "
+        "outside the placed chart, in absent series slots, and where the field "
+        "is undefined."
+    ),
+]
+type _SourceSplit = Annotated[
+    str, describe_field("Split that the chart was prepared for.")
+]
+type _SourceIndex = Annotated[
+    int | None,
+    describe_field("Index of the chart in its dataset, or None if not given."),
+]
+type _SampleId = Annotated[str, describe_field("Identity of the chart.")]
+type _DefinitionFingerprint = Annotated[
+    str,
+    describe_field(
+        "Fingerprint of the loader definition that prepared the chart, from "
+        "`Loading.fingerprint()`."
+    ),
+]
+type _ItemImage = Annotated[
+    Array, describe_field("Placed RGB image, as an (H, W, 3) uint8 array.")
+]
+type _ItemValid = Annotated[
+    Array,
+    describe_field("Output pixels that show the chart, as an (H, W) bool array."),
+]
+type _ItemSource[T] = Annotated[
+    T, describe_field("Split, index, and identity of the chart, to reload it.")
+]
+type _ItemCoordinates[T] = Annotated[
+    T | None,
+    describe_field(
+        "Mapping between data units and output pixels. None if the split loads "
+        "no fields."
+    ),
+]
+type _ItemPlotBox = Annotated[
+    Box | None,
+    describe_field(
+        "Plot area edges in output pixels, in left, top, right, bottom order. "
+        "None if the chart has no plot area or the split loads no fields."
+    ),
+]
+type _SeriesPresent = Annotated[
+    Array,
+    describe_field(
+        "Whether each series slot holds a series, as an (S,) bool array. Empty "
+        "if the split loads no fields."
+    ),
+]
+type _ItemMaps[T] = Annotated[
+    dict[str, T | dict[int, T]],
+    describe_field(
+        "Requested ink and path fields, keyed by name. A field with an integer "
+        "`strides` is one value. A field with an array of `strides` is a table "
+        "keyed by stride, in the order of the array."
+    ),
+]
+type _ItemRecord[T] = Annotated[
+    T | None,
+    describe_field("Record in output pixels, or None if the split does not load it."),
 ]

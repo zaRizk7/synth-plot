@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Never
+from typing import TYPE_CHECKING, Any, Never
 
 from msgspec import Struct, to_builtins
 from msgspec.structs import fields as struct_fields
@@ -22,7 +22,11 @@ from ..utils.digest import identity_digest
 from ..utils.resources import bundled_toml
 from ..utils.serialization import require_finite
 from . import types as field_types
-from .types import Options
+from .types import EncodedField, Options
+
+if TYPE_CHECKING:
+    from ..sample.records import Sample
+    from .records import Item
 
 INK_FIELDS: tuple[str, ...] = (
     "binary",
@@ -425,6 +429,63 @@ class Loading(Struct, frozen=True):
         if override is not None and override.geometry is not None:
             return override.geometry
         return self.geometry if split == "train" else _first_size(self.geometry)
+
+    def prepare(
+        self,
+        sample: Sample,
+        *,
+        split: str,
+        size: int | None = None,
+        index: int | None = None,
+    ) -> Item:
+        """Place a chart and build the fields that a split loads.
+
+        Args:
+            sample: Chart to load.
+            split: Split name. `predict` loads only the image, `valid`, and
+                the placement.
+            size: Index into the split's geometry sizes. None draws it by the
+                chart's identity with the geometry's `choose` rule.
+            index: Index of the chart in its dataset, kept in `Item.source`.
+
+        Returns:
+            The placed chart with each requested field at each of its strides,
+            the series slots, and the records in output pixels.
+
+        Raises:
+            ValueError: The chart lacks the stored data that a requested field
+                needs, and the message names the field and the profile setting
+                that stores it. A series path has no coverage slot, the
+                coverage map and the curve provenance disagree on the series
+                count, or `size` is not an index into the split's sizes.
+        """
+        from .prepare import prepare
+
+        return prepare(self, sample, split=split, size=size, index=index)
+
+    def encode(
+        self, item: Item, *, split: str, canvas: tuple[int, int] | None = None
+    ) -> dict[str, EncodedField]:
+        """Convert an item's records to the frames and formats of a split's fields.
+
+        Args:
+            item: Chart prepared for a split that loads these records.
+            split: Split name.
+            canvas: Padded batch width and height, needed by the `canvas` frame.
+
+        Returns:
+            The record fields that the split loads, keyed by name.
+
+        Raises:
+            ValueError: The item holds no record or chart geometry for a field
+                that the split loads, such as an item prepared for `predict`.
+                A frame needs a `canvas` or a plot box that is missing, or a
+                normalized frame with `pixel = "centers"` meets an axis of one
+                pixel. The message starts with the field name.
+        """
+        from .prepare import encode
+
+        return encode(self, item, split=split, canvas=canvas)
 
 
 def _first_size(geometry: Geometry) -> Geometry:
