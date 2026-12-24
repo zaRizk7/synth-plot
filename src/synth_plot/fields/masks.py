@@ -1,12 +1,15 @@
 """Derive image-grid masks from ordered artist coverage.
 
 Use segmentation to assemble image-grid targets from coverage arrays in series
-index order.
+index order, and paint_order to read a chart's stored order.
 """
+
+from collections.abc import Mapping
+from contextlib import suppress
 
 import numpy as np
 
-from ..sample.types import Array
+from ..sample.types import JSON, Array
 
 VISIBLE_FIELDS = frozenset(
     (
@@ -19,6 +22,48 @@ VISIBLE_FIELDS = frozenset(
         "visible_coverage",
     )
 )
+
+
+def _zero_based(value: JSON) -> int:
+    """Convert one stored one-based series index to a zero-based index.
+
+    Args:
+        value: Stored index, which is an int, a float with an integral value,
+            or a string of a base-10 integer.
+
+    Returns:
+        The zero-based series index.
+
+    Raises:
+        ValueError: The value is a bool, a non-integral float, or any other type.
+    """
+    if isinstance(value, str):
+        with suppress(ValueError):
+            return int(value) - 1
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        if isinstance(value, int) or value.is_integer():
+            return int(value) - 1
+    raise ValueError(f"draw_order entry {value!r} is not an integer")
+
+
+def paint_order(metadata: Mapping[str, JSON]) -> tuple[int, ...] | None:
+    """Read the series paint order that a chart stores.
+
+    Args:
+        metadata: Chart metadata, which may carry a one-based `draw_order`.
+
+    Returns:
+        Zero-based series indices from the first painted to the last, or None
+        when the chart stores no order.
+
+    Raises:
+        ValueError: An order entry is a bool, a non-integral float, a string
+            that is not a base-10 integer, or any other type.
+    """
+    stored = metadata.get("draw_order")
+    if not isinstance(stored, list):
+        return None
+    return tuple(_zero_based(value) for value in stored)
 
 
 def _label_maps(

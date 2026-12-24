@@ -17,7 +17,7 @@ import numpy as np
 from msgspec import Struct, StructMeta, field
 
 from ...fields import RETAINED_PATH_FIELDS
-from ...fields.masks import segmentation
+from ...fields.masks import paint_order, segmentation
 from ...fields.paths import DENSE_FIELDS, nearest_segments
 from ...sample.coordinates import Coordinates, swap_archive_plot_bounds
 from ...sample.records import INSTANCE_ARRAYS, Instance, Profile, Sample
@@ -365,10 +365,7 @@ def unpack_sample(record: Record, image: Array) -> Sample:
         name: base if name == "coverage" and base is not None else field.array(base)
         for name, field in record.maps.items()
     }
-    order = record.metadata.get("draw_order")
-    indices = (
-        tuple(int(value) - 1 for value in order) if isinstance(order, list) else None
-    )
+    indices = paint_order(record.metadata)
     retained_coverage = maps.pop("_target_coverage", None)
     tiers = record.metadata.get("field_tiers")
     hidden = bool(instances and isinstance(tiers, dict) and "points" not in tiers)

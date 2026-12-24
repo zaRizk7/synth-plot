@@ -74,6 +74,7 @@ files = [
     "src/synth_plot/storage/shards/writer.py",
     "tests/test_acceptance.py",
     "tests/test_dataset_config.py",
+    "tests/test_loading.py",
     "tests/test_shards.py",
     "tests/test_splits.py",
 ]
@@ -179,6 +180,7 @@ files = [
     "LICENSE",
     "assets/fonts/LICENSE_DEJAVU",
     "assets/fonts/fontlist-v3.11.0.json",
+    "configs/default/loading.toml",
     "py.typed",
 ]
 
@@ -292,6 +294,7 @@ files = [
     "src/synth_plot/storage/shards/types.py",
     "src/synth_plot/storage/shards/validation.py",
     "src/synth_plot/storage/shards/writer.py",
+    "src/synth_plot/storage/types.py",
     "tests/test_acceptance.py",
     "tests/test_custom_fonts.py",
     "tests/test_shards.py",

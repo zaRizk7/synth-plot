@@ -38,6 +38,7 @@ from .utils.digest import identity_digest
 from .utils.serialization import deterministic_msgpack
 
 if TYPE_CHECKING:
+    from .config.records import Config
     from .split.quotas import Subset
     from .storage.bundles import Archive
     from .storage.shards.reader import ShardArchive
@@ -617,38 +618,68 @@ class Dataset[T]:
     @overload
     @staticmethod
     def online(
-        generator: Generator, count: int | None = None, transform: None = None
+        generator: Generator | Config,
+        count: int | None = None,
+        transform: None = None,
+        *,
+        split: str | None = None,
     ) -> Dataset[Sample]: ...
 
     @overload
     @staticmethod
     def online(
-        generator: Generator, count: int | None, transform: Callable[[Sample], T]
+        generator: Generator | Config,
+        count: int | None,
+        transform: Callable[[Sample], T],
+        *,
+        split: str | None = None,
     ) -> Dataset[T]: ...
 
     @overload
     @staticmethod
     def online(
-        generator: Generator, *, transform: Callable[[Sample], T]
+        generator: Generator | Config,
+        *,
+        transform: Callable[[Sample], T],
+        split: str | None = None,
     ) -> Dataset[T]: ...
 
     @staticmethod
     def online(
-        generator: Generator,
+        generator: Generator | Config,
         count: int | None = None,
         transform: Callable[[Sample], T] | None = None,
+        *,
+        split: str | None = None,
     ) -> Dataset[Sample] | Dataset[T]:
         """Return a finite view over an online generator.
 
+        Call it as `Dataset.online(generator, count)`, or as
+        `Dataset.online(config, count, split=...)`, which builds the generator
+        of one split from a `Config`.
+
         Args:
-            generator: Source that resolves and renders charts by sample index.
+            generator: Source that resolves and renders charts by sample index,
+                or a `Config` that builds the generator of `split`. The
+                parameter keeps the name `generator` for both forms.
             count: Number of samples or observations to process.
             transform: Mapping or callable applied to the supplied data or
                 sample.
+            split: Split to build from a config. Omit to use `train`.
 
         Returns:
             A finite view over an online generator.
+
+        Raises:
+            ValueError: A split was given with a generator, which has its own.
         """
+        if isinstance(generator, Generator):
+            if split is not None:
+                raise ValueError(
+                    "split applies only to a Config; a Generator has its own split"
+                )
+        else:
+            generator = generator.generator(split=split or "train")
         count = generator.resolve_count(count)
         if transform is None:
             return Dataset(generator, count, _identity)
@@ -697,6 +728,52 @@ class Dataset[T]:
         if transform is None:
             return Dataset(archive, len(archive), _identity)
         return Dataset(archive, len(archive), transform)
+
+    @property
+    def split(self) -> str:
+        """Return the split name of the source.
+
+        Returns:
+            The split that the source draws its charts from.
+        """
+        return self.source.split
+
+    @property
+    def identity(self) -> str:
+        """Return the digest that identifies the source configuration.
+
+        A generator digests its settings, which include its split. An archive
+        returns its stored configuration digest. A generator and an archive
+        written from it therefore have different identities.
+
+        Returns:
+            The hexadecimal identity digest of the source.
+        """
+        from .storage.shards.reader import ShardArchive
+
+        if isinstance(self.source, Generator):
+            return identity_digest(self.source.settings())
+        if isinstance(self.source, ShardArchive):
+            return self.source.manifest.configuration
+        return self.source.configuration
+
+    def source_size(self, index: int) -> tuple[int, int]:
+        """Return a chart's width and height before the dataset's transform.
+
+        A generator resolves the chart's spec without rendering it. An archive
+        reads the chart, and a spec-only archive renders it.
+
+        Args:
+            index: Zero-based sample index.
+
+        Returns:
+            The width and height in pixels.
+        """
+        source = self.source
+        if isinstance(source, Generator):
+            return source.spec(index).content.size
+        height, width = source[index].image.shape[:2]
+        return width, height
 
     def __len__(self) -> int:
         """Return the number of samples in the dataset.

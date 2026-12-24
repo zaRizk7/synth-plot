@@ -46,7 +46,7 @@ def command(*args: str, env: dict[str, str] | None = None) -> None:
 
 
 def layering(root: Path) -> set[str]:
-    """Check import ownership and return the external modules in use.
+    """Check import and type alias ownership and return the external modules.
 
     Args:
         root: Root directory of the source tree, archive, or release.
@@ -55,12 +55,20 @@ def layering(root: Path) -> set[str]:
         The set of top-level imports observed under the source root.
 
     Raises:
-        ValueError: An import crosses a restricted layer boundary.
+        ValueError: An import crosses a restricted layer boundary, or a `type`
+            alias is declared outside a `types.py` module.
     """
     imports = set()
     for path in sorted(root.rglob("*.py")):
-        owner = path.relative_to(root).parts[0].removesuffix(".py")
+        relative = path.relative_to(root)
+        owner = relative.parts[0].removesuffix(".py")
+        where = relative.as_posix()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.TypeAlias) and path.name != "types.py":
+                raise ValueError(
+                    f"Type alias {node.name.id} in {where}:{node.lineno} belongs "
+                    "in the package's types.py"
+                )
             if isinstance(node, ast.Import):
                 modules = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
@@ -76,7 +84,7 @@ def layering(root: Path) -> set[str]:
                     or (module == "torch" and owner != "torch")
                 ):
                     raise ValueError(
-                        f"Layer boundary for {name} in {path}:{node.lineno}"
+                        f"Layer boundary for {name} in {where}:{node.lineno}"
                     )
     return imports
 
