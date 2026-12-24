@@ -3,8 +3,11 @@
 from msgspec.structs import replace
 
 from synth_plot.config import load_config
-from synth_plot.loading import Loading
+from synth_plot.loading import Loading, Size
+from synth_plot.loading.frames import FrameContext
+from synth_plot.loading.geometry import place
 from synth_plot.sample.records import Sample
+from synth_plot.views.transforms import warp_sample
 
 
 def chart(
@@ -60,3 +63,24 @@ def loading(**table: object) -> Loading:
         The resolved loader definition.
     """
     return Loading.load(table=table)
+
+
+def frame_context(
+    size: tuple[int, int] = (1437, 808), *, canvas: tuple[int, int] | None = None
+) -> FrameContext:
+    """Letterbox one chart into 512 by 512 pixels and describe its frames.
+
+    Args:
+        size: Chart width and height in pixels.
+        canvas: Padded batch width and height, or None outside a batch.
+
+    Returns:
+        The placement with the chart's plot box and coordinates in output pixels.
+    """
+    transform = place(
+        size, Size(512, 512), loading(geometry={"mode": "letterbox"}).geometry
+    )
+    placed = warp_sample(chart(size=size), transform.warp)
+    return FrameContext(
+        transform, placed.coordinates.plot_bounds, placed.coordinates, canvas
+    )

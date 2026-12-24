@@ -2,6 +2,8 @@
 
 from typing import Annotated, Literal
 
+from msgspec import Struct
+
 from ..utils.metadata import describe_field
 
 type Kind = Literal[
@@ -57,3 +59,18 @@ type _Size = Annotated[
     tuple[int, int],
     describe_field("Output width and height in pixels."),
 ]
+type _Antialias = Annotated[
+    bool,
+    describe_field("Whether the image was resized with an antialiased filter."),
+]
+
+
+class _StepFlag(Struct, frozen=True):
+    """The sampler flag of one recorded warp step.
+
+    The affine fields of the step are read as a `Warp`, so this record holds
+    only what the affine does not: whether the image was resized with an
+    antialiased filter.
+    """
+
+    antialias: _Antialias = False

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from msgspec import Meta
 
+from ..sample.types import Box
 from ..utils.metadata import describe_field
 
 if TYPE_CHECKING:
@@ -180,4 +181,30 @@ type _Options[T] = Annotated[
 type _Splits[T] = Annotated[
     Mapping[str, T],
     describe_field("Changes for named splits, keyed by split name. Read-only."),
+]
+type _Warp[T] = Annotated[
+    T,
+    describe_field(
+        "Mapping from source pixels to output pixels, with the output size."
+    ),
+]
+type _SourceSize = Annotated[
+    tuple[int, int], describe_field("Source chart width and height in pixels.")
+]
+type _Transform[T] = Annotated[
+    T, describe_field("Placement of the chart in the output image.")
+]
+type _PlotBox = Annotated[
+    Box | None,
+    describe_field(
+        "Plot area edges in output pixels, in left, top, right, bottom order. "
+        "None if the chart has no plot area."
+    ),
+]
+type _FrameCoordinates[T] = Annotated[
+    T, describe_field("Mapping between data units and output pixels.")
+]
+type _Canvas = Annotated[
+    tuple[int, int] | None,
+    describe_field("Padded batch width and height in pixels. None outside a batch."),
 ]
