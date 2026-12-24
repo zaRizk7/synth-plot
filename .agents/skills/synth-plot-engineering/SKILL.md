@@ -59,6 +59,11 @@ Use `Config.fingerprint()` to bind the effective configuration to new
 manifest roots and compare it with the configuration in a release. Retain
 internal paths for robustness measurements without adding public targets.
 Run the core gate in an environment without optional dependencies.
+The core and full (`all`) gates both measure statement coverage against
+`statement_coverage_percent` in `configs/development/benchmarks.toml`. The
+core gate leaves out the torch layer, which it cannot import. The full gate
+counts everything. The dependency audit skips only the advisories in
+`ignored_advisories` of the same `[gate]` table.
 
 ## Separate functions by responsibility
 

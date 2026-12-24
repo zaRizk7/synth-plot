@@ -27,6 +27,8 @@ BENCHMARKS = tomllib.loads(
     (ROOT / "configs/development/benchmarks.toml").read_text(encoding="utf-8")
 )
 STATEMENT_THRESHOLD = BENCHMARKS["gate"]["statement_coverage_percent"]
+# The core gate cannot import the torch layer; the full gate measures it.
+CORE_OMIT = ("synth_plot/torch",)
 _EXTRA_IMPORTS = {"metrics": ("scipy", "skimage"), "torch": ("torch",)}
 
 
@@ -126,17 +128,28 @@ def check_project_references(imports: set[str]) -> None:
             raise ValueError(f"Unused test fixture {path.name}")
 
 
-def coverage_report(path: Path) -> None:
+def coverage_report(path: Path, *, omit: tuple[str, ...] = ()) -> None:
     """Check the coverage report and print statement and branch percentages.
 
     Args:
         path: Path to the JSON report produced by coverage.
+        omit: Package paths, such as `synth_plot/torch`, whose files the
+            environment cannot import and the totals leave out.
 
     Raises:
         ValueError: Coverage does not meet the statement and branch-reporting
             gate.
     """
-    totals = decode_json(path.read_bytes())["totals"]
+    report = decode_json(path.read_bytes())
+    totals = report["totals"]
+    if omit:
+        kept = [
+            item["summary"]
+            for name, item in report["files"].items()
+            if not any(f"{package}/" in Path(name).as_posix() for package in omit)
+        ]
+        counts = ("covered_lines", "num_statements", "covered_branches", "num_branches")
+        totals = {key: sum(item[key] for item in kept) for key in counts}
     statements = 100 * totals["covered_lines"] / max(1, totals["num_statements"])
     branches = 100 * totals["covered_branches"] / max(1, totals["num_branches"])
     print(
@@ -151,6 +164,9 @@ def coverage_report(path: Path) -> None:
 
 def audit(mode: str, temporary: Path) -> None:
     """Check locked dependencies for vulnerabilities in the selected environment.
+
+    The audit skips only the advisories in `ignored_advisories` of the gate
+    settings and fails for every other advisory.
 
     Args:
         mode: Dependency environment to verify.
@@ -184,6 +200,7 @@ def audit(mode: str, temporary: Path) -> None:
             encoding="utf-8",
         )
     audit_mode = "--no-deps" if use_upstream_names else "--require-hashes"
+    ignored = BENCHMARKS["gate"]["ignored_advisories"]
     command(
         sys.executable,
         "-m",
@@ -191,6 +208,7 @@ def audit(mode: str, temporary: Path) -> None:
         "--strict",
         audit_mode,
         "--disable-pip",
+        *(arg for advisory in ignored for arg in ("--ignore-vuln", advisory)),
         "-r",
         str(exported),
     )
@@ -243,7 +261,7 @@ def verify(mode: str) -> None:
         if mode == "all":
             command(sys.executable, "-m", "mypy")
             command(sys.executable, "tools/commit_rules.py", "history")
-        if mode == "core":
+        if mode in ("core", "all"):
             report = temporary / "coverage.json"
             command(
                 sys.executable,
@@ -257,7 +275,7 @@ def verify(mode: str) -> None:
                 f"--cov-report=json:{report}",
                 env={**os.environ, "COVERAGE_FILE": str(temporary / "coverage-data")},
             )
-            coverage_report(report)
+            coverage_report(report, omit=CORE_OMIT if mode == "core" else ())
         else:
             command(sys.executable, "-m", "pytest", "-q", "-W", "error")
         audit(mode, temporary)
