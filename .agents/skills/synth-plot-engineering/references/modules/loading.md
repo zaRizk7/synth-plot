@@ -1,5 +1,7 @@
 # Loader definition
 
+Start with `Loading.load` in `definition.py`. It reads the packaged defaults in `configs/default/loading.toml`, then files, a table, and dotted settings, with the shared overlay helpers in `config/loader.py`. `Loading.prepare` turns one chart into an `Item`, `Loading.encode` converts its records to frames, and `Loading.loader` builds the PyTorch loader. Keep tunable values in `loading.toml` and fixed vocabularies, such as `BOX_CLASSES`, beside their code. The package imports neither torch nor SciPy, and only `Loading.loader` imports the torch layer, when it is called. The root package exports `Loading` and `load_config`. The [usage guide](../../../../../docs/usage.md) states the public behavior of each field.
+
 ## Definition
 
 `definition.py` owns the definition and its checks.
@@ -8,6 +10,7 @@
 - `split_fields` and `split_geometry` give each split its fields and sizes. `option_of` returns a field's options as the class its consumer expects, and `required_option` beside it rejects an unset option that the field needs, naming the key.
 - `strides` takes an integer or an array, and `MapOptions.levels` lists its strides either way. The load rejects a stride below 1, an empty array, and a repeated stride, naming `options.<field>.strides`.
 - `check_coordinates` owns which frames take a signed range or pixel centers, and rejects boxes in `data`. It runs at load, with the key in the message, and on each conversion.
+- `fingerprint()` is separate from `Config.fingerprint()`. `Loading` holds `options` and `splits` as `ReadOnlyDict`, a dict subclass that raises a `TypeError` on assignment, deletion, the mutating methods, and a second `__init__`. So the fingerprint that `Prepared` and `Collate` compute once cannot go stale. A deliberate `dict.__setitem__(table, ...)` bypasses the subclass and is out of scope, because the guard only stops an accidental stale fingerprint. `Loading.__post_init__` wraps the tables with `msgspec.structs.force_setattr`, so a hand-built or `replace`d definition has them too. `ReadOnlyDict` rebuilds from its items when pickled, so a pickled definition keeps its fingerprint and stays read-only. `to_builtins` reads it as a dict, so the fingerprint is the one a plain dict gave. The dicts keep `Loading` unhashable, so use `fingerprint()` as its key.
 
 ## Placement
 
@@ -54,6 +57,7 @@
 - `Item.maps` holds each requested ink and path field by name. A field whose `strides` is an integer, the packaged default of 1, is one `FieldMap` of `target` and `supervised`. A field whose `strides` is an array, even of one entry, is a table of `FieldMap` keyed by stride in the array's order. The option's type decides the shape. Path fields with one radius share one projection, and offset and tangent are supervised where the distance at their own radius is finite.
 - `series_present` marks the slots whose instance exists. It counts the coverage slots when the chart stores coverage, the largest series id of the paths otherwise, and the entries of `metadata["curve_provenance"]`, which every generated and archived chart stores, when it has neither. Coverage and provenance that disagree raise a `ValueError` naming both counts, and an empty provenance list is a chart with zero series. `prepare` counts the slots and runs this check on the source chart before placement, because a placement keeps only the maps its fields need. A split with fields needs one of the three.
 - Sparse series ids keep their slots. `prepare` passes the slot count to `point_record` and `path_maps`, so points, centerline, and landmark heatmaps give a missing series a zero row with no supervision. The per-series ink fields (`coverage`, `visible_coverage`, `occluded_coverage`, `amodal`, `multilabel`, and `visible_multilabel`) are zeroed in those slots on a copy, because an identity placement shares the stored coverage.
+- At an identity placement an item may share arrays with the source chart. `distance` is `+inf` beyond its radius in an item, and `Collate` zeroes every unsupervised entry. The records, `coordinates`, and `plot_box` stay in output pixels. The `predict` split, or a split without fields, fills only the image, `valid`, the transform, and the `SourceRef`.
 - `Loading.encode` converts the records that a split loads from output pixels to their frames and formats, starts each record's error with its field name, keeps point padding at zero, gives points an empty link axis when `links = false`, and needs the batch `canvas` for the `canvas` frame.
 - Each item keeps the definition's fingerprint in `definition_fingerprint`. `Prepared` is the picklable map-style dataset of items, and it computes the fingerprint once. Its key is a chart index, or a chart index and a size index from a batch sampler, where a size of None draws the size as a plain index does.
 
@@ -75,6 +79,7 @@ Focused checks are in [`tests/test_loading.py`](../../../../../tests/test_loadin
 - Frames: `test_plot_area_frame_matches_the_base_on_degenerate_boxes`, `test_plot_area_frame_warns_once_like_the_base`, `test_pixel_centers_on_a_one_pixel_axis_name_the_field`, `test_frames_encode_hand_computed_values`, `test_points_round_trip_in_every_frame`, and `test_boxes_round_trip_in_every_frame_and_format`.
 - Records: `test_points_keep_exact_links_when_subsampled`.
 - Fields: `test_path_distance_is_released_after_use`.
+- Items: `test_online_and_archive_items_are_identical` checks that a generator and both archive layouts give the same item. The others are `test_prepare_reads_no_stored_map_but_coverage`, `test_boxes_only_resize_checks_coverage_against_provenance`, `test_boxes_only_resize_keeps_the_coverage_slots`, `test_anatomy_only_charts_count_series_from_provenance`, `test_sparse_series_ids_keep_their_slots`, `test_sparse_series_ids_collate_in_their_slots`, and `test_absent_series_slots_have_zero_ink_rows`.
 
 ```related-files
 [loading]

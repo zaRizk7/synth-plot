@@ -15,6 +15,8 @@ pickles when their saved recipes pass current validation.
 - `Dataset.split` is the source's split.
 - `Dataset.source_size(index)` gives a chart's width and height before the dataset's transform. A generator resolves the spec without rendering, and an archive reads the chart.
 - `Dataset.identity` is `identity_digest(generator.settings())` for a generator, which differs by split, and the stored configuration digest for an archive. So a generator and the archive written from it have different identities.
+- `Loading.loader` takes its split from `Dataset.split` and its default seed from `Dataset.identity`, so the two sources batch alike only when they get the same `seed`. Their items are identical either way.
+- The root package also exports `load_config` and `Loading`, and imports no torch.
 
 Check the first matching overlap rule before placement. A chart with
 one curve skips placement. For a chart with two or more curves, place
